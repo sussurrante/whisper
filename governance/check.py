@@ -63,6 +63,7 @@ else:
 sec = DOT / "SECURITY.md"
 if sec.exists():
     t = sec.read_text()
+    check("best effort" not in t.lower(), "SECURITY.md: 'best effort' is on CONTEXT.md's Avoid list")
     for word in ("7 days", "GHSA", "RustSec", "security/advisories/new"):
         check(word in t, f"SECURITY.md: must mention '{word}'")
 else:
@@ -80,6 +81,10 @@ if split:
     text = (ROOT / ".github" / "workflows" / "split.yml").read_text()
     check("SPLIT_PUSH_TOKEN" in text, "split.yml: must reference SPLIT_PUSH_TOKEN")
     check("ready" in text, "split.yml: needs the readiness guard")
+    cond = (split.get("jobs", {}).get("split", {}).get("if") or "").replace(" ", "")
+    check("github.repository=='sussurrante/whisper'" in cond and "github.ref=='refs/heads/main'" in cond,
+          "split.yml: job must be guarded by repository and refs/heads/main")
+    check("exit 1" in text, "split.yml: a set token with an unreachable repo must fail, not skip")
     triggers = on_block(split) or {}
     check("pull_request" not in triggers and "pull_request_target" not in triggers,
           "split.yml: the secret must never be reachable from PR triggers")
@@ -89,6 +94,10 @@ closer_doc = load(closer)
 if closer_doc:
     check("pull_request_target" in (on_block(closer_doc) or {}), "close-prs.yml: must use pull_request_target")
     check("actions/checkout" not in closer.read_text(), "close-prs.yml: must never check out PR code")
+    cond = (closer_doc.get("jobs", {}).get("close", {}).get("if") or "").replace(" ", "")
+    for repo in ("sussurrante/whisper-php", "sussurrante/whisper-laravel"):
+        check(f"github.repository=='{repo}'" in cond, f"close-prs.yml: job must be guarded to {repo}")
+    check('prefix=""' not in closer.read_text(), "close-prs.yml: no empty-prefix fallback")
     for pkg in ("php", "laravel"):
         copy = ROOT / pkg / ".github" / "workflows" / "close-prs.yml"
         check(copy.exists() and copy.read_text() == closer.read_text(),
@@ -103,6 +112,9 @@ if dep:
         eco = u.get("package-ecosystem")
         check(u.get("schedule", {}).get("interval") == "monthly", f"dependabot.yml: {eco} not monthly")
         check(u.get("groups"), f"dependabot.yml: {eco} not grouped")
+        known = {"php", "laravel", "core", "docs", "repo", "release", "bench", "spec"}
+        for lab in u.get("labels", []):
+            check(lab in known, f"dependabot.yml: label '{lab}' does not exist in the repo")
     cargo = [u for u in ups if u.get("package-ecosystem") == "cargo"]
     check(cargo, "dependabot.yml: no cargo entry")
     for u in cargo:

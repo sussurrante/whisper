@@ -7,7 +7,7 @@ Everything here is staged in the monorepo; nothing has been created or changed o
 | `dot-github/` | root of the new `sussurrante/.github` repo | `SECURITY.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 3.0), `ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md` |
 | `split-repos/.github/workflows/close-prs.yml` | source of truth for the split repos' auto-close | already copied to `php/.github/workflows/` and `laravel/.github/workflows/`, so the split carries it (see below) |
 | `../.github/workflows/split.yml` | stays in the monorepo | subtree split to the split repos; no-op until set up |
-| `../.github/dependabot.yml` | stays in the monorepo | monthly, grouped; Symphonia and rubato get their own PRs |
+| `../.github/dependabot.yml` | stays in the monorepo | monthly, grouped; Symphonia and rubato get their own PRs; uses only existing labels (`core`, `php`, `laravel`) |
 
 The org's default issue forms apply to a repo only if it has no `ISSUE_TEMPLATE/` of its own. The monorepo has none, so it picks these up once `sussurrante/.github` is public.
 
@@ -20,6 +20,7 @@ The org's default issue forms apply to a repo only if it has no `ISSUE_TEMPLATE/
 - [ ] Create a fine-grained PAT (or a GitHub App token) limited to those two repos with Contents: read and write and Workflows: read and write (the split carries `.github/workflows/close-prs.yml`). Save it as the monorepo's Actions secret `SPLIT_PUSH_TOKEN`.
 - [ ] Re-run the **Split** workflow (Actions, Run workflow) and check both split repos' `main`.
 - [ ] Open a test PR on a split repo and check that `Close PRs` closes it with the pointer. Delete the branch afterwards.
+- [ ] The auto-close message links `CONTRIBUTING.md`, which doesn't exist yet: the link resolves once #49 lands.
 - [ ] Private vulnerability reporting is already on (2026-12-19); confirm the link in `SECURITY.md` resolves once the monorepo is public.
 
 ## Why the workflow is copied into `php/` and `laravel/`

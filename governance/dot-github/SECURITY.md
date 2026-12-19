@@ -10,7 +10,7 @@ The split repos have issues disabled and take no PRs; report there through the s
 
 ## What we acknowledge within 7 days
 
-The maintainer is one person, so the promise is best effort: an acknowledgement **within 7 days**. There is no SLA beyond that.
+The maintainer is one person: we aim to acknowledge a report **within 7 days**, with no SLA beyond that.
 
 ## Scope
 
