@@ -123,6 +123,12 @@ jobs:
             target
           key: native-core-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.cpp') }}
           restore-keys: native-core-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-
+      # The External decoder (#35): the tests, the cases and the fixture check need ffmpeg.
+      # ubuntu-24.04 packages 6.1.1, the version the encoded fixtures were made with.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -1
       # Downloads on a cold cache; always verifies the commit and the SHA-256s.
       - run: cargo xtask core fetch
       - run: cargo test --locked --workspace -- --include-ignored

@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::Instant;
 use support::*;
 use sussurrante_whisper_core::engine::{check_sample_count, Context};
-use sussurrante_whisper_core::{info_json, Adapter, Call, Model};
+use sussurrante_whisper_core::{info_json, Adapter, AudioInput, Call, Model};
 
 fn call() -> Call {
     Call {
@@ -122,7 +122,17 @@ fn failures_are_typed_envelopes_and_option_errors_come_first() {
         v["error"]["code"].as_str().unwrap().to_string()
     };
     assert_eq!(code("/nonexistent.wav", "{}"), "audio_unreadable");
-    assert_eq!(code("/etc/hostname", "{}"), "audio_unsupported");
+    // With the External decoder off, bytes that are no audio are unsupported; with it on (the
+    // default, where ffmpeg is installed) they are the decoder's failure (#35).
+    let env = model.transcribe_with(
+        AudioInput::File(Path::new("/etc/hostname")),
+        "{}",
+        r#"{"external_decoder":false}"#,
+        None,
+        call(),
+    );
+    let v: Value = serde_json::from_str(&env).unwrap();
+    assert_eq!(v["error"]["code"], "audio_unsupported");
     assert_eq!(
         code("/nonexistent.wav", r#"{"threads":0}"#),
         "invalid_options"

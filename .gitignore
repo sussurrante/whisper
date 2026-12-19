@@ -39,3 +39,12 @@ docs/planning/prototypes/**/manylinux-out/
 !spec/conformance/fixtures/short_50ms.wav
 !spec/conformance/fixtures/zero_length.wav
 !spec/conformance/fixtures/junk.bin
+!spec/conformance/fixtures/tone_44k_stereo.wav
+!spec/conformance/fixtures/tone_48k_mono.wav
+!spec/conformance/fixtures/tone_44k_stereo.mp3
+!spec/conformance/fixtures/tone_44k_stereo.flac
+!spec/conformance/fixtures/tone_44k_stereo.ogg
+!spec/conformance/fixtures/tone_44k_stereo.m4a
+!spec/conformance/fixtures/tone_44k_stereo.opus
+!spec/conformance/fixtures/truncated.mp3
+!spec/conformance/fixtures/mp3_named_wav.wav

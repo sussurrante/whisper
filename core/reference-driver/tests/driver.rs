@@ -325,3 +325,132 @@ fn check_regenerates_without_writing_and_works_on_a_sealed_version() {
     fs::remove_file(dir.join("empty.json")).unwrap();
     assert!(text(&run(d.path(), &["--check"], "check.jsonl")).contains("empty.json"));
 }
+
+// ---- the samples surface, buffers and the external decoder (#35) ----
+
+fn add_case(d: &Path, group: &str, json: &str) {
+    let dir = d.join("cases").join(group);
+    fs::create_dir_all(&dir).unwrap();
+    let id = serde_json::from_str::<serde_json::Value>(json).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    fs::write(dir.join(format!("{id}.json")), json).unwrap();
+}
+
+fn lines(d: &Path, out: &str) -> Vec<serde_json::Value> {
+    fs::read_to_string(d.join(out))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+fn line<'a>(all: &'a [serde_json::Value], id: &str) -> &'a serde_json::Value {
+    all.iter()
+        .find(|l| l["case"] == id)
+        .unwrap_or_else(|| panic!("no line for {id}"))
+}
+
+fn ffmpeg_installed() -> bool {
+    let found = Command::new("ffmpeg").arg("-version").output().is_ok();
+    assert!(
+        found || std::env::var_os("CI").is_none(),
+        "CI installs ffmpeg"
+    );
+    found
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn samples_and_buffer_cases_run_and_match_their_file_sibling() {
+    let d = scratch();
+    let case = |id: &str, kind: &str, requires: &str| {
+        format!(
+            r#"{{"id":"{id}","spec":"x","since":"1.0","input":{{"kind":"{kind}","fixture":"short_50ms.wav"}},"options":{{"model":"base","threads":2}},"requires":[{requires}],"expect":{{"like":"short","class":"exact"}}}}"#
+        )
+    };
+    add_case(
+        d.path(),
+        "decoding",
+        &case("short_samples", "samples", r#""surface:samples""#),
+    );
+    add_case(d.path(), "decoding", &case("short_buffer", "buffer", ""));
+    let o = run(d.path(), &[], "out.jsonl");
+    assert!(o.status.success(), "{}", text(&o));
+    let all = lines(d.path(), "out.jsonl");
+    let result = |id: &str| line(&all, id)["envelope"]["result"].to_string();
+    assert_eq!(result("short_samples"), result("short"));
+    assert_eq!(result("short_buffer"), result("short"));
+    assert_eq!(
+        line(&all, "short_samples")["envelope"]["diag"]["decoder"],
+        "samples"
+    );
+    assert_eq!(
+        line(&all, "short_buffer")["envelope"]["diag"]["decoder"],
+        "wav"
+    );
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn the_external_decoder_environment_is_the_cases_to_ask_for() {
+    let d = scratch();
+    let case = |id: &str, fixture: &str, run: &str, requires: &str, expect: &str| {
+        add_case(
+            d.path(),
+            "errors",
+            &format!(
+                r#"{{"id":"{id}","spec":"x","since":"1.0","input":{{"kind":"file","fixture":"{fixture}"}},"options":{{"model":"base","threads":2}},"run":{run},"requires":[{requires}],"expect":{expect}}}"#
+            ),
+        )
+    };
+    // `no_external_decoder` holds by construction, even where ffmpeg is installed.
+    case(
+        "no_ext",
+        "junk.bin",
+        "{}",
+        r#""no_external_decoder""#,
+        r#"{"error":"audio_unsupported"}"#,
+    );
+    // The run parameter reaches the core.
+    case(
+        "bad_ext",
+        "junk.bin",
+        r#"{"external_decoder":"/nonexistent/ffmpeg"}"#,
+        "",
+        r#"{"error":"decoder_failed"}"#,
+    );
+    case(
+        "ext_fails",
+        "junk.bin",
+        "{}",
+        r#""external_decoder""#,
+        r#"{"error":"decoder_failed"}"#,
+    );
+    case(
+        "ext_m4a",
+        "tone_44k_stereo.m4a",
+        "{}",
+        r#""external_decoder""#,
+        r#"{"golden":false}"#.replace("false", "true").as_str(),
+    );
+    let o = run(d.path(), &[], "out.jsonl");
+    // ext_m4a has a golden expectation only so the case is valid JSON: no --bless is run.
+    assert!(o.status.success(), "{}", text(&o));
+    let all = lines(d.path(), "out.jsonl");
+    let code = |id: &str| line(&all, id)["envelope"]["error"]["code"].clone();
+    assert_eq!(code("no_ext"), "audio_unsupported");
+    assert_eq!(code("bad_ext"), "decoder_failed");
+    if ffmpeg_installed() {
+        assert_eq!(code("ext_fails"), "decoder_failed");
+        assert_eq!(
+            line(&all, "ext_m4a")["envelope"]["diag"]["decoder"],
+            "external"
+        );
+    } else {
+        for id in ["ext_fails", "ext_m4a"] {
+            assert_eq!(line(&all, id)["skipped"], "environment", "{id}");
+        }
+    }
+}

@@ -1,5 +1,5 @@
 //! A Loaded model and the transcription call: the library adapter's whole surface.
-use crate::audio;
+use crate::audio::{self, ExternalDecoder};
 use crate::engine::{self, Context};
 use crate::error::{failure_envelope, Error};
 use crate::options::Options;
@@ -26,6 +26,17 @@ pub enum Adapter {
     Ffi,
     Process,
     Library,
+}
+
+/// What a transcription is given (CONTEXT.md, Audio input).
+#[derive(Clone, Copy, Debug)]
+pub enum AudioInput<'a> {
+    /// A path; the format is recognised by content.
+    File(&'a Path),
+    /// Bytes in memory, recognised by content.
+    Buffer(&'a [u8]),
+    /// 16 kHz mono f32, taken as they are: no format detection, no decoding.
+    Samples(&'a [f32]),
 }
 
 /// What the caller tells the core about one call.
@@ -95,26 +106,25 @@ impl Model {
 
     /// Transcribe an audio file. Always returns an envelope: success or failure.
     pub fn transcribe_file(&self, path: &Path, options_json: &str, call: Call) -> String {
-        self.transcribe_with(path, options_json, "{}", None, call)
+        self.transcribe_with(AudioInput::File(path), options_json, "{}", None, call)
     }
 
-    /// The one transcription entry point: every other (`transcribe_file`, and the buffer and
-    /// samples inputs the audio ticket adds) is a thin wrapper that calls it. #35 generalises
-    /// `path` to an audio input; the rest stays as it is.
+    /// The one transcription entry point: every other (`transcribe_file`, and the C ABI's
+    /// buffer and samples functions) is a thin wrapper that calls it.
     ///
     /// With run parameters: `run_json` is the wire form
     /// (`run.schema.json`: `timeout_ms`, `external_decoder`) and `abort` the host's abort
     /// hook, which the core polls at the engine's checkpoints on the calling thread.
     pub fn transcribe_with(
         &self,
-        path: &Path,
+        input: AudioInput,
         options_json: &str,
         run_json: &str,
         abort: Option<&dyn Fn() -> bool>,
         call: Call,
     ) -> String {
         let mut warnings = Vec::new();
-        match self.run(path, options_json, run_json, abort, call, &mut warnings) {
+        match self.run(input, options_json, run_json, abort, call, &mut warnings) {
             Ok((transcript, filtered_segments, threads, decoder, timings)) => {
                 let result = serde_json::to_string(&transcript).expect("serialisable");
                 let load_ms = call.load_ms;
@@ -145,7 +155,7 @@ impl Model {
     #[allow(clippy::type_complexity)]
     fn run(
         &self,
-        path: &Path,
+        input: AudioInput,
         options_json: &str,
         run_json: &str,
         abort: Option<&dyn Fn() -> bool>,
@@ -181,7 +191,11 @@ impl Model {
 
         poller.check()?;
         let t = Instant::now();
-        let audio = audio::decode_file(path)?;
+        let audio = match input {
+            AudioInput::File(p) => audio::decode_file(p, &run.external_decoder, &poller)?,
+            AudioInput::Buffer(b) => audio::decode_bytes(b, &run.external_decoder, &poller)?,
+            AudioInput::Samples(s) => audio::from_samples(s)?,
+        };
         let decode_ms = t.elapsed().as_millis() as u64;
         let duration_ms = audio.samples.len() as u64 / (audio::SAMPLE_RATE as u64 / 1000);
 
@@ -257,7 +271,8 @@ impl Model {
     /// pre-detection pass: the reference the ADR 0007 guard test compares against.
     #[doc(hidden)]
     pub fn plain_auto_result_for_tests(&self, path: &Path, threads: u32) -> Result<String, Error> {
-        let audio = audio::decode_file(path)?;
+        let poller = Poller::new(Instant::now(), None, None);
+        let audio = audio::decode_file(path, &ExternalDecoder::Auto, &poller)?;
         let mut ctx = self.ctx.lock().unwrap_or_else(|e| e.into_inner());
         let raw = ctx.full(&audio.samples, threads as i32, "auto", None)?;
         let language = ctx.full_language();

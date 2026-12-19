@@ -1,0 +1,16 @@
+{
+  "id": "mp3_44k_stereo",
+  "spec": "wire-format.md#audio-input",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "tone_44k_stereo.mp3"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "golden": true
+  }
+}

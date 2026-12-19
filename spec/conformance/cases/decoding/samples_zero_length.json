@@ -1,0 +1,20 @@
+{
+  "id": "samples_zero_length",
+  "spec": "wire-format.md#samples-input",
+  "since": "1.0",
+  "input": {
+    "kind": "samples",
+    "fixture": "zero_length.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "like": "zero_length",
+    "class": "exact"
+  },
+  "requires": [
+    "surface:samples"
+  ]
+}

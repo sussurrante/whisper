@@ -5,6 +5,7 @@ The Native core: a Rust workspace over whisper.cpp behind a JSON C ABI ([ADR 000
 - Crates: `whisper-sys` (engine bindings), `whisper-core` (the library crate), `whisper-cdylib` (shared library), `whisper-cli` (process adapter), `xtask` (`cargo xtask`, the entry point for everyday tasks).
 - A change to the Decoding profile, to output bytes or to an output path needs a core minor and a drift report ([ADR 0008](../docs/adr/0008-declarative-conformance-shared-comparator.md), [ADR 0010](../docs/adr/0010-beam5-decoding-profile-pinned-explicitly.md)). A core patch must reproduce the previous goldens byte for byte.
 - Don't commit whisper.cpp sources, models, audio or builds. Any engine workaround gets a row in [`docs/upstream.md`](../docs/upstream.md).
+- Audio input (#35): `whisper-core/src/audio/` decodes with Symphonia and resamples with rubato, streamed; the External decoder is a user-installed ffmpeg (CI installs it, local runs skip its tests without it). Compressed fixtures are encoded by `spec/conformance/fixtures/encode-fixtures.sh`.
 - Conformance: `cargo xtask conformance core` runs the core reference driver (crate `reference-driver`) and judges its output with the comparator (crate `conformance`, engine-free) against `spec/conformance/goldens/<core-version>/<target>/`. `--bless` regenerates them; they are written only that way, never by hand. See `spec/conformance.md`.
 - Before pushing: `cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo test` (from `core/`).
 

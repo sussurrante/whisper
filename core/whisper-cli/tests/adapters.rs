@@ -428,3 +428,144 @@ fn the_cdylib_takes_run_parameters_and_an_abort_callback() {
             .unwrap())(handle);
     }
 }
+
+// ---- audio inputs and the External decoder (#35) ----
+
+fn junk() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/conformance/fixtures/junk.bin")
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn the_cli_takes_the_external_decoder_run_parameter() {
+    let _one = one_model_at_a_time();
+    let model = base_model();
+    let run = |run: &str| -> String {
+        let o = cli(&[
+            "transcribe",
+            "--model",
+            model.to_str().unwrap(),
+            "--run",
+            run,
+            junk().to_str().unwrap(),
+        ]);
+        error_code(&stdout(&o))
+    };
+    assert_eq!(run(r#"{"external_decoder":false}"#), "audio_unsupported");
+    assert_eq!(
+        run(r#"{"external_decoder":"/nonexistent/ffmpeg"}"#),
+        "decoder_failed"
+    );
+    assert_eq!(run(r#"{"external_decoder":true}"#), "invalid_options");
+}
+
+/// The data chunk of a 16 kHz mono s16 WAV as f32 (s16 / 32768).
+fn decode_wav(b: &[u8]) -> Vec<f32> {
+    let mut at = 12;
+    while &b[at..at + 4] != b"data" {
+        at += 8 + u32::from_le_bytes(b[at + 4..at + 8].try_into().unwrap()) as usize;
+    }
+    let len = u32::from_le_bytes(b[at + 4..at + 8].try_into().unwrap()) as usize;
+    b[at + 8..at + 8 + len]
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|s| f32::from(i16::from_le_bytes(*s)) / 32768.0)
+        .collect()
+}
+
+#[test]
+#[ignore = "needs the base model and the fixture: cargo xtask core fetch"]
+fn the_cdylib_takes_buffers_and_samples_with_run_parameters_and_abort() {
+    type File = unsafe extern "C" fn(
+        *const c_void,
+        *const c_char,
+        *const c_char,
+        *const c_char,
+        Option<extern "C" fn(*mut c_void) -> i32>,
+        *mut c_void,
+    ) -> *mut c_char;
+    type Buffer = unsafe extern "C" fn(
+        *const c_void,
+        *const u8,
+        usize,
+        *const c_char,
+        *const c_char,
+        Option<extern "C" fn(*mut c_void) -> i32>,
+        *mut c_void,
+    ) -> *mut c_char;
+    type Samples = unsafe extern "C" fn(
+        *const c_void,
+        *const f32,
+        usize,
+        *const c_char,
+        *const c_char,
+        Option<extern "C" fn(*mut c_void) -> i32>,
+        *mut c_void,
+    ) -> *mut c_char;
+    type Load = unsafe extern "C" fn(*const c_char, *mut *mut c_char) -> *mut c_void;
+    let _one = one_model_at_a_time();
+    let (model, wav) = (base_model(), jfk_wav());
+    let bytes = std::fs::read(&wav).unwrap();
+    let f32s = decode_wav(&bytes);
+    let lib = Cdylib::open();
+    let c = |p: &str| CString::new(p).unwrap();
+    let (opts, off) = (c(OPTIONS), c(r#"{"external_decoder":false}"#));
+    let path = c(wav.to_str().unwrap());
+    unsafe {
+        let h = (lib.0.get::<Load>(b"wsp_model_load").unwrap())(
+            c(model.to_str().unwrap()).as_ptr(),
+            std::ptr::null_mut(),
+        );
+        assert!(!h.is_null());
+        let null = std::ptr::null_mut();
+        let file = lib.take((lib.0.get::<File>(b"wsp_transcribe_file_run").unwrap())(
+            h,
+            path.as_ptr(),
+            opts.as_ptr(),
+            off.as_ptr(),
+            None,
+            null,
+        ));
+        let buffer = lib.take((lib.0.get::<Buffer>(b"wsp_transcribe_buffer").unwrap())(
+            h,
+            bytes.as_ptr(),
+            bytes.len(),
+            opts.as_ptr(),
+            off.as_ptr(),
+            None,
+            null,
+        ));
+        let samples = lib.take((lib.0.get::<Samples>(b"wsp_transcribe_samples").unwrap())(
+            h,
+            f32s.as_ptr(),
+            f32s.len(),
+            opts.as_ptr(),
+            std::ptr::null(),
+            None,
+            null,
+        ));
+        for env in [&file, &buffer, &samples] {
+            validate("envelope", env);
+        }
+        assert_eq!(split(&file).result, split(&buffer).result);
+        assert_eq!(split(&file).result, split(&samples).result);
+        assert_eq!(split(&samples).diag["decoder"], "samples");
+        // The abort callback reaches the buffer and samples inputs too.
+        let mut state = (std::thread::current().id(), 0u32, false);
+        let data = (&mut state as *mut (std::thread::ThreadId, u32, bool)).cast();
+        let env = lib.take((lib.0.get::<Buffer>(b"wsp_transcribe_buffer").unwrap())(
+            h,
+            bytes.as_ptr(),
+            bytes.len(),
+            opts.as_ptr(),
+            off.as_ptr(),
+            Some(stop_now),
+            data,
+        ));
+        assert_eq!(error_code(&env), "aborted");
+        (lib.0
+            .get::<unsafe extern "C" fn(*mut c_void)>(b"wsp_model_free")
+            .unwrap())(h);
+    }
+}

@@ -12,7 +12,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
-use sussurrante_whisper_core::{failure_envelope, info_json, Adapter, Call, Model};
+use sussurrante_whisper_core::{failure_envelope, info_json, Adapter, AudioInput, Call, Model};
 
 const USAGE: &str = "usage: sussurrante-whisper info\n       sussurrante-whisper transcribe --model <path> [--options <json>] [--run <json>] <audio-file>";
 
@@ -54,7 +54,7 @@ fn transcribe(started: Instant, model: &str, options: &str, run: &str, file: &st
     let load = Instant::now();
     let envelope = match Model::load(Path::new(model)) {
         Ok(m) => m.transcribe_with(
-            Path::new(file),
+            AudioInput::File(Path::new(file)),
             options,
             run,
             None,

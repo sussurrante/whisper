@@ -2,22 +2,28 @@
 //!
 //! The Timeout is the caller's wall clock over the whole call (CONTEXT.md), counted from
 //! the call's start. It and the host's abort hook share one poll: the core checks it where
-//! the engine lets it (before and after decoding and language detection, and at the
+//! the engine lets it (before and after decoding and language detection, once per decoded packet inside the decode loop, and at the
 //! engine's own checkpoints), and the first check that finds the Timeout expired or the
 //! hook answering true ends the run. A timeout is its own outcome, distinct from `aborted`.
+use crate::audio::ExternalDecoder;
 use crate::error::Error;
 use serde::Deserialize;
 use std::cell::Cell;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Default)]
 pub struct RunParams {
-    #[serde(default)]
     pub timeout_ms: Option<u64>,
-    /// The External decoder's location: accepted and ignored until the audio ticket.
+    pub external_decoder: ExternalDecoder,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Wire {
     #[serde(default)]
-    #[allow(dead_code)]
+    timeout_ms: Option<u64>,
+    #[serde(default)]
     external_decoder: Option<serde_json::Value>,
 }
 
@@ -30,19 +36,26 @@ impl RunParams {
         if !v.is_object() {
             return Err(bad("must be a JSON object".into()));
         }
-        let r: RunParams = serde_json::from_value(v).map_err(|e| bad(e.to_string()))?;
-        if r.timeout_ms == Some(0) {
+        let w: Wire = serde_json::from_value(v).map_err(|e| bad(e.to_string()))?;
+        if w.timeout_ms == Some(0) {
             return Err(bad("timeout_ms must be at least 1".into()));
         }
-        if let Some(d) = &r.external_decoder {
-            let path = d.as_str().is_some_and(|p| !p.is_empty());
-            if !(d.is_null() || d == &serde_json::Value::Bool(false) || path) {
+        let external_decoder = match w.external_decoder {
+            None | Some(serde_json::Value::Null) => ExternalDecoder::Auto,
+            Some(serde_json::Value::Bool(false)) => ExternalDecoder::Off,
+            Some(serde_json::Value::String(s)) if !s.is_empty() => {
+                ExternalDecoder::Path(PathBuf::from(s))
+            }
+            Some(_) => {
                 return Err(bad(
                     "external_decoder must be a non-empty path, false or null".into(),
-                ));
+                ))
             }
-        }
-        Ok(r)
+        };
+        Ok(RunParams {
+            timeout_ms: w.timeout_ms,
+            external_decoder,
+        })
     }
 }
 

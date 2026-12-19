@@ -1,0 +1,17 @@
+{
+  "id": "flac_44k_stereo_lang_en",
+  "spec": "wire-format.md#external-decoder",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "tone_44k_stereo.flac"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4,
+    "language": "en"
+  },
+  "expect": {
+    "golden": true
+  }
+}

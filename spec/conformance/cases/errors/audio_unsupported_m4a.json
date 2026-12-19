@@ -1,0 +1,19 @@
+{
+  "id": "audio_unsupported_m4a",
+  "spec": "wire-format.md#error-categories",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "tone_44k_stereo.m4a"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "error": "audio_unsupported"
+  },
+  "requires": [
+    "no_external_decoder"
+  ]
+}

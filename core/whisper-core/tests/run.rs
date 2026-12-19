@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::path::PathBuf;
 use std::time::Instant;
 use support::*;
-use sussurrante_whisper_core::{available_cores, Adapter, Call, Model};
+use sussurrante_whisper_core::{available_cores, Adapter, AudioInput, Call, Model};
 
 fn call() -> Call {
     Call {
@@ -95,7 +95,13 @@ fn the_default_thread_count_is_min_4_and_available_cores_without_a_warning() {
 fn a_timeout_of_1_ms_ends_with_timeout_whether_or_not_the_language_is_forced() {
     let model = Model::load(&base_model()).unwrap();
     for options in [r#"{"threads":2}"#, r#"{"threads":2,"language":"en"}"#] {
-        let env = model.transcribe_with(&silence(), options, r#"{"timeout_ms":1}"#, None, call());
+        let env = model.transcribe_with(
+            AudioInput::File(&silence()),
+            options,
+            r#"{"timeout_ms":1}"#,
+            None,
+            call(),
+        );
         assert_eq!(code(&env), "timeout", "{options}");
     }
 }
@@ -106,7 +112,7 @@ fn a_generous_timeout_changes_nothing() {
     let model = Model::load(&base_model()).unwrap();
     let plain = model.transcribe_file(&silence(), r#"{"threads":2}"#, call());
     let timed = model.transcribe_with(
-        &silence(),
+        AudioInput::File(&silence()),
         r#"{"threads":2}"#,
         r#"{"timeout_ms":600000}"#,
         None,
@@ -134,7 +140,7 @@ fn the_abort_hook_is_polled_in_the_engine_on_the_calling_thread_and_ends_the_run
     };
     // A forced language skips pre-detection, so every poll comes from `whisper_full`.
     let env = model.transcribe_with(
-        &silence(),
+        AudioInput::File(&silence()),
         r#"{"threads":2,"language":"en"}"#,
         "{}",
         Some(&hook),
@@ -158,7 +164,13 @@ fn a_hook_that_never_aborts_changes_nothing() {
     let model = Model::load(&base_model()).unwrap();
     let plain = model.transcribe_file(&silence(), r#"{"threads":2}"#, call());
     let hook = || false;
-    let hooked = model.transcribe_with(&silence(), r#"{"threads":2}"#, "{}", Some(&hook), call());
+    let hooked = model.transcribe_with(
+        AudioInput::File(&silence()),
+        r#"{"threads":2}"#,
+        "{}",
+        Some(&hook),
+        call(),
+    );
     let result = |e: &str| serde_json::from_str::<Value>(e).unwrap()["result"].clone();
     assert_eq!(result(&plain), result(&hooked));
 }
@@ -169,9 +181,21 @@ fn the_loaded_model_survives_a_timeout_and_an_abort() {
     let model = Model::load(&base_model()).unwrap();
     let before = model.transcribe_file(&silence(), r#"{"threads":2}"#, call());
     let abort = || true;
-    let a = model.transcribe_with(&silence(), "{}", "{}", Some(&abort), call());
+    let a = model.transcribe_with(
+        AudioInput::File(&silence()),
+        "{}",
+        "{}",
+        Some(&abort),
+        call(),
+    );
     assert_eq!(code(&a), "aborted");
-    let t = model.transcribe_with(&silence(), "{}", r#"{"timeout_ms":1}"#, None, call());
+    let t = model.transcribe_with(
+        AudioInput::File(&silence()),
+        "{}",
+        r#"{"timeout_ms":1}"#,
+        None,
+        call(),
+    );
     assert_eq!(code(&t), "timeout");
     let after = model.transcribe_file(&silence(), r#"{"threads":2}"#, call());
     let result = |e: &str| serde_json::from_str::<Value>(e).unwrap()["result"].clone();
@@ -184,7 +208,7 @@ fn a_panicking_hook_does_not_unwind_through_the_engine() {
     let model = Model::load(&base_model()).unwrap();
     let hook = || -> bool { panic!("host bug") };
     let env = model.transcribe_with(
-        &silence(),
+        AudioInput::File(&silence()),
         r#"{"language":"en"}"#,
         "{}",
         Some(&hook),
@@ -208,7 +232,7 @@ fn run_parameters_are_validated_before_the_audio_is_touched() {
         "[]",
     ] {
         let env = model.transcribe_with(
-            std::path::Path::new("/nonexistent.wav"),
+            AudioInput::File(std::path::Path::new("/nonexistent.wav")),
             "{}",
             run,
             None,
@@ -223,7 +247,7 @@ fn run_parameters_are_validated_before_the_audio_is_touched() {
         r#"{"timeout_ms":null}"#,
         r#"{"external_decoder":false}"#,
     ] {
-        let env = model.transcribe_with(&silence(), "{}", run, None, call());
+        let env = model.transcribe_with(AudioInput::File(&silence()), "{}", run, None, call());
         assert_eq!(
             serde_json::from_str::<Value>(&env).unwrap()["ok"],
             true,
@@ -260,7 +284,13 @@ fn a_caller_queued_behind_another_run_still_honours_its_timeout() {
     });
     std::thread::sleep(std::time::Duration::from_millis(500));
     let t = Instant::now();
-    let env = model.transcribe_with(&silence(), "{}", r#"{"timeout_ms":300}"#, None, call());
+    let env = model.transcribe_with(
+        AudioInput::File(&silence()),
+        "{}",
+        r#"{"timeout_ms":300}"#,
+        None,
+        call(),
+    );
     let waited = t.elapsed();
     let finished_first = long_done.load(Ordering::SeqCst);
     long.join().unwrap();

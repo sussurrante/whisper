@@ -37,3 +37,50 @@ fn the_committed_files_are_the_generated_ones() {
         assert!(on_disk == bytes, "{name} differs from the generator");
     }
 }
+
+#[test]
+fn the_tone_wavs_have_their_source_rates_and_channels() {
+    let all = generate();
+    let header = |name: &str| {
+        let (_, b) = all.iter().find(|(n, _)| n == name).unwrap();
+        (
+            u16::from_le_bytes(b[22..24].try_into().unwrap()),
+            u32::from_le_bytes(b[24..28].try_into().unwrap()),
+            (b.len() - 44) / 2,
+        )
+    };
+    assert_eq!(header("tone_44k_stereo.wav"), (2, 44100, 44100 * 3 * 2));
+    assert_eq!(header("tone_48k_mono.wav"), (1, 48000, 48000 * 3));
+}
+
+#[test]
+fn the_encoded_fixtures_are_what_the_pinned_ffmpeg_makes() {
+    let version = std::process::Command::new("ffmpeg")
+        .arg("-version")
+        .output();
+    let first = version
+        .as_ref()
+        .ok()
+        .and_then(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .next()
+                .map(str::to_string)
+        })
+        .unwrap_or_default();
+    if !first.starts_with("ffmpeg version 6.1.1-3ubuntu5") {
+        // Another build may encode other bytes; the committed ones stay the reference.
+        eprintln!("skipped: pinned ffmpeg (6.1.1-3ubuntu5) not installed ({first:?})");
+        return;
+    }
+    let o = std::process::Command::new(dir().join("encode-fixtures.sh"))
+        .arg("--verify")
+        .output()
+        .unwrap();
+    assert!(
+        o.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&o.stdout),
+        String::from_utf8_lossy(&o.stderr)
+    );
+}

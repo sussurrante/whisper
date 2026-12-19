@@ -1,0 +1,20 @@
+{
+  "id": "samples_short_50ms",
+  "spec": "wire-format.md#samples-input",
+  "since": "1.0",
+  "input": {
+    "kind": "samples",
+    "fixture": "short_50ms.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "like": "short_50ms",
+    "class": "exact"
+  },
+  "requires": [
+    "surface:samples"
+  ]
+}

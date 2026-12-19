@@ -1,0 +1,21 @@
+{
+  "id": "external_m4a",
+  "spec": "wire-format.md#external-decoder",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "tone_44k_stereo.m4a"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4,
+    "language": "en"
+  },
+  "expect": {
+    "like": "flac_44k_stereo_lang_en",
+    "class": "same-words"
+  },
+  "requires": [
+    "external_decoder"
+  ]
+}

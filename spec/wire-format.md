@@ -33,6 +33,23 @@ All JSON is UTF-8. Names are snake_case. Durations and timestamps are integer mi
 - Language codes: see [Language codes](#language-codes).
 - Invariants (checked on every successful result, and guaranteed by the clamp above): `0 <= start_ms <= end_ms <= duration_ms`; segments are ordered by `start_ms`. Contiguity and non-overlap are not promised. Audio shorter than 100 ms yields no segments.
 
+## Audio input
+
+A transcription is given a **file input** (a path), a **buffer input** (bytes in memory) or a **samples input** ([ADR 0002](../docs/adr/0002-rust-native-core-json-abi.md), [#35](https://github.com/sussurrante/whisper/issues/35)). Whatever the input, the result is 16 kHz mono `f32` before the engine sees it.
+
+- **Recognition is by content, never by extension.** A file or buffer is a built-in format when its first bytes are that format's magic *at offset 0*: `RIFF…WAVE`, `fLaC`, `OggS`, `ID3`, or an MPEG audio frame header (11 sync bits, a version other than the reserved one, a layer other than 00). The built-in formats are WAV (PCM), MP3, FLAC and OGG/Vorbis. An OGG container whose codec is not Vorbis (Opus) is not a built-in format.
+- **Decode, mixdown and resample are streamed** (only the 16 kHz mono result is held whole) and the result is byte-identical to a whole-buffer decode. Mixdown is the mean of the channels, taken at the source rate before resampling. A 16 kHz source is not resampled. Any other rate is resampled with the Native core's pinned sinc-quality FFT resampler, in fixed chunks whose boundaries do not depend on how the decoder packets fall; the output holds `ceil(n × 16000 / rate)` samples for `n` source samples (integer arithmetic), the resampler's delay trimmed. A source rate of 0 or above 384 000 Hz is `audio_unsupported`.
+- **Gapless**: MP3 encoder delay and padding are trimmed when the stream declares them (a LAME/Info tag), so `duration_ms` follows the audio, not the frames.
+- **Errors.** `audio_unreadable`: the path is missing, a directory or unreadable. `audio_unsupported`: no built-in format matched and no External decoder is usable, or the sample rate is out of range. `audio_corrupt`: a built-in format was recognised and then failed to decode, or the data ends before the length the file declares (a WAV data chunk, a FLAC STREAMINFO, an MP3's frame count), or a samples input holds a number that is not finite. A recognised file that fails is **never** retried through the External decoder. `decoder_failed`: the External decoder was needed and could not be run, or exited with an error.
+
+### Samples input
+
+16 kHz mono `f32`, taken as they are: no format detection, no decoding, no resampling. The Diagnostics `decoder` is `samples`. A conformance case with `input.kind: samples` names a 16 kHz mono signed 16-bit PCM WAV fixture, and the package passes that WAV's data chunk with each sample `s` as `s / 32768.0` ([conformance.md](conformance.md#samples-cases)), so the result equals the WAV's own result exactly.
+
+### External decoder
+
+A user-installed ffmpeg, invoked and never linked. It runs only when no built-in format matched. The run parameter `external_decoder` is a path, `false` (never) or `null` (look for `ffmpeg` on `PATH`). The core runs it as `ffmpeg -nostdin -i file:<input> -vn -sn -dn -ac 1 -ar 16000 -f f32le pipe:1` and reads 16 kHz mono `f32` from its stdout as it arrives; a buffer input is first written to a private temporary file, because an M4A with its index at the end cannot be read from a pipe. ffmpeg mixes down and resamples by its own rules, so these inputs are compared under a tolerance class, never exactly. The Diagnostics `decoder` is `external`.
+
 ## Diagnostics
 
 [`diagnostics.schema.json`](schemas/diagnostics.schema.json). The keys are fixed and the values are never compared by the Conformance suite. A package MAY add keys with an `x_` prefix; new standard keys arrive in spec minors.
@@ -55,7 +72,7 @@ Two run-outcome categories end a transcription that was otherwise going well ([A
 - `timeout`: the **Timeout** (`run.timeout_ms`) expired. It is the caller's wall clock over the whole call. The Native core counts it from the moment it receives the call (under the process adapter, from the CLI's `main`, so the model load counts).
 - `aborted`: the host's abort hook answered true. The hook is an optional surface (`abort`) with no wire form; the Native core's C ABI takes it as a function pointer and `user_data`. It fires only on the calling thread and MUST NOT throw or unwind. If both apply, the hook wins.
 
-The Native core polls both at the same places: before and after decoding, while it waits for the Loaded model (a second call queued behind a running one), before and after language pre-detection, and at the engine's own checkpoints during inference (after each encoder pass and during decoding). **What cannot be interrupted today:** the model load, decoding and resampling (until the audio-input ticket polls inside that loop, as [#16](https://github.com/sussurrante/whisper/issues/16) Q7 asks), language detection, the whole-file mel, and a single encoder pass.
+The Native core polls both at the same places: before and after decoding and once per decoded packet inside the decode and resample loop, on every read of the External decoder's output (every 10 ms while it is silent; a stopped run kills the ffmpeg process), while it waits for the Loaded model (a second call queued behind a running one), before and after language pre-detection, and at the engine's own checkpoints during inference (after each encoder pass and during decoding). **What cannot be interrupted today:** the model load, a single decoder packet (or one chunk of the resampler), language detection, the whole-file mel, and a single encoder pass.
 
 So under the FFI adapter and the library adapter the Timeout is **best effort**: the run ends at the first poll after the Timeout expires, and one that finishes before any such poll succeeds. A hook that answers true at the very last poll discards a transcription that had in fact completed. Under the process adapter the host-side kill of the process group at the Timeout is the hard limit, and the core's own polling is a second, softer line. A stopped run leaves the Loaded model usable.
 

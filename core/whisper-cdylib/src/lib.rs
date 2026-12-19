@@ -10,6 +10,12 @@
 //! char      *wsp_transcribe_file(wsp_model *model, const char *path, const char *options_json);
 //! char      *wsp_transcribe_file_run(wsp_model *model, const char *path, const char *options_json,
 //!                                    const char *run_json, int (*abort)(void *), void *user_data);
+//! char      *wsp_transcribe_buffer(wsp_model *model, const uint8_t *data, size_t len,
+//!                                  const char *options_json, const char *run_json,
+//!                                  int (*abort)(void *), void *user_data);
+//! char      *wsp_transcribe_samples(wsp_model *model, const float *samples, size_t len,
+//!                                   const char *options_json, const char *run_json,
+//!                                   int (*abort)(void *), void *user_data);
 //! void       wsp_model_free(wsp_model *model);
 //! void       wsp_string_free(char *s);
 //! ```
@@ -19,7 +25,9 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::time::Instant;
-use sussurrante_whisper_core::{failure_envelope, info_json, Adapter, Call, Error, Model};
+use sussurrante_whisper_core::{
+    failure_envelope, info_json, Adapter, AudioInput, Call, Error, Model,
+};
 
 /// An opaque model handle.
 pub struct WspModel(Model);
@@ -115,16 +123,112 @@ pub unsafe extern "C" fn wsp_transcribe_file_run(
     abort: Option<AbortCallback>,
     user_data: *mut c_void,
 ) -> *mut c_char {
+    shell(
+        model,
+        options_json,
+        run_json,
+        abort,
+        user_data,
+        |m, o, r, a, c| {
+            let Some(path) = utf8(path) else {
+                return failure_envelope(&Error::new(
+                    "audio_unreadable",
+                    "the audio path is NULL or not UTF-8",
+                ));
+            };
+            m.transcribe_with(AudioInput::File(Path::new(path)), o, r, a, c)
+        },
+    )
+}
+
+/// Transcribe audio held in memory: a whole file, recognised by content. Run parameters and the
+/// abort callback are as for `wsp_transcribe_file_run`.
+///
+/// # Safety
+/// As `wsp_transcribe_file_run`; `data` points at `len` readable bytes (NULL only when `len`
+/// is 0).
+#[no_mangle]
+pub unsafe extern "C" fn wsp_transcribe_buffer(
+    model: *const WspModel,
+    data: *const u8,
+    len: usize,
+    options_json: *const c_char,
+    run_json: *const c_char,
+    abort: Option<AbortCallback>,
+    user_data: *mut c_void,
+) -> *mut c_char {
+    shell(
+        model,
+        options_json,
+        run_json,
+        abort,
+        user_data,
+        |m, o, r, a, c| {
+            if data.is_null() && len != 0 {
+                return failure_envelope(&Error::new("internal", "NULL audio buffer"));
+            }
+            let bytes: &[u8] = if len == 0 {
+                &[]
+            } else {
+                std::slice::from_raw_parts(data, len)
+            };
+            m.transcribe_with(AudioInput::Buffer(bytes), o, r, a, c)
+        },
+    )
+}
+
+/// Transcribe samples: 16 kHz mono f32, taken as they are (no detection, no decoding). Run
+/// parameters and the abort callback are as for `wsp_transcribe_file_run`.
+///
+/// # Safety
+/// As `wsp_transcribe_file_run`; `samples` points at `len` readable, aligned floats (NULL only
+/// when `len` is 0).
+#[no_mangle]
+pub unsafe extern "C" fn wsp_transcribe_samples(
+    model: *const WspModel,
+    samples: *const f32,
+    len: usize,
+    options_json: *const c_char,
+    run_json: *const c_char,
+    abort: Option<AbortCallback>,
+    user_data: *mut c_void,
+) -> *mut c_char {
+    shell(
+        model,
+        options_json,
+        run_json,
+        abort,
+        user_data,
+        |m, o, r, a, c| {
+            if samples.is_null() && len != 0 {
+                return failure_envelope(&Error::new("internal", "NULL samples"));
+            }
+            let s: &[f32] = if len == 0 {
+                &[]
+            } else {
+                std::slice::from_raw_parts(samples, len)
+            };
+            m.transcribe_with(AudioInput::Samples(s), o, r, a, c)
+        },
+    )
+}
+
+type Abort<'a> = Option<&'a dyn Fn() -> bool>;
+
+/// The shared shell of the transcribe functions: the handle, the two JSON strings, the abort
+/// hook and the panic guard.
+unsafe fn shell(
+    model: *const WspModel,
+    options_json: *const c_char,
+    run_json: *const c_char,
+    abort: Option<AbortCallback>,
+    user_data: *mut c_void,
+    f: impl FnOnce(&Model, &str, &str, Abort, Call) -> String,
+) -> *mut c_char {
     let started = Instant::now();
     out(catch_unwind(AssertUnwindSafe(|| {
         let Some(model) = model.as_ref() else {
             return failure_envelope(&Error::new("internal", "NULL model handle"));
-        };
-        let Some(path) = utf8(path) else {
-            return failure_envelope(&Error::new(
-                "audio_unreadable",
-                "the audio path is NULL or not UTF-8",
-            ));
         };
         let Some(options) = (if options_json.is_null() {
             Some("{}")
@@ -144,8 +248,8 @@ pub unsafe extern "C" fn wsp_transcribe_file_run(
             ));
         };
         let hook = abort.map(|f| move || f(user_data) != 0);
-        model.0.transcribe_with(
-            Path::new(path),
+        f(
+            &model.0,
             options,
             run,
             hook.as_ref().map(|h| h as &dyn Fn() -> bool),

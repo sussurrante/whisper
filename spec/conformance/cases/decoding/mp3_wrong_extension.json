@@ -1,0 +1,17 @@
+{
+  "id": "mp3_wrong_extension",
+  "spec": "wire-format.md#audio-input",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "mp3_named_wav.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "like": "mp3_44k_stereo",
+    "class": "exact"
+  }
+}

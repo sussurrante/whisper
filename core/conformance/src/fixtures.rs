@@ -4,6 +4,11 @@
 
 /// A 16 kHz mono signed 16-bit PCM WAV.
 fn wav(samples: &[i16]) -> Vec<u8> {
+    wav_with(16000, 1, samples)
+}
+
+/// A signed 16-bit PCM WAV with interleaved `samples`.
+fn wav_with(rate: u32, channels: u16, samples: &[i16]) -> Vec<u8> {
     let data = samples.len() as u32 * 2;
     let mut b = Vec::with_capacity(44 + data as usize);
     b.extend(b"RIFF");
@@ -11,10 +16,10 @@ fn wav(samples: &[i16]) -> Vec<u8> {
     b.extend(b"WAVEfmt ");
     b.extend(16u32.to_le_bytes());
     b.extend(1u16.to_le_bytes()); // PCM
-    b.extend(1u16.to_le_bytes()); // mono
-    b.extend(16000u32.to_le_bytes());
-    b.extend(32000u32.to_le_bytes()); // byte rate
-    b.extend(2u16.to_le_bytes()); // block align
+    b.extend(channels.to_le_bytes());
+    b.extend(rate.to_le_bytes());
+    b.extend((rate * 2 * u32::from(channels)).to_le_bytes()); // byte rate
+    b.extend((2 * channels).to_le_bytes()); // block align
     b.extend(16u16.to_le_bytes());
     b.extend(b"data");
     b.extend(data.to_le_bytes());
@@ -22,6 +27,29 @@ fn wav(samples: &[i16]) -> Vec<u8> {
         b.extend(s.to_le_bytes());
     }
     b
+}
+
+/// A triangle wave of `period` samples and amplitude `amp`, from integers only.
+fn triangle(i: u32, period: u32, amp: i32) -> i32 {
+    let p = (i % period) as i32;
+    let half = (period / 2) as i32;
+    let up = if p < half { p } else { period as i32 - p };
+    (up * 2 - half) * amp / half
+}
+
+/// `secs` seconds of a piecewise tone at `rate`: every half second the pitch steps, and each
+/// channel has its own pitch, so a mixdown or a resampling that goes wrong changes the bytes.
+/// Speech-free, so there is nothing to license.
+fn tone(rate: u32, channels: u16, secs: u32) -> Vec<i16> {
+    let mut out = Vec::new();
+    for i in 0..rate * secs {
+        let step = i / (rate / 2);
+        for c in 0..u32::from(channels) {
+            let period = (rate / 441) * (1 + (step + 2 * c) % 5) / 2 + 20 + 7 * c;
+            out.push(triangle(i, period, 6000) as i16);
+        }
+    }
+    out
 }
 
 /// `(file name, bytes)`, sorted by name.
@@ -44,6 +72,14 @@ pub fn generate() -> Vec<(String, Vec<u8>)> {
         ("short_50ms.wav".to_string(), wav(&short)),
         ("silence_5s.wav".to_string(), wav(&vec![0; 5 * 16000])),
         ("zero_length.wav".to_string(), wav(&[])),
+        (
+            "tone_44k_stereo.wav".to_string(),
+            wav_with(44100, 2, &tone(44100, 2, 3)),
+        ),
+        (
+            "tone_48k_mono.wav".to_string(),
+            wav_with(48000, 1, &tone(48000, 1, 3)),
+        ),
     ];
     files.sort();
     files

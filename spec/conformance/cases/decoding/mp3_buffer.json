@@ -1,0 +1,17 @@
+{
+  "id": "mp3_buffer",
+  "spec": "wire-format.md#audio-input",
+  "since": "1.0",
+  "input": {
+    "kind": "buffer",
+    "fixture": "tone_44k_stereo.mp3"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "like": "mp3_44k_stereo",
+    "class": "exact"
+  }
+}

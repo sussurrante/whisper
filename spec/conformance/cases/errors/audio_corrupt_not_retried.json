@@ -1,0 +1,19 @@
+{
+  "id": "audio_corrupt_not_retried",
+  "spec": "wire-format.md#external-decoder",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "truncated.mp3"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "error": "audio_corrupt"
+  },
+  "requires": [
+    "external_decoder"
+  ]
+}

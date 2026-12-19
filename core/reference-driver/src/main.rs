@@ -14,9 +14,11 @@
 //! Goldens go to `<goldens-root>/<core-version>/<target>/<case-id>.json` (the Transcript
 //! exactly as the core wrote it, one trailing newline) beside a `MANIFEST.json`.
 //!
-//! A case the driver cannot run yet (an operation other than transcribe, an optional surface
-//! the core library has no API for, run parameters) is a hard failure, never a skip: a skip
-//! would pass a case nobody ran.
+//! The driver exposes the samples surface and the `external_decoder` run parameter. A case it
+//! cannot run yet (an operation other than transcribe) is a
+//! hard failure, never a skip: a skip would pass a case nobody ran. A case whose environment
+//! is unmet (`external_decoder` without ffmpeg installed) is a reported skip; a case that
+//! requires `no_external_decoder` runs with `external_decoder: false`.
 use conformance::judge::{load_cases, Case};
 use serde_json::{json, value::RawValue, Map, Value};
 use sha2::{Digest, Sha256};
@@ -25,7 +27,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
-use sussurrante_whisper_core::{Adapter, Call, Model, CORE_VERSION, ENGINE_COMMIT, TARGET};
+use sussurrante_whisper_core::audio::{external_decoder_available, ExternalDecoder};
+use sussurrante_whisper_core::{
+    Adapter, AudioInput, Call, Model, CORE_VERSION, ENGINE_COMMIT, TARGET,
+};
 
 #[derive(Default)]
 struct Args {
@@ -329,25 +334,40 @@ fn run_case(
     if case.op != "transcribe" {
         return Err(unsupported(&format!("op '{}'", case.op)));
     }
+    let raw = &case.raw;
+    let mut run = raw["run"].as_object().cloned().unwrap_or_default();
     for tag in &case.requires {
         match tag.as_str() {
-            // The library adapter has no external decoder, mirror, FFI or process boundary.
-            "external_decoder" | "adapter:process" | "adapter:ffi" | "network:mirror" => {
+            // The library adapter has no mirror, FFI or process boundary.
+            "adapter:process" | "adapter:ffi" | "network:mirror" => {
                 return Ok(Ran::Skip(format!("{tag} is unmet in the library adapter")))
             }
-            "no_external_decoder" => {}
-            // The core exposes the abort hook: the library API takes it directly.
-            "surface:abort" => {}
+            // Environment: ffmpeg installed (found on PATH, or the case's own location).
+            "external_decoder" => {
+                let setting = match run.get("external_decoder") {
+                    Some(Value::String(p)) => ExternalDecoder::Path(p.into()),
+                    _ => ExternalDecoder::Auto,
+                };
+                if !external_decoder_available(&setting) {
+                    return Ok(Ran::Skip(
+                        "no external decoder (ffmpeg) is installed".into(),
+                    ));
+                }
+            }
+            // Environment: no ffmpeg. The core is told so, whatever is installed, which
+            // makes the tag true by construction for this driver.
+            "no_external_decoder" => {
+                run.entry("external_decoder").or_insert(Value::Bool(false));
+            }
+            // The core exposes the samples surface and the abort hook (the library takes it
+            // directly).
+            "surface:samples" | "surface:abort" => {}
             other => return Err(unsupported(&format!("requirement '{other}'"))),
         }
     }
-    let raw = &case.raw;
-    let run_json = match raw["run"].as_object() {
-        Some(r) => serde_json::to_string(r).map_err(|e| e.to_string())?,
-        None => "{}".to_string(),
-    };
     let input = &raw["input"];
-    if input["kind"] != "file" {
+    let kind = input["kind"].as_str().unwrap_or_default().to_string();
+    if !["file", "buffer", "samples"].contains(&kind.as_str()) {
         return Err(unsupported(&format!("input kind '{}'", input["kind"])));
     }
     let audio = match (input["fixture"].as_str(), input["path"].as_str()) {
@@ -395,13 +415,36 @@ fn run_case(
     let aborts = case.requires.iter().any(|t| t == "surface:abort");
     let stop_at_first_poll = || true;
     let hook: Option<&dyn Fn() -> bool> = aborts.then_some(&stop_at_first_poll);
-    Ok(Ran::Envelope(models[&model_id].transcribe_with(
-        &audio,
-        &options_json,
-        &run_json,
-        hook,
-        call,
-    )))
+    let run_json = serde_json::to_string(&Value::Object(run)).map_err(|e| e.to_string())?;
+    let read = || fs::read(&audio).map_err(|e| format!("{}: {e}", audio.display()));
+    let model = &models[&model_id];
+    Ok(Ran::Envelope(match kind.as_str() {
+        "file" => model.transcribe_with(
+            AudioInput::File(&audio),
+            &options_json,
+            &run_json,
+            hook,
+            call,
+        ),
+        "buffer" => model.transcribe_with(
+            AudioInput::Buffer(&read()?),
+            &options_json,
+            &run_json,
+            hook,
+            call,
+        ),
+        _ => {
+            let samples = conformance::samples::from_wav(&read()?)
+                .map_err(|e| format!("case '{}': {}: {e}", case.id, audio.display()))?;
+            model.transcribe_with(
+                AudioInput::Samples(&samples),
+                &options_json,
+                &run_json,
+                hook,
+                call,
+            )
+        }
+    }))
 }
 
 fn main() -> ExitCode {

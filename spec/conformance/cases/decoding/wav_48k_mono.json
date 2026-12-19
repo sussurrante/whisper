@@ -1,0 +1,16 @@
+{
+  "id": "wav_48k_mono",
+  "spec": "wire-format.md#audio-input",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "tone_48k_mono.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "golden": true
+  }
+}

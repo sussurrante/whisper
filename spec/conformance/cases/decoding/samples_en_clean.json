@@ -1,0 +1,20 @@
+{
+  "id": "samples_en_clean",
+  "spec": "wire-format.md#samples-input",
+  "since": "1.0",
+  "input": {
+    "kind": "samples",
+    "fixture": "jfk.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "like": "en_clean",
+    "class": "exact"
+  },
+  "requires": [
+    "surface:samples"
+  ]
+}
