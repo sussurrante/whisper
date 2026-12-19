@@ -358,11 +358,11 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
     let is_head = req.method == "HEAD";
     // A short reply: log it once its head is out, then finish it.
     let short = |stream: &mut TcpStream,
-                     status: u16,
-                     reason: &str,
-                     headers: &[(&str, String)],
-                     body: &[u8],
-                     note: &str| {
+                 status: u16,
+                 reason: &str,
+                 headers: &[(&str, String)],
+                 body: &[u8],
+                 note: &str| {
         let r = stream.write_all(&head(status, reason, headers));
         let idx = log_begin(st, &req, &case, path, status, note);
         let r = r.and_then(|_| stream.write_all(body));
