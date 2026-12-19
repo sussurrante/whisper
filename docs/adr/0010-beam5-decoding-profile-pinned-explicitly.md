@@ -1,0 +1,75 @@
+---
+status: accepted (2026-12-19, ticket 24)
+---
+
+# The Native core pins whisper-cli's beam-5 decoding profile, every field explicitly
+
+whisper.cpp's output depends on the whole `whisper_full_params` and `whisper_context_params` structs, not on a few flags. Beam vs greedy changed the text in 13 of 16 configurations (ticket 08), and upstream can change a default in any release. The Native core therefore applies one **Decoding profile**, fixed per Native core version, with every field assigned explicitly. The profile is **beam search with 5 beams plus temperature fallback**, which is `whisper-cli`'s default profile, rather than the library's greedy default that the prototypes used.
+
+Beam was chosen because:
+- it is the default of `whisper-cli`, openai-whisper's CLI and faster-whisper, so the benchmark baseline is plain `whisper-cli`;
+- in the one small sample (x86 only), its text for quantized models did not change with the thread count, while greedy's did (ticket 08, beam row: q5_1 16/16 identical). That matters because the thread count defaults to `min(4, available cores)`;
+- its memory cost is paid on the first call, so it is predictable.
+
+**Quality is unmeasured.** The determinism fixtures have no reference transcripts, and the side-by-side was mixed: beam fixed the commas on `en_clean` but was worse on `tiny-q5_1` `en_noisy`. The speed timings were single runs that included the model load, so they support no conclusion either.
+
+## The profile (whisper.cpp v1.9.6, commit `96ec4d98`)
+
+| Field | Value | Note |
+|---|---|---|
+| `strategy` | `WHISPER_SAMPLING_BEAM_SEARCH` | |
+| `beam_search.beam_size` | 5 | `patience` −1 (not implemented upstream) |
+| `greedy.best_of` | 5 | decoders sampled at T > 0 (fallback) |
+| `temperature` / `temperature_inc` | 0.0 / 0.2 | fallback on; reproducible because the RNG is re-seeded per call |
+| `entropy_thold` / `logprob_thold` / `no_speech_thold` | 2.4 / −1.0 / 0.6 | |
+| `no_context` | true | **forced:** false would condition a job on the previous job's text on the same Loaded model, breaking run-independence |
+| `n_max_text_ctx` | 16384 (effectively 224 tokens) | history conditioning between 30 s windows *within* one call, below T 0.5 (openai's `condition_on_previous_text`) |
+| `initial_prompt` | the `prompt` option, or NULL | |
+| `carry_initial_prompt` | false | the prompt conditions the start of the transcription only; the spec states this |
+| `language` | the `language` option, or the pre-detected language (ADR 0007) | `detect_language` false |
+| `n_threads` | the `threads` option | |
+| `suppress_blank` / `suppress_nst` | true / false | `suppress_nst` per ADR 0007 |
+| `max_initial_ts` / `length_penalty` | 1.0 / −1 | |
+| `translate`, `single_segment`, `no_timestamps`, `token_timestamps`, `split_on_word`, `tdrz_enable`, `debug_mode`, `vad`, grammar | false / none | |
+| `max_len`, `max_tokens`, `audio_ctx`, `offset_ms`, `duration_ms` | 0 | |
+| `suppress_regex`, `prompt_tokens`, `logits_filter_callback`, `new_segment_callback`, `encoder_begin_callback` | NULL | |
+| `print_*` | false | no output effect |
+| context `use_gpu` / `flash_attn` / `dtw_token_timestamps` | false / true / false | |
+
+## Enforcement
+
+- The shim assigns every field of both structs explicitly and never relies on an upstream default.
+- `_Static_assert` on `sizeof` of both structs, so an engine bump that adds or moves a field fails the build until someone reviews the profile.
+- A Native core test dumps the effective structs and compares them with this table (later, the spec appendix).
+- The Native core reads no environment variable that affects output. The prototype's `WSP_SUPPRESS_NST`, `WSP_MAXLEN` and `WSP_PREDETECT` hooks don't carry over.
+
+## Versioning and exposure
+
+No field becomes a transcription option in spec 1.0: the options stay model, language, prompt and threads (ticket 11). The profile is fixed per Native core version. Changing any value is a core minor with a drift report (ADR 0008). The spec carries the table as an appendix keyed by core version, and Diagnostics adds nothing, because the core version identifies the profile. A per-call `beam_size` option, if anyone asks for one, would be a later spec minor.
+
+## Benchmark baseline
+
+The matching `whisper-cli` invocation adds no decoding flags:
+
+```sh
+whisper-cli -m <model> -f <audio.wav> -t <threads> -l <lang|auto> -ng -fa -oj -np
+```
+
+- `-ng` and `-fa` match the CLI defaults on a CPU-only build. They're stated anyway, so the comparison survives a change in the CLI's defaults.
+- Never pass `-ojf`, `-owts`, `-ml`, `-sow` or `-nt`: they turn on token timestamps or change segmentation and text.
+- Compare after applying the same annotation filter (ADR 0007) to the CLI's output. Pre-detection was measured identical to plain auto.
+- The CLI passes `initial_prompt = ""` where the Native core passes NULL. In the engine both produce zero prompt tokens; the bench asserts it.
+
+## Considered options
+
+- **The library's greedy (best_of 5 on fallback):** this is what every prototype measured, and it needs less memory until the first fallback. It diverges from `whisper-cli`'s default, and its quantized-model text moved with the thread count.
+- **Strict greedy (fallback off):** the cheapest option, but it loses the rescue from repetition loops.
+- **History conditioning off (`n_max_text_ctx = 0`):** fewer hallucination loops on long audio, but worse continuity across window edges. Kept on, as in openai's default.
+- **Carrying the prompt into every window:** useful for vocabulary lists, but it uses up the history budget and differs from what `prompt` means in OpenAI's API.
+- **Leaving fields at upstream defaults:** an engine bump could silently change output within a core patch.
+
+## Consequences
+
+- **Re-verify under beam:** every prototype ran greedy. Before spec 1.0 freezes, the build effort re-runs ticket 16's 200-job memory check and ticket 13's FFI/CLI/library identity check with this profile.
+- **Memory:** the self-attention KV cache is rebuilt at (decoders + 2)× = 7× on the first call and never shrinks. Estimated, not measured: about 44 MB for `base`, 73 MB for `large-v3-turbo` and 590 MB for `large-v3`, on top of the model. `doctor` and the docs size workers with it.
+- Silence gives `""` under beam rather than `[BLANK_AUDIO]` (ticket 08). The annotation filter (ADR 0007) makes both give an empty transcript.

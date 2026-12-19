@@ -140,6 +140,10 @@ _Avoid_: decoding options, parameters, settings
 Per-call settings that never change a successful transcript: the timeout, the external decoder's location, and the progress and abort hooks.
 _Avoid_: options (when meaning these), run options
 
+**Decoding profile**:
+The fixed set of engine decoding settings the Native core applies to every transcription, such as the search strategy and the temperature fallback; defined per Native core version and never set by the caller.
+_Avoid_: decode params, decoding options, presets, whisper params
+
 **Transcript**:
 The run-independent output of a successful transcription: the text, the language, its probability, the audio duration and the segments; compared by the conformance suite.
 _Avoid_: result, response (a `laravel/ai` term), output
