@@ -12,7 +12,7 @@ jobs:
   rust-format:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup component add rustfmt
       - run: cargo fmt --all --check
         working-directory: core
@@ -20,7 +20,7 @@ jobs:
   rust-lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup component add clippy
       # Clippy doesn't link, so it needs neither the engine source nor a whisper.cpp build.
       - run: cargo clippy --all-targets --locked -- -D warnings
@@ -34,7 +34,7 @@ jobs:
       matrix:
         package: [php, laravel]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.3"
@@ -50,7 +50,7 @@ jobs:
       matrix:
         package: [php, laravel]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.3"
@@ -61,14 +61,14 @@ jobs:
   registry:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cargo test --locked -p xtask --test registry
       - run: cargo xtask registry check
 
   spec-schemas:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cargo xtask spec check
       - run: cargo test --locked -p xtask
 
@@ -76,7 +76,7 @@ jobs:
   sealed-goldens:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - run: git fetch --no-tags origin main
@@ -88,17 +88,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: CPU supports the ISA baseline
         run: |
           lscpu | grep -m1 'Model name'
           for f in avx avx2 fma f16c bmi2; do grep -qw "$f" /proc/cpuinfo || { echo "runner CPU lacks $f"; exit 1; }; done
       # The three caches: engine source (by pin), models and fixtures (by registry), build.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sussurrante-whisper/engine
           key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cache/sussurrante-whisper/models
@@ -106,7 +106,7 @@ jobs:
           key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
       - id: toolchain
         run: echo "id=$( (rustc -V; gcc -dumpfullversion; c++ -dumpfullversion) | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
