@@ -2,7 +2,7 @@
 
 Read [`CONTEXT.md`](CONTEXT.md) (glossary) and [`docs/adr/`](docs/adr/) before any planning or design work. Use the glossary's terms and avoid the ones it lists under _Avoid_.
 
-Planning is complete: the spec map ([#23](https://github.com/sussurrante/whisper/issues/23)) reached its destination on 2026-12-19 and is closed. There is no code yet; the build is a separate effort, charted from this record.
+Planning is complete: the spec map ([#23](https://github.com/sussurrante/whisper/issues/23)) reached its destination on 2026-12-19 and is closed. There is no code yet. The build runs from the tracking issue [v1 build: Native core + PHP SDK + Laravel provider (#28)](https://github.com/sussurrante/whisper/issues/28), labelled `build:tracking`: its sub-issues are the work items, with native blocked-by. Find, claim and close them with the same sub-issue, frontier and claim commands below, using `28` in place of `<map>`. Issues labelled `hitl` need the maintainer.
 
 ## Issue tracker: GitHub Issues on `sussurrante/whisper`
 
