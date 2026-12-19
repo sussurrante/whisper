@@ -1,3 +1,10 @@
 # spec/
 
-The Specification: prose, JSON Schemas, `registry.json`, conformance cases, fixtures and goldens ([ADR 0008](../docs/adr/0008-declarative-conformance-shared-comparator.md)). Empty until the specification tickets land (#30 onwards).
+The Specification: prose, JSON Schemas, `registry.json`, conformance cases, fixtures and goldens ([ADR 0008](../docs/adr/0008-declarative-conformance-shared-comparator.md)). Filling in as the specification tickets land (#30 onwards).
+
+## Model registry
+
+- [`registry.json`](registry.json): the source of truth. The 33 official whisper.cpp `.bin` models (`ggerganov/whisper.cpp`, quantised and `.en` included) and the two Silero VAD models (`ggml-org/whisper-vad`), each pinned to a Hugging Face commit, with size and SHA-256.
+- [`registry.schema.json`](registry.schema.json): its JSON Schema. It has no `aliases`, and a model ID can't contain `/` (a reference with `/` is a custom model path).
+- [`registry-generate.sh`](registry-generate.sh): the only way `registry.json` changes. It reads size and SHA-256 from the Hugging Face tree API (`lfs.size`, `lfs.oid`) at the pinned commits, never from upstream's SHA-1 list. Changing a pinned revision is a spec minor.
+- Copies embedded in packages are generated with `cargo xtask registry sync` and checked in CI by `cargo xtask registry check`, which fails on any `registry.json` outside `spec/` that differs.

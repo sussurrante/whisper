@@ -54,3 +54,10 @@ jobs:
           tools: composer
       - run: composer lint
         working-directory: ${{ matrix.package }}
+
+  registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked -p xtask --test registry
+      - run: cargo xtask registry check

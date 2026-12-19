@@ -2,7 +2,10 @@
 //!
 //! Every subcommand is a stub for now; later tickets fill them in.
 
+mod registry;
+
 use clap::{Parser, Subcommand, ValueEnum};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[derive(Parser)]
@@ -30,6 +33,48 @@ enum Command {
     },
     /// Serve the fake mirror used by model-management and install cases
     Mirror,
+    /// Keep copies of `registry.json` identical to `spec/registry.json`
+    Registry {
+        #[command(subcommand)]
+        task: RegistryTask,
+    },
+}
+
+#[derive(Subcommand)]
+enum RegistryTask {
+    /// Fail if any copy of `registry.json` differs from the source of truth
+    Check {
+        /// Repo root (default: found from the current directory)
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
+    /// Overwrite each existing copy with `spec/registry.json`
+    Sync {
+        /// Repo root (default: found from the current directory)
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
+}
+
+type RegistryOp = fn(&std::path::Path) -> Result<(), String>;
+
+fn run_registry(task: RegistryTask) -> ExitCode {
+    let (root, op): (Option<PathBuf>, RegistryOp) = match task {
+        RegistryTask::Check { root } => (root, registry::check),
+        RegistryTask::Sync { root } => (root, registry::sync),
+    };
+    let result = match root {
+        Some(r) => Ok(r),
+        None => registry::find_root(),
+    }
+    .and_then(|r| op(&r));
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("xtask registry: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// A language package, or the Laravel provider.
@@ -49,6 +94,7 @@ enum CoreTask {
 
 fn main() -> ExitCode {
     let what = match Cli::parse().command {
+        Command::Registry { task } => return run_registry(task),
         Command::Core {
             task: CoreTask::Build,
         } => "core build".to_string(),

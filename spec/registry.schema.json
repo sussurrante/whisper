@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sussurrante/whisper/blob/main/spec/registry.schema.json",
+  "title": "Model registry",
+  "description": "The specification's fixed list of known models. Embedded in every language package, never fetched at runtime. No aliases: a model ID is upstream's file name without `ggml-` and `.bin`. A model reference containing `/` is a custom model path, so no ID may contain one.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "default", "models"],
+  "properties": {
+    "schema": {
+      "description": "Bumped only by a breaking format change (a specification major).",
+      "const": 1
+    },
+    "default": {
+      "description": "The model ID used when none is given. Must name a transcription model in `models`.",
+      "$ref": "#/$defs/modelId"
+    },
+    "models": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/model" }
+    }
+  },
+  "$defs": {
+    "modelId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id", "kind", "family", "format", "quantisation", "multilingual",
+        "source", "size", "sha256", "licence"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/modelId" },
+        "kind": { "enum": ["transcription", "vad"] },
+        "family": {
+          "description": "Deliberately closed: Whisper only, plus the VAD model(s) the engine hosts.",
+          "enum": ["whisper", "silero"]
+        },
+        "format": { "enum": ["ggml"] },
+        "quantisation": {
+          "description": "`none` is the unquantised file as upstream ships it.",
+          "enum": ["none", "q5_0", "q5_1", "q8_0"]
+        },
+        "multilingual": { "type": "boolean" },
+        "source": {
+          "description": "URL = {endpoint}/{repo}/resolve/{revision}/{file}. `revision` is a commit hash so URLs are immutable.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repo", "revision", "file"],
+          "properties": {
+            "repo": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$" },
+            "revision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+            "file": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+          }
+        },
+        "size": { "type": "integer", "minimum": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "licence": { "description": "SPDX identifier.", "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}
