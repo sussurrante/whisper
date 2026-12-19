@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sussurrante.github.io/whisper/spec/schemas/errors.schema.json",
+  "title": "Error categories",
+  "type": "object",
+  "required": [
+    "groups",
+    "categories"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "groups": {
+      "type": "array",
+      "minItems": 6,
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "enum": [
+              "usage",
+              "audio",
+              "model",
+              "model_management",
+              "native_core",
+              "run_outcome"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "categories": {
+      "type": "array",
+      "minItems": 26,
+      "maxItems": 26,
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "group",
+          "test"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "invalid_options",
+              "unknown_model",
+              "audio_unreadable",
+              "audio_unsupported",
+              "audio_corrupt",
+              "decoder_failed",
+              "model_missing",
+              "model_corrupt",
+              "model_format_unsupported",
+              "model_load_failed",
+              "download_failed",
+              "verification_failed",
+              "insufficient_disk_space",
+              "offline",
+              "cache_unusable",
+              "core_not_installed",
+              "core_verification_failed",
+              "core_version_mismatch",
+              "platform_unsupported",
+              "cpu_unsupported",
+              "adapter_unavailable",
+              "aborted",
+              "timeout",
+              "inference_failed",
+              "core_crashed",
+              "internal"
+            ]
+          },
+          "group": {
+            "enum": [
+              "usage",
+              "audio",
+              "model",
+              "model_management",
+              "native_core",
+              "run_outcome"
+            ]
+          },
+          "test": {
+            "enum": [
+              "conformance",
+              "package-tested"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

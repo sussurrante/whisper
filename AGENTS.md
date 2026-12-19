@@ -42,6 +42,7 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | Build the Native core | `cargo xtask core build` |
 | Run conformance for a package | `cargo xtask conformance <package>` |
 | Serve the fake mirror | `cargo xtask mirror` |
+| Check spec schemas against their examples | `cargo xtask spec check` |
 | Rust format check | `cargo fmt --all --check` (in `core/`) |
 | Rust lint | `cargo clippy --all-targets -- -D warnings` (in `core/`) |
 | Rust tests | `cargo test` (in `core/`) |

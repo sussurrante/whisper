@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sussurrante.github.io/whisper/spec/schemas/envelope.schema.json",
+  "title": "Envelope",
+  "description": "What the Native core and every conformance driver return for one call (ADR 0002). A success carries the Transcript as result and the Diagnostics as diag; an error carries one error category as code. For operations that produce no Transcript (download, list, verify, prune, core_install), a success has result and diag null.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/success"
+    },
+    {
+      "$ref": "#/$defs/failure"
+    }
+  ],
+  "$defs": {
+    "success": {
+      "type": "object",
+      "required": [
+        "ok",
+        "result",
+        "diag"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "oneOf": [
+            {
+              "$ref": "https://sussurrante.github.io/whisper/spec/schemas/transcript.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "diag": {
+          "oneOf": [
+            {
+              "$ref": "https://sussurrante.github.io/whisper/spec/schemas/diagnostics.schema.json"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "failure": {
+      "type": "object",
+      "required": [
+        "ok",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "const": false
+        },
+        "error": {
+          "$ref": "#/$defs/error"
+        }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "invalid_options",
+            "unknown_model",
+            "audio_unreadable",
+            "audio_unsupported",
+            "audio_corrupt",
+            "decoder_failed",
+            "model_missing",
+            "model_corrupt",
+            "model_format_unsupported",
+            "model_load_failed",
+            "download_failed",
+            "verification_failed",
+            "insufficient_disk_space",
+            "offline",
+            "cache_unusable",
+            "core_not_installed",
+            "core_verification_failed",
+            "core_version_mismatch",
+            "platform_unsupported",
+            "cpu_unsupported",
+            "adapter_unavailable",
+            "aborted",
+            "timeout",
+            "inference_failed",
+            "core_crashed",
+            "internal"
+          ],
+          "description": "An error category from errors.json."
+        },
+        "message": {
+          "type": "string",
+          "description": "Human text; never contractual."
+        }
+      }
+    }
+  }
+}

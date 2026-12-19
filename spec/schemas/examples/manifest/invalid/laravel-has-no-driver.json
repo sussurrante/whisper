@@ -1,0 +1,8 @@
+{
+  "package": "laravel",
+  "spec_version": "1.0",
+  "adapters": [
+    "ffi"
+  ],
+  "surfaces": []
+}

@@ -1,0 +1,18 @@
+{
+  "id": "download_resume",
+  "spec": "conformance.md#model-management",
+  "since": "1.0",
+  "op": "download",
+  "requires": [
+    "network:mirror"
+  ],
+  "cache_before": {
+    "part_bytes": 1024
+  },
+  "cache_after": {
+    "models/ggml-tiny.bin": 77691713
+  },
+  "expect": {
+    "golden": true
+  }
+}

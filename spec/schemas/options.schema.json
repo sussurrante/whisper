@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sussurrante.github.io/whisper/spec/schemas/options.schema.json",
+  "title": "Transcription options",
+  "description": "The caller's choices that can change a transcript. Absent or null means the default. Wire names are snake_case.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A Model ID from the Model registry, or a path (a Custom model). Absent: the registry default."
+    },
+    "language": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z]{2}$",
+      "description": "ISO 639-1 code. null or absent: detect."
+    },
+    "prompt": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "threads": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "null or absent: min(4, available cores)."
+    }
+  }
+}

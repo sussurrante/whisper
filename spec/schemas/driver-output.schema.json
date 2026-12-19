@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sussurrante.github.io/whisper/spec/schemas/driver-output.schema.json",
+  "title": "Conformance driver output line",
+  "description": "One line of the JSONL a conformance driver writes per case: the envelope it got from the package's public API, unjudged.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "case",
+    "package",
+    "adapter",
+    "envelope"
+  ],
+  "properties": {
+    "case": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "package": {
+      "enum": [
+        "php",
+        "rust",
+        "go",
+        "core"
+      ],
+      "description": "core: the core reference driver."
+    },
+    "adapter": {
+      "enum": [
+        "ffi",
+        "process",
+        "library"
+      ]
+    },
+    "envelope": {
+      "$ref": "https://sussurrante.github.io/whisper/spec/schemas/envelope.schema.json"
+    }
+  }
+}

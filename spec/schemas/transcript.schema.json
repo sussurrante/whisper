@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sussurrante.github.io/whisper/spec/schemas/transcript.schema.json",
+  "title": "Transcript",
+  "description": "Run-independent output of a successful transcription. Keys appear in this order (the order is checked by the comparator, not by this schema). Invariants not expressible here: 0 <= start_ms <= end_ms <= duration_ms, segments ordered by start, texts trimmed (see wire-format.md).",
+  "type": "object",
+  "required": [
+    "text",
+    "language",
+    "language_probability",
+    "duration_ms",
+    "segments"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "text": {
+      "type": "string"
+    },
+    "language": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "pattern": "^[a-z]{2}$"
+    },
+    "language_probability": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1
+    },
+    "duration_ms": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "segments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "start_ms",
+          "end_ms",
+          "text"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "start_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end_ms": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    }
+  }
+}

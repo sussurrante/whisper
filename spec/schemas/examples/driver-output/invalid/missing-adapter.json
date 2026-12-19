@@ -1,0 +1,11 @@
+{
+  "case": "x",
+  "package": "php",
+  "envelope": {
+    "ok": false,
+    "error": {
+      "code": "timeout",
+      "message": ""
+    }
+  }
+}

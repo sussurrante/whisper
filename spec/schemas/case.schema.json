@@ -1,0 +1,254 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sussurrante.github.io/whisper/spec/schemas/case.schema.json",
+  "title": "Conformance case",
+  "description": "One declarative check, stored at spec/conformance/cases/<group>/<id>.json with <group> one of engine, decoding, output, errors, models, core-install. Exactly one expected outcome: a golden, an error category, or likeness to another case; operations that manage models or the core may instead assert a cache layout.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "spec",
+    "since",
+    "expect"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "spec": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Anchor into the prose, e.g. wire-format.md#transcript."
+    },
+    "since": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$",
+      "description": "Spec version that introduced the case."
+    },
+    "op": {
+      "enum": [
+        "transcribe",
+        "download",
+        "list",
+        "verify",
+        "prune",
+        "core_install"
+      ],
+      "default": "transcribe"
+    },
+    "input": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "file",
+            "buffer",
+            "samples"
+          ]
+        },
+        "fixture": {
+          "type": "string",
+          "minLength": 1,
+          "description": "File name under spec/conformance/fixtures/."
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A literal path, for cases about paths themselves."
+        }
+      },
+      "oneOf": [
+        {
+          "required": [
+            "fixture"
+          ]
+        },
+        {
+          "required": [
+            "path"
+          ]
+        }
+      ]
+    },
+    "options": {
+      "allOf": [
+        {
+          "$ref": "https://sussurrante.github.io/whisper/spec/schemas/options.schema.json"
+        }
+      ],
+      "description": "For transcribe cases the model (a registry ID) and threads are always pinned."
+    },
+    "run": {
+      "$ref": "https://sussurrante.github.io/whisper/spec/schemas/run.schema.json"
+    },
+    "requires": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "external_decoder",
+          "no_external_decoder",
+          "adapter:process",
+          "adapter:ffi",
+          "network:mirror",
+          "surface:samples",
+          "surface:abort",
+          "surface:core_install"
+        ]
+      },
+      "description": "Environment tags and optional surfaces the case needs."
+    },
+    "mirror": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Faults for the fake mirror.",
+      "properties": {
+        "truncate_after": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "corrupt_byte": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ignore_range": {
+          "type": "boolean"
+        },
+        "status_404": {
+          "type": "boolean"
+        },
+        "slow": {
+          "type": "boolean"
+        }
+      }
+    },
+    "cache_before": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "part_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "A .part file of this many bytes."
+        },
+        "stale_sha": {
+          "type": "boolean"
+        },
+        "root_is_file": {
+          "type": "boolean",
+          "description": "Make the cache root an existing regular file."
+        }
+      }
+    },
+    "cache_after": {
+      "type": "object",
+      "description": "The expected cache layout: relative path to the file's byte size, or null for absent.",
+      "additionalProperties": {
+        "type": [
+          "integer",
+          "null"
+        ],
+        "minimum": 0
+      }
+    },
+    "expect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "golden"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "golden": {
+              "const": true
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "error"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "error": {
+              "enum": [
+                "invalid_options",
+                "unknown_model",
+                "audio_unreadable",
+                "audio_unsupported",
+                "audio_corrupt",
+                "decoder_failed",
+                "model_missing",
+                "model_corrupt",
+                "model_format_unsupported",
+                "model_load_failed",
+                "download_failed",
+                "verification_failed",
+                "insufficient_disk_space",
+                "offline",
+                "cache_unusable",
+                "core_not_installed",
+                "core_verification_failed",
+                "core_version_mismatch",
+                "platform_unsupported",
+                "cpu_unsupported",
+                "adapter_unavailable",
+                "aborted",
+                "timeout",
+                "inference_failed",
+                "core_crashed",
+                "internal"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "like",
+            "class"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "like": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_-]*$"
+            },
+            "class": {
+              "type": "string",
+              "pattern": "^(exact|same-words|wer:[0-9]+(\\.[0-9]+)?)$"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "if": {
+    "not": {
+      "required": [
+        "op"
+      ]
+    }
+  },
+  "then": {
+    "required": [
+      "input",
+      "options"
+    ],
+    "properties": {
+      "options": {
+        "required": [
+          "model",
+          "threads"
+        ]
+      }
+    }
+  }
+}

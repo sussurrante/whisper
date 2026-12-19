@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/sussurrante/whisper/blob/main/spec/registry.schema.json",
+  "$id": "https://github.com/sussurrante/whisper/blob/main/spec/schemas/registry.schema.json",
   "title": "Model registry",
   "description": "The specification's fixed list of known models. Embedded in every language package, never fetched at runtime. No aliases: a model ID is upstream's file name without `ggml-` and `.bin`. A model reference containing `/` is a custom model path, so no ID may contain one. Constraints a schema can't express are enforced by the tests in core/xtask/tests/registry.rs: `default` names a transcription model, IDs are unique, and `source.file` is `ggml-<id>.bin`.",
   "type": "object",

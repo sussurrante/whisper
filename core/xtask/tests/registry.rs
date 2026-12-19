@@ -22,7 +22,7 @@ fn registry() -> Value {
 }
 
 fn schema_errors(instance: &Value) -> Vec<String> {
-    let schema = read_json(&spec_dir().join("registry.schema.json"));
+    let schema = read_json(&spec_dir().join("schemas/registry.schema.json"));
     let validator = jsonschema::validator_for(&schema).expect("the schema is a valid schema");
     validator
         .iter_errors(instance)

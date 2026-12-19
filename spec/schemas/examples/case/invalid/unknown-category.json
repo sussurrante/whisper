@@ -1,0 +1,16 @@
+{
+  "id": "x",
+  "spec": "a.md",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "a.wav"
+  },
+  "options": {
+    "model": "tiny",
+    "threads": 4
+  },
+  "expect": {
+    "error": "nope"
+  }
+}

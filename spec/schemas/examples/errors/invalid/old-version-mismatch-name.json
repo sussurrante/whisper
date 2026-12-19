@@ -1,0 +1,160 @@
+{
+  "groups": [
+    {
+      "id": "usage",
+      "name": "Usage"
+    },
+    {
+      "id": "audio",
+      "name": "Audio"
+    },
+    {
+      "id": "model",
+      "name": "Model"
+    },
+    {
+      "id": "model_management",
+      "name": "Model management"
+    },
+    {
+      "id": "native_core",
+      "name": "Native core"
+    },
+    {
+      "id": "run_outcome",
+      "name": "Run outcome"
+    }
+  ],
+  "categories": [
+    {
+      "code": "invalid_options",
+      "group": "usage",
+      "test": "conformance"
+    },
+    {
+      "code": "unknown_model",
+      "group": "usage",
+      "test": "conformance"
+    },
+    {
+      "code": "audio_unreadable",
+      "group": "audio",
+      "test": "conformance"
+    },
+    {
+      "code": "audio_unsupported",
+      "group": "audio",
+      "test": "conformance"
+    },
+    {
+      "code": "audio_corrupt",
+      "group": "audio",
+      "test": "conformance"
+    },
+    {
+      "code": "decoder_failed",
+      "group": "audio",
+      "test": "conformance"
+    },
+    {
+      "code": "model_missing",
+      "group": "model",
+      "test": "conformance"
+    },
+    {
+      "code": "model_corrupt",
+      "group": "model",
+      "test": "conformance"
+    },
+    {
+      "code": "model_format_unsupported",
+      "group": "model",
+      "test": "conformance"
+    },
+    {
+      "code": "model_load_failed",
+      "group": "model",
+      "test": "conformance"
+    },
+    {
+      "code": "download_failed",
+      "group": "model_management",
+      "test": "conformance"
+    },
+    {
+      "code": "verification_failed",
+      "group": "model_management",
+      "test": "conformance"
+    },
+    {
+      "code": "insufficient_disk_space",
+      "group": "model_management",
+      "test": "package-tested"
+    },
+    {
+      "code": "offline",
+      "group": "model_management",
+      "test": "conformance"
+    },
+    {
+      "code": "cache_unusable",
+      "group": "model_management",
+      "test": "conformance"
+    },
+    {
+      "code": "core_not_installed",
+      "group": "native_core",
+      "test": "conformance"
+    },
+    {
+      "code": "core_verification_failed",
+      "group": "native_core",
+      "test": "conformance"
+    },
+    {
+      "code": "version_mismatch",
+      "group": "native_core",
+      "test": "package-tested"
+    },
+    {
+      "code": "platform_unsupported",
+      "group": "native_core",
+      "test": "package-tested"
+    },
+    {
+      "code": "cpu_unsupported",
+      "group": "native_core",
+      "test": "package-tested"
+    },
+    {
+      "code": "adapter_unavailable",
+      "group": "native_core",
+      "test": "package-tested"
+    },
+    {
+      "code": "aborted",
+      "group": "run_outcome",
+      "test": "conformance"
+    },
+    {
+      "code": "timeout",
+      "group": "run_outcome",
+      "test": "conformance"
+    },
+    {
+      "code": "inference_failed",
+      "group": "run_outcome",
+      "test": "package-tested"
+    },
+    {
+      "code": "core_crashed",
+      "group": "run_outcome",
+      "test": "package-tested"
+    },
+    {
+      "code": "internal",
+      "group": "run_outcome",
+      "test": "package-tested"
+    }
+  ]
+}

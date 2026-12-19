@@ -1,0 +1,11 @@
+{
+  "package": "php",
+  "spec_version": "1.0",
+  "adapters": [
+    "ffi",
+    "process"
+  ],
+  "surfaces": [
+    "core_install"
+  ]
+}

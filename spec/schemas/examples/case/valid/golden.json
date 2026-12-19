@@ -1,0 +1,17 @@
+{
+  "id": "en_clean_tiny",
+  "spec": "wire-format.md#transcript",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "en_clean.wav"
+  },
+  "options": {
+    "model": "tiny",
+    "language": "en",
+    "threads": 4
+  },
+  "expect": {
+    "golden": true
+  }
+}

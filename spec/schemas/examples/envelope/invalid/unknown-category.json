@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "error": {
+    "code": "version_mismatch",
+    "message": "x"
+  }
+}

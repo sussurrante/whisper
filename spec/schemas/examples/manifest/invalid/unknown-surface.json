@@ -1,0 +1,10 @@
+{
+  "package": "php",
+  "spec_version": "1.0",
+  "adapters": [
+    "ffi"
+  ],
+  "surfaces": [
+    "vad"
+  ]
+}

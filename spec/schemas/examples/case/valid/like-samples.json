@@ -1,0 +1,21 @@
+{
+  "id": "en_clean_samples",
+  "spec": "conformance.md#tolerance-classes",
+  "since": "1.0",
+  "input": {
+    "kind": "samples",
+    "fixture": "en_clean.wav"
+  },
+  "options": {
+    "model": "tiny",
+    "language": "en",
+    "threads": 4
+  },
+  "requires": [
+    "surface:samples"
+  ],
+  "expect": {
+    "like": "en_clean_tiny",
+    "class": "exact"
+  }
+}

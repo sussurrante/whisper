@@ -1,8 +1,11 @@
 //! `cargo xtask`: the single entry point for everyday repo tasks.
 //!
-//! Every subcommand is a stub for now; later tickets fill them in.
+//! `registry` and `spec` do real work; the other subcommands are stubs until
+//! their tickets land.
 
 mod registry;
+mod root;
+mod spec;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
@@ -30,6 +33,11 @@ enum Command {
         /// The package under test
         #[arg(value_enum)]
         package: Package,
+    },
+    /// Check the specification's schemas against their examples
+    Spec {
+        #[command(subcommand)]
+        task: SpecTask,
     },
     /// Serve the fake mirror used by model-management and install cases
     Mirror,
@@ -65,7 +73,7 @@ fn run_registry(task: RegistryTask) -> ExitCode {
     };
     let result = match root {
         Some(r) => Ok(r),
-        None => registry::find_root(),
+        None => root::find_root(),
     }
     .and_then(|r| op(&r));
     match result {
@@ -86,6 +94,32 @@ enum Package {
     Go,
 }
 
+fn run_spec(task: SpecTask) -> ExitCode {
+    match task {
+        SpecTask::Check => {
+            let problems = match root::find_root() {
+                Ok(root) => spec::check(&root),
+                Err(e) => vec![e],
+            };
+            for p in &problems {
+                eprintln!("xtask spec: {p}");
+            }
+            if problems.is_empty() {
+                println!("xtask spec: ok");
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+    }
+}
+
+#[derive(Subcommand)]
+enum SpecTask {
+    /// Every schema accepts its valid examples and rejects its invalid ones
+    Check,
+}
+
 #[derive(Subcommand)]
 enum CoreTask {
     /// Build the Native core for the host target
@@ -95,6 +129,7 @@ enum CoreTask {
 fn main() -> ExitCode {
     let what = match Cli::parse().command {
         Command::Registry { task } => return run_registry(task),
+        Command::Spec { task } => return run_spec(task),
         Command::Core {
             task: CoreTask::Build,
         } => "core build".to_string(),

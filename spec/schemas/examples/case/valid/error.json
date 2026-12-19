@@ -1,0 +1,19 @@
+{
+  "id": "timeout_long",
+  "spec": "wire-format.md#error-categories",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "en_long_3m.flac"
+  },
+  "options": {
+    "model": "tiny",
+    "threads": 4
+  },
+  "run": {
+    "timeout_ms": 1
+  },
+  "expect": {
+    "error": "timeout"
+  }
+}

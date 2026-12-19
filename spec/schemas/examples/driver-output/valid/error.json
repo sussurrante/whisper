@@ -1,0 +1,12 @@
+{
+  "case": "junk_bytes",
+  "package": "php",
+  "adapter": "process",
+  "envelope": {
+    "ok": false,
+    "error": {
+      "code": "audio_unsupported",
+      "message": "no decoder"
+    }
+  }
+}

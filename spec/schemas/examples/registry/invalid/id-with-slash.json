@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "default": "base",
+  "models": [
+    {
+      "id": "openai/base",
+      "kind": "transcription",
+      "family": "whisper",
+      "format": "ggml",
+      "quantisation": "none",
+      "multilingual": true,
+      "source": {
+        "repo": "ggerganov/whisper.cpp",
+        "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+        "file": "ggml-base.bin"
+      },
+      "size": 147951465,
+      "sha256": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+      "licence": "MIT"
+    },
+    {
+      "id": "tiny.en",
+      "kind": "transcription",
+      "family": "whisper",
+      "format": "ggml",
+      "quantisation": "none",
+      "multilingual": false,
+      "source": {
+        "repo": "ggerganov/whisper.cpp",
+        "revision": "5359861c739e955e79d9a303bcbc70fb988958b1",
+        "file": "ggml-tiny.en.bin"
+      },
+      "size": 77704715,
+      "sha256": "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
+      "licence": "MIT"
+    }
+  ]
+}

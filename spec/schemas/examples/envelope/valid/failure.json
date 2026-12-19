@@ -1,0 +1,7 @@
+{
+  "ok": false,
+  "error": {
+    "code": "audio_corrupt",
+    "message": "truncated MP3"
+  }
+}

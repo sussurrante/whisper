@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sussurrante.github.io/whisper/spec/schemas/diagnostics.schema.json",
+  "title": "Diagnostics",
+  "description": "Run-dependent facts; the keys are fixed and the values are never compared by the conformance suite. Extra keys live under an x_ prefix; new standard keys arrive in spec minors.",
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^x_": {}
+  },
+  "required": [
+    "adapter",
+    "target",
+    "core_version",
+    "engine_commit",
+    "threads",
+    "available_cores",
+    "load_ms",
+    "decode_ms",
+    "inference_ms",
+    "core_ms",
+    "decoder",
+    "filtered_segments",
+    "warnings"
+  ],
+  "properties": {
+    "adapter": {
+      "enum": [
+        "ffi",
+        "process",
+        "library"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "minLength": 1
+    },
+    "core_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "engine_commit": {
+      "type": "string",
+      "minLength": 1
+    },
+    "threads": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "available_cores": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "load_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Model initialisation only; null when the model was already loaded."
+    },
+    "decode_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Sniffing, decoding and resampling, including the External decoder."
+    },
+    "inference_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Everything the engine does, including language pre-detection."
+    },
+    "core_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "The core's wall time from receiving the call to returning the envelope. Package overhead = host wall time - core_ms."
+    },
+    "decoder": {
+      "enum": [
+        "wav",
+        "mp3",
+        "flac",
+        "ogg",
+        "external",
+        "samples"
+      ]
+    },
+    "filtered_segments": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "threads_exceed_available_cores",
+              "multiple_loaded_models"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

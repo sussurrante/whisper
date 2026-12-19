@@ -1,0 +1,17 @@
+{
+  "id": "x",
+  "spec": "a.md",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "a.m4a"
+  },
+  "options": {
+    "model": "tiny",
+    "threads": 4
+  },
+  "expect": {
+    "like": "y",
+    "class": "fuzzy"
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sussurrante.github.io/whisper/spec/schemas/run.schema.json",
+  "title": "Run parameters",
+  "description": "Per-call settings that never change a successful transcript. The progress and abort hooks are not JSON and are not on the wire.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "timeout_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "The Timeout in milliseconds; null or absent: none."
+    },
+    "external_decoder": {
+      "oneOf": [
+        {
+          "type": "string",
+          "minLength": 1
+        },
+        {
+          "const": false
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Location of the External decoder: a path; false: off; null or absent: auto-detect."
+    }
+  }
+}

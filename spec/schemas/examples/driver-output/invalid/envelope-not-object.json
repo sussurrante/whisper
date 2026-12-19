@@ -1,0 +1,6 @@
+{
+  "case": "x",
+  "package": "php",
+  "adapter": "ffi",
+  "envelope": "ok"
+}
