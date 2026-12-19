@@ -879,7 +879,6 @@ dependencies = [
  "caseless",
  "regex",
  "serde_json",
- "sha2",
  "tempfile",
  "unicode-normalization",
 ]
