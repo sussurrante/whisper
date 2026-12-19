@@ -1,0 +1,10 @@
+{
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "id": "x",
+  "op": "list",
+  "expect": {
+    "like": "y",
+    "class": "exact"
+  }
+}

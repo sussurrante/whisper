@@ -2,17 +2,40 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://sussurrante.github.io/whisper/spec/schemas/envelope.schema.json",
   "title": "Envelope",
-  "description": "What the Native core and every conformance driver return for one call (ADR 0002). A success carries the Transcript as result and the Diagnostics as diag; an error carries one error category as code. For operations that produce no Transcript (download, list, verify, prune, core_install), a success has result and diag null.",
+  "description": "What the Native core and every conformance driver return for one call (ADR 0002). A failure carries one error category as code. A success has two forms: the transcription form (result is a Transcript, diag is Diagnostics) and the operation form for model management and core install (diag is null; result is null, a list result or a verify result). The two are never mixed.",
   "oneOf": [
     {
-      "$ref": "#/$defs/success"
+      "$ref": "#/$defs/transcription"
+    },
+    {
+      "$ref": "#/$defs/operation"
     },
     {
       "$ref": "#/$defs/failure"
     }
   ],
   "$defs": {
-    "success": {
+    "transcription": {
+      "type": "object",
+      "required": [
+        "ok",
+        "result",
+        "diag"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "$ref": "https://sussurrante.github.io/whisper/spec/schemas/transcript.schema.json"
+        },
+        "diag": {
+          "$ref": "https://sussurrante.github.io/whisper/spec/schemas/diagnostics.schema.json"
+        }
+      }
+    },
+    "operation": {
       "type": "object",
       "required": [
         "ok",
@@ -27,22 +50,69 @@
         "result": {
           "oneOf": [
             {
-              "$ref": "https://sussurrante.github.io/whisper/spec/schemas/transcript.schema.json"
+              "type": "null"
             },
             {
-              "type": "null"
+              "$ref": "#/$defs/list_result"
+            },
+            {
+              "$ref": "#/$defs/verify_result"
             }
           ]
         },
         "diag": {
-          "oneOf": [
-            {
-              "$ref": "https://sussurrante.github.io/whisper/spec/schemas/diagnostics.schema.json"
-            },
-            {
-              "type": "null"
+          "type": "null"
+        }
+      }
+    },
+    "list_result": {
+      "type": "object",
+      "required": [
+        "models"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "state"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "state": {
+                "enum": [
+                  "present",
+                  "missing",
+                  "stale"
+                ]
+              }
             }
-          ]
+          }
+        }
+      }
+    },
+    "verify_result": {
+      "type": "object",
+      "required": [
+        "id",
+        "verified"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verified": {
+          "const": true,
+          "description": "A failed verification is a failure envelope (verification_failed), never verified: false."
         }
       }
     },
@@ -71,34 +141,7 @@
       "additionalProperties": false,
       "properties": {
         "code": {
-          "enum": [
-            "invalid_options",
-            "unknown_model",
-            "audio_unreadable",
-            "audio_unsupported",
-            "audio_corrupt",
-            "decoder_failed",
-            "model_missing",
-            "model_corrupt",
-            "model_format_unsupported",
-            "model_load_failed",
-            "download_failed",
-            "verification_failed",
-            "insufficient_disk_space",
-            "offline",
-            "cache_unusable",
-            "core_not_installed",
-            "core_verification_failed",
-            "core_version_mismatch",
-            "platform_unsupported",
-            "cpu_unsupported",
-            "adapter_unavailable",
-            "aborted",
-            "timeout",
-            "inference_failed",
-            "core_crashed",
-            "internal"
-          ],
+          "$ref": "https://sussurrante.github.io/whisper/spec/schemas/errors.schema.json#/$defs/category",
           "description": "An error category from errors.json."
         },
         "message": {

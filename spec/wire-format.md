@@ -9,9 +9,9 @@ All JSON is UTF-8. Names are snake_case. Durations and timestamps are integer mi
 [`options.schema.json`](schemas/options.schema.json) gives the **transcription options**: `model`, `language`, `prompt`, `threads`. [`run.schema.json`](schemas/run.schema.json) gives the **run parameters** that have a wire form: `timeout_ms` and `external_decoder`. The progress and abort hooks are not JSON and have no wire form.
 
 - An absent key and `null` both mean the default. A package MUST NOT send a key it does not mean.
-- `language` is an ISO 639-1 code; "auto" is `null`.
+- `language` is one of the engine's language codes (see [Language codes](#language-codes)); "auto" is `null`.
 - `model` is a Model ID or a path (a Custom model).
-- `external_decoder` is a path, `false` (off) or `null` (auto-detect).
+- `external_decoder` is a path, `false` (off) or `null` (auto-detect). The name `external_decoder` is a 1.0 wire name chosen in #30; the record only calls it the external decoder's location.
 - A package MAY use another unit for the timeout at its surface, but MUST convert it exactly to `timeout_ms`.
 
 ## Transcript
@@ -28,6 +28,7 @@ All JSON is UTF-8. Names are snake_case. Durations and timestamps are integer mi
   - a forced language: that language and `null`;
   - a `.en` model, registry or custom: `en` and `null`; auto-detection is never run;
   - zero-length audio: `null` and `null`, with no engine call. This rule wins over the two above, but option validation runs first, so `.en` with a forced non-English language is `invalid_options` even on empty audio.
+- Language codes: see [Language codes](#language-codes).
 - Invariants (checked on every successful result): `0 <= start_ms <= end_ms <= duration_ms`; segments are ordered by `start_ms`. Contiguity and non-overlap are not promised. Audio shorter than 100 ms yields no segments.
 
 ## Diagnostics
@@ -45,8 +46,21 @@ Package overhead is the host's wall time minus `core_ms`. `warnings` is a list o
 
 ## Envelope
 
-[`envelope.schema.json`](schemas/envelope.schema.json) ([ADR 0002](../docs/adr/0002-rust-native-core-json-abi.md)). A success is `{"ok": true, "result": <Transcript>, "diag": <Diagnostics>}`; a failure is `{"ok": false, "error": {"code": <error category>, "message": <text>}}`. The Transcript and Diagnostics are siblings: Diagnostics are never inside the Transcript. For operations that produce no Transcript (`download`, `list`, `verify`, `prune`, `core_install`) a success has `result` and `diag` set to `null`.
+[`envelope.schema.json`](schemas/envelope.schema.json) ([ADR 0002](../docs/adr/0002-rust-native-core-json-abi.md)). A failure is `{"ok": false, "error": {"code": <error category>, "message": <text>}}`. A success has one of two forms, and they are never mixed:
+
+- the **transcription form**, `{"ok": true, "result": <Transcript>, "diag": <Diagnostics>}`. The Transcript and Diagnostics are siblings: Diagnostics are never inside the Transcript;
+- the **operation form**, for model management and core install, with `diag` always `null`. `list` returns `{"models": [{"id", "state"}]}` with `state` one of `present`, `missing`, `stale` ([#19](https://github.com/sussurrante/whisper/issues/19) Q13, [#14](https://github.com/sussurrante/whisper/issues/14)); `verify` returns `{"id", "verified": true}` (a failed verification is the `verification_failed` failure, never `verified: false`); `download`, `prune` and `core_install` return `result: null`.
+
+The operation form and its results are a 1.0 decision taken in #30: the record defines only the three list states, so the rest was chosen here. The `core_install` result and the layout of the cache are to be refined by the model-management and install tickets, in a spec minor if they change.
 
 ## Error categories
 
 [`errors.json`](errors.json), validated by [`schemas/errors.schema.json`](schemas/errors.schema.json), lists the 26 **error categories** in six groups: usage, audio, model, model management, Native core and run outcome. A package MUST report exactly these codes; the category is the contract and the message never is. Each category is marked `conformance` (asserted by the shared suite) or `package-tested` (cannot be triggered for real without test hooks, so each package tests it with fakes).
+
+## Language codes
+
+[#19](https://github.com/sussurrante/whisper/issues/19) Q19 said "ISO 639-1 codes only". That is amended in #30: the codes are exactly those of whisper.cpp's language table (`g_lang` in `src/whisper.cpp`, v1.9.6), which `language` accepts and a Transcript reports. There are 100: 98 two-letter codes and the two three-letter codes `haw` (Hawaiian) and `yue` (Cantonese). `jw` is the engine's code for Javanese, not the current ISO 639-1 `jv`.
+
+`en` `zh` `de` `es` `ru` `ko` `fr` `ja` `pt` `tr` `pl` `ca` `nl` `ar` `sv` `it` `id` `hi` `fi` `vi` `he` `uk` `el` `ms` `cs` `ro` `da` `hu` `ta` `no` `th` `ur` `hr` `bg` `lt` `la` `mi` `ml` `cy` `sk` `te` `fa` `lv` `bn` `sr` `az` `sl` `kn` `et` `mk` `br` `eu` `is` `hy` `ne` `mn` `bs` `kk` `sq` `sw` `gl` `mr` `pa` `si` `km` `sn` `yo` `so` `af` `oc` `ka` `be` `tg` `sd` `gu` `am` `yi` `lo` `uz` `fo` `ht` `ps` `tk` `nn` `mt` `sa` `lb` `my` `bo` `tl` `mg` `as` `tt` `haw` `ln` `ha` `ba` `jw` `su` `yue`
+
+A forced language outside this list is `invalid_options`. The schemas check only the shape (`^[a-z]{2,3}$`); membership is the Native core's check. A change to the table is a spec minor.

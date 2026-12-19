@@ -1,0 +1,7 @@
+{
+  "case": "x",
+  "package": "php",
+  "adapter": "ffi",
+  "skipped": "flaky",
+  "reason": "r"
+}

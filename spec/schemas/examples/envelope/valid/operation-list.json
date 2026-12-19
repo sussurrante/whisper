@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "result": {
+    "models": [
+      {
+        "id": "base",
+        "state": "present"
+      },
+      {
+        "id": "tiny",
+        "state": "missing"
+      },
+      {
+        "id": "ggml-old",
+        "state": "stale"
+      }
+    ]
+  },
+  "diag": null
+}

@@ -2,14 +2,13 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://sussurrante.github.io/whisper/spec/schemas/case.schema.json",
   "title": "Conformance case",
-  "description": "One declarative check, stored at spec/conformance/cases/<group>/<id>.json with <group> one of engine, decoding, output, errors, models, core-install. Exactly one expected outcome: a golden, an error category, or likeness to another case; operations that manage models or the core may instead assert a cache layout.",
+  "description": "One declarative check, stored at spec/conformance/cases/<group>/<id>.json with <group> one of engine, decoding, output, errors, models, core-install. A transcribe case (the default op) has exactly one expected outcome: a golden, an error category, or likeness to another case. A model-management or core-install op asserts an error category, an explicit {\"ok\": true}, or the cache layout (cache_after). When the expected outcome is an error, options and run are only required to be objects, so a case can pass out-of-range values and expect invalid_options; for every other outcome they are validated strictly.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "id",
     "spec",
-    "since",
-    "expect"
+    "since"
   ],
   "properties": {
     "id": {
@@ -76,15 +75,10 @@
       ]
     },
     "options": {
-      "allOf": [
-        {
-          "$ref": "https://sussurrante.github.io/whisper/spec/schemas/options.schema.json"
-        }
-      ],
-      "description": "For transcribe cases the model (a registry ID) and threads are always pinned."
+      "type": "object"
     },
     "run": {
-      "$ref": "https://sussurrante.github.io/whisper/spec/schemas/run.schema.json"
+      "type": "object"
     },
     "requires": {
       "type": "array",
@@ -147,7 +141,7 @@
     },
     "cache_after": {
       "type": "object",
-      "description": "The expected cache layout: relative path to the file's byte size, or null for absent.",
+      "description": "The expected cache layout after the op: a map from a path relative to the cache root to the file's size in bytes, or null when the file must be absent. The layout paths are provisional until model management (#43) fixes them.",
       "additionalProperties": {
         "type": [
           "integer",
@@ -178,34 +172,7 @@
           "additionalProperties": false,
           "properties": {
             "error": {
-              "enum": [
-                "invalid_options",
-                "unknown_model",
-                "audio_unreadable",
-                "audio_unsupported",
-                "audio_corrupt",
-                "decoder_failed",
-                "model_missing",
-                "model_corrupt",
-                "model_format_unsupported",
-                "model_load_failed",
-                "download_failed",
-                "verification_failed",
-                "insufficient_disk_space",
-                "offline",
-                "cache_unusable",
-                "core_not_installed",
-                "core_verification_failed",
-                "core_version_mismatch",
-                "platform_unsupported",
-                "cpu_unsupported",
-                "adapter_unavailable",
-                "aborted",
-                "timeout",
-                "inference_failed",
-                "core_crashed",
-                "internal"
-              ]
+              "$ref": "https://sussurrante.github.io/whisper/spec/schemas/errors.schema.json#/$defs/category"
             }
           }
         },
@@ -226,29 +193,182 @@
               "pattern": "^(exact|same-words|wer:[0-9]+(\\.[0-9]+)?)$"
             }
           }
+        },
+        {
+          "type": "object",
+          "required": [
+            "ok"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "ok": {
+              "const": true
+            }
+          },
+          "description": "Operations only: the op succeeds; nothing else is asserted."
         }
       ]
     }
   },
-  "if": {
-    "not": {
-      "required": [
-        "op"
-      ]
-    }
-  },
-  "then": {
-    "required": [
-      "input",
-      "options"
-    ],
-    "properties": {
-      "options": {
-        "required": [
-          "model",
-          "threads"
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          {
+            "not": {
+              "required": [
+                "op"
+              ]
+            }
+          },
+          {
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "const": "transcribe"
+              }
+            }
+          }
         ]
+      },
+      "then": {
+        "required": [
+          "input",
+          "options",
+          "expect"
+        ],
+        "properties": {
+          "options": {
+            "required": [
+              "model",
+              "threads"
+            ]
+          },
+          "expect": {
+            "not": {
+              "required": [
+                "ok"
+              ]
+            }
+          }
+        }
+      },
+      "else": {
+        "anyOf": [
+          {
+            "required": [
+              "cache_after"
+            ]
+          },
+          {
+            "required": [
+              "expect"
+            ]
+          }
+        ],
+        "properties": {
+          "expect": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "golden"
+                  ]
+                },
+                {
+                  "required": [
+                    "like"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "op"
+        ],
+        "properties": {
+          "op": {
+            "enum": [
+              "download",
+              "verify"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "options"
+        ],
+        "properties": {
+          "options": {
+            "required": [
+              "model"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "input"
+        ],
+        "properties": {
+          "input": {
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "const": "samples"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "requires"
+        ],
+        "properties": {
+          "requires": {
+            "contains": {
+              "const": "surface:samples"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "expect"
+        ],
+        "properties": {
+          "expect": {
+            "required": [
+              "error"
+            ]
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "options": {
+            "$ref": "https://sussurrante.github.io/whisper/spec/schemas/options.schema.json"
+          },
+          "run": {
+            "$ref": "https://sussurrante.github.io/whisper/spec/schemas/run.schema.json"
+          }
+        }
       }
     }
-  }
+  ]
 }

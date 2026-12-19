@@ -1,0 +1,12 @@
+{
+  "case": "x",
+  "package": "php",
+  "adapter": "ffi",
+  "skipped": "environment",
+  "reason": "r",
+  "envelope": {
+    "ok": true,
+    "result": null,
+    "diag": null
+  }
+}

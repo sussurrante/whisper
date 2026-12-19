@@ -1,0 +1,20 @@
+{
+  "groups": [
+    {
+      "id": "usage",
+      "name": "Usage"
+    }
+  ],
+  "categories": [
+    {
+      "code": "invalid_options",
+      "group": "usage",
+      "test": "conformance"
+    },
+    {
+      "code": "unknown_model",
+      "group": "usage",
+      "test": "conformance"
+    }
+  ]
+}

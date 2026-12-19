@@ -1,0 +1,18 @@
+{
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "id": "download_404",
+  "op": "download",
+  "options": {
+    "model": "tiny"
+  },
+  "requires": [
+    "network:mirror"
+  ],
+  "mirror": {
+    "status_404": true
+  },
+  "expect": {
+    "error": "download_failed"
+  }
+}

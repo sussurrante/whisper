@@ -16,8 +16,8 @@
         "string",
         "null"
       ],
-      "pattern": "^[a-z]{2}$",
-      "description": "ISO 639-1 code. null or absent: detect."
+      "pattern": "^[a-z]{2,3}$",
+      "description": "An engine language code: ISO 639-1, plus haw and yue (see wire-format.md). null or absent: detect."
     },
     "prompt": {
       "type": [

@@ -256,7 +256,10 @@ mod tests {
 
     #[test]
     fn every_spec_schema_validates_its_examples() {
-        assert_eq!(check(&crate::root::find_root().unwrap()), Vec::<String>::new());
+        assert_eq!(
+            check(&crate::root::find_root().unwrap()),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
@@ -289,15 +292,50 @@ mod tests {
     }
 
     #[test]
-    fn the_error_envelope_accepts_exactly_the_categories_in_errors_json() {
+    fn the_category_enum_is_defined_once_and_matches_errors_json() {
         let listed: Vec<&str> = CATEGORIES.iter().map(|c| c.0).collect();
-        let envelope = spec_json("schemas/envelope.schema.json");
-        let in_schema: Vec<&str> = envelope["$defs"]["error"]["properties"]["code"]["enum"]
+        let defs = spec_json("schemas/errors.schema.json");
+        let defined: Vec<&str> = defs["$defs"]["category"]["enum"]
             .as_array()
             .unwrap()
             .iter()
             .map(|v| v.as_str().unwrap())
             .collect();
-        assert_eq!(in_schema, listed);
+        assert_eq!(defined, listed);
+        // No other schema carries its own copy of a category code.
+        for name in ["envelope", "case", "driver-output"] {
+            let text = fs::read_to_string(
+                crate::root::find_root()
+                    .unwrap()
+                    .join(format!("spec/schemas/{name}.schema.json")),
+            )
+            .unwrap();
+            assert!(
+                !text.contains("\"core_crashed\""),
+                "{name} copies the category enum"
+            );
+        }
+    }
+
+    #[test]
+    fn errors_json_has_the_six_groups() {
+        let doc = spec_json("errors.json");
+        let groups: Vec<&str> = doc["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| g["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            groups,
+            [
+                "usage",
+                "audio",
+                "model",
+                "model_management",
+                "native_core",
+                "run_outcome"
+            ]
+        );
     }
 }

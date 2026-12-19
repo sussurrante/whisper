@@ -1,0 +1,15 @@
+{
+  "groups": [
+    {
+      "id": "usage",
+      "name": "Usage"
+    }
+  ],
+  "categories": [
+    {
+      "code": "invalid_options",
+      "group": "misc",
+      "test": "conformance"
+    }
+  ]
+}

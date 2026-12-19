@@ -1,0 +1,6 @@
+{
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "id": "x",
+  "op": "prune"
+}

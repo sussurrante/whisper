@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://sussurrante.github.io/whisper/spec/schemas/errors.schema.json",
   "title": "Error categories",
+  "description": "The shape of errors.json. $defs.category is the one definition of the category codes; the envelope and the case schema $ref it. A test checks it against errors.json.",
   "type": "object",
   "required": [
     "groups",
@@ -11,8 +12,6 @@
   "properties": {
     "groups": {
       "type": "array",
-      "minItems": 6,
-      "maxItems": 6,
       "items": {
         "type": "object",
         "required": [
@@ -39,8 +38,6 @@
     },
     "categories": {
       "type": "array",
-      "minItems": 26,
-      "maxItems": 26,
       "items": {
         "type": "object",
         "required": [
@@ -51,34 +48,7 @@
         "additionalProperties": false,
         "properties": {
           "code": {
-            "enum": [
-              "invalid_options",
-              "unknown_model",
-              "audio_unreadable",
-              "audio_unsupported",
-              "audio_corrupt",
-              "decoder_failed",
-              "model_missing",
-              "model_corrupt",
-              "model_format_unsupported",
-              "model_load_failed",
-              "download_failed",
-              "verification_failed",
-              "insufficient_disk_space",
-              "offline",
-              "cache_unusable",
-              "core_not_installed",
-              "core_verification_failed",
-              "core_version_mismatch",
-              "platform_unsupported",
-              "cpu_unsupported",
-              "adapter_unavailable",
-              "aborted",
-              "timeout",
-              "inference_failed",
-              "core_crashed",
-              "internal"
-            ]
+            "$ref": "#/$defs/category"
           },
           "group": {
             "enum": [
@@ -98,6 +68,38 @@
           }
         }
       }
+    }
+  },
+  "$defs": {
+    "category": {
+      "enum": [
+        "invalid_options",
+        "unknown_model",
+        "audio_unreadable",
+        "audio_unsupported",
+        "audio_corrupt",
+        "decoder_failed",
+        "model_missing",
+        "model_corrupt",
+        "model_format_unsupported",
+        "model_load_failed",
+        "download_failed",
+        "verification_failed",
+        "insufficient_disk_space",
+        "offline",
+        "cache_unusable",
+        "core_not_installed",
+        "core_verification_failed",
+        "core_version_mismatch",
+        "platform_unsupported",
+        "cpu_unsupported",
+        "adapter_unavailable",
+        "aborted",
+        "timeout",
+        "inference_failed",
+        "core_crashed",
+        "internal"
+      ]
     }
   }
 }

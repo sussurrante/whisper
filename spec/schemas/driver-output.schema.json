@@ -2,14 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://sussurrante.github.io/whisper/spec/schemas/driver-output.schema.json",
   "title": "Conformance driver output line",
-  "description": "One line of the JSONL a conformance driver writes per case: the envelope it got from the package's public API, unjudged.",
+  "description": "One line of the JSONL a conformance driver writes per case. Either the envelope it got from the package's public API, unjudged, or a skip: the driver reports a case it did not run, as skipped for an unmet environment tag or not_applicable for an optional surface the package doesn't declare.",
   "type": "object",
-  "additionalProperties": false,
   "required": [
     "case",
     "package",
-    "adapter",
-    "envelope"
+    "adapter"
   ],
   "properties": {
     "case": {
@@ -31,9 +29,44 @@
         "process",
         "library"
       ]
-    },
-    "envelope": {
-      "$ref": "https://sussurrante.github.io/whisper/spec/schemas/envelope.schema.json"
     }
-  }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "envelope"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "case": {},
+        "package": {},
+        "adapter": {},
+        "envelope": {
+          "$ref": "https://sussurrante.github.io/whisper/spec/schemas/envelope.schema.json"
+        }
+      }
+    },
+    {
+      "required": [
+        "skipped",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "case": {},
+        "package": {},
+        "adapter": {},
+        "skipped": {
+          "enum": [
+            "environment",
+            "not_applicable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  ]
 }

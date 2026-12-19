@@ -1,0 +1,12 @@
+{
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "id": "verify_tiny",
+  "op": "verify",
+  "options": {
+    "model": "tiny"
+  },
+  "expect": {
+    "ok": true
+  }
+}

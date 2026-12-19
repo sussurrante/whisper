@@ -1,0 +1,9 @@
+{
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "id": "prune_stale",
+  "op": "prune",
+  "cache_after": {
+    "models/ggml-old.bin": null
+  }
+}

@@ -21,7 +21,7 @@
         "string",
         "null"
       ],
-      "pattern": "^[a-z]{2}$"
+      "pattern": "^[a-z]{2,3}$"
     },
     "language_probability": {
       "type": [

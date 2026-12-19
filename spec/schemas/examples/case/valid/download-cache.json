@@ -1,8 +1,11 @@
 {
-  "id": "download_resume",
-  "spec": "conformance.md#model-management",
+  "spec": "conformance.md#model-management-and-core-install",
   "since": "1.0",
+  "id": "download_resume",
   "op": "download",
+  "options": {
+    "model": "tiny"
+  },
   "requires": [
     "network:mirror"
   ],
@@ -11,8 +14,5 @@
   },
   "cache_after": {
     "models/ggml-tiny.bin": 77691713
-  },
-  "expect": {
-    "golden": true
   }
 }

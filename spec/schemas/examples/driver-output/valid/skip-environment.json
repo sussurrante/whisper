@@ -1,0 +1,7 @@
+{
+  "case": "ffmpeg_m4a",
+  "package": "php",
+  "adapter": "ffi",
+  "skipped": "environment",
+  "reason": "external_decoder not available"
+}

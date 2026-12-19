@@ -1,0 +1,20 @@
+{
+  "spec": "wire-format.md#error-categories",
+  "since": "1.0",
+  "id": "timeout_zero",
+  "input": {
+    "kind": "file",
+    "fixture": "en_clean.wav"
+  },
+  "options": {
+    "model": "tiny",
+    "language": "en",
+    "threads": 4
+  },
+  "run": {
+    "timeout_ms": 0
+  },
+  "expect": {
+    "error": "invalid_options"
+  }
+}

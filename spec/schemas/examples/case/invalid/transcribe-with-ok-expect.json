@@ -1,0 +1,17 @@
+{
+  "spec": "wire-format.md#error-categories",
+  "since": "1.0",
+  "id": "x",
+  "input": {
+    "kind": "file",
+    "fixture": "en_clean.wav"
+  },
+  "options": {
+    "model": "tiny",
+    "language": "en",
+    "threads": 4
+  },
+  "expect": {
+    "ok": true
+  }
+}

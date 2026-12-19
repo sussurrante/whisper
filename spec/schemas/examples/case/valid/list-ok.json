@@ -1,0 +1,9 @@
+{
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "id": "list_empty_cache",
+  "op": "list",
+  "expect": {
+    "ok": true
+  }
+}

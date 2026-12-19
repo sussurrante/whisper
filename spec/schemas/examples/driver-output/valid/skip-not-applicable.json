@@ -1,0 +1,7 @@
+{
+  "case": "abort_midrun",
+  "package": "php",
+  "adapter": "ffi",
+  "skipped": "not_applicable",
+  "reason": "surface:abort not declared"
+}

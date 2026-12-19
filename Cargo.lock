@@ -200,7 +200,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
-<<<<<<< HEAD
 name = "errno"
 version = "0.3.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -211,8 +210,6 @@ dependencies = [
 ]
 
 [[package]]
-=======
->>>>>>> 7195577 (Spec 1.0 wire format: schemas, error categories, case and manifest formats, xtask spec check (#30))
 name = "fancy-regex"
 version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -224,15 +221,12 @@ dependencies = [
 ]
 
 [[package]]
-<<<<<<< HEAD
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
-=======
->>>>>>> 7195577 (Spec 1.0 wire format: schemas, error categories, case and manifest formats, xtask spec check (#30))
 name = "fluent-uri"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -371,15 +365,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
-<<<<<<< HEAD
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
-=======
->>>>>>> 7195577 (Spec 1.0 wire format: schemas, error categories, case and manifest formats, xtask spec check (#30))
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -574,7 +565,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
-<<<<<<< HEAD
 name = "rustix"
 version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -588,8 +578,6 @@ dependencies = [
 ]
 
 [[package]]
-=======
->>>>>>> 7195577 (Spec 1.0 wire format: schemas, error categories, case and manifest formats, xtask spec check (#30))
 name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -716,7 +704,6 @@ dependencies = [
 ]
 
 [[package]]
-<<<<<<< HEAD
 name = "tempfile"
 version = "3.27.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -730,8 +717,6 @@ dependencies = [
 ]
 
 [[package]]
-=======
->>>>>>> 7195577 (Spec 1.0 wire format: schemas, error categories, case and manifest formats, xtask spec check (#30))
 name = "unicode-general-category"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -852,10 +837,7 @@ dependencies = [
  "clap",
  "jsonschema",
  "serde_json",
-<<<<<<< HEAD
  "tempfile",
-=======
->>>>>>> 7195577 (Spec 1.0 wire format: schemas, error categories, case and manifest formats, xtask spec check (#30))
 ]
 
 [[package]]
