@@ -357,7 +357,7 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
     }
     let is_head = req.method == "HEAD";
     // A short reply: log it once its head is out, then finish it.
-    let mut short = |stream: &mut TcpStream,
+    let short = |stream: &mut TcpStream,
                      status: u16,
                      reason: &str,
                      headers: &[(&str, String)],
