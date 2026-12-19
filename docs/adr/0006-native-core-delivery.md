@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-19, ticket 18)
+status: accepted (2026-12-19, ticket 18); amended for Go (2026-12-19, ticket 26)
 ---
 
 # PHP fetches the Native core with an explicit verified install step; Rust links a partially linked static object
@@ -24,6 +24,8 @@ Hashing ~5 MB costs milliseconds, next to 58 ms or more to load even `base`. The
   - **Linux:** static libstdc++ with its symbols left global. That was tested and works, but exports about 1,900 symbols.
   - **macOS:** an exported-symbols list (`ld -r -exported_symbols_list`) or `nmedit`.
 
+- **Go** (amendment, ticket 26): the same explicit, verified install step as PHP. `w.Core().Install(ctx, progress)`, or the CLI (`go run github.com/sussurrante/whisper-go/cmd/sussurrante-whisper@vX install`), downloads the shared archive for the host's target into the same `<cache>/core/<version>/<target>/`, so PHP and Go on one host share it. The module pins the core version and the SHA-256 for each target, checks the hash before every `dlopen`, and loads the cdylib through purego (the FFI adapter, no cgo). A missing core fails at load with `core_not_installed`, naming the command. No env var is needed. `SUSSURRANTE_WHISPER_CORE_DIR` and `SUSSURRANTE_WHISPER_MIRROR` work as in PHP. Because `dlopen` happens after the Go-side CPU check, Go can guarantee `cpu_unsupported` before any SIGILL, which Rust can't (see the Rust crate's API ticket). Go declares the core install optional surface.
+
 ## Considered options
 
 - **A Composer plugin that downloads the target's archive:** every project needs an `allow-plugins` entry, non-interactive installs fail without one, and `--no-plugins` leaves no binary. So it would need a second mechanism behind it anyway.
@@ -31,6 +33,7 @@ Hashing ~5 MB costs milliseconds, next to 58 ms or more to load even `base`. The
 - **The Rust crate linking the prebuilt cdylib dynamically:** cargo has no way to make `cargo run`/`cargo test` or the user's binary find the `.so`, and a dependency can't set the binary's rpath. `ort` needs copy and dlopen workarounds for this.
 - **Linking `libstdc++_nonshared.a` from the toolset:** this works only through the toolset's linker script, which a user's toolchain never reads. Its redistribution terms are also unclear.
 - **A `build-from-source` cargo feature:** it brings back the C++ toolchain requirement, and its output wouldn't match the goldens. The escape hatch is `LIB_PATH` pointing at an archive built with the published build script, which gets the unverified support tier.
+- **Go: one module per target that `//go:embed`s the cdylib, extracts it to the cache, checks its hash and `dlopen`s it** (the DuckDB per-platform-module pattern, combined with purego). This gives true "`go get` and go" with sumdb integrity. It was deferred, not rejected. It needs three extra modules per core release, whose binaries land either in git history (the objection to the fat Composer package) or behind a vanity domain with self-hosted module serving. It adds about 5 MB to every consumer binary, and no project was found using the embed-extract-`dlopen` pattern. It can be added later without breaking anything, as an optional module that pre-populates the same core directory.
 
 ## Consequences
 

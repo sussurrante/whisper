@@ -20,7 +20,7 @@ One monorepo ([ADR 0006](docs/adr/0006-native-core-delivery.md)):
 | `php/` | The PHP Whisper SDK (read-only split for Packagist) |
 | `laravel/` | The Laravel provider (read-only split for Packagist) |
 | `rust/` | The user-facing Rust crate |
-| `go/` | The Go module (deferred) |
+| `go/` | The Go module, deferred (read-only split to `sussurrante/whisper-go`, module path `github.com/sussurrante/whisper-go`) |
 
 The directory names are provisional until the build effort creates them.
 
