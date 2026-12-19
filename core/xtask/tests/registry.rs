@@ -305,6 +305,50 @@ fn vad_models_share_the_namespace_and_are_told_apart_by_kind() {
     );
 }
 
+#[test]
+fn the_schema_ties_kind_to_family() {
+    let cases = [("transcription", "silero"), ("vad", "whisper")];
+    for (kind, family) in cases {
+        let reg = with_first_model(|m| {
+            m["kind"] = json!(kind);
+            m["family"] = json!(family);
+            if kind == "vad" {
+                m.as_object_mut().unwrap().remove("multilingual");
+            }
+        });
+        assert!(!schema_errors(&reg).is_empty(), "{kind}/{family} passed");
+    }
+}
+
+#[test]
+fn multilingual_is_required_for_transcription_and_absent_for_vad() {
+    let reg = with_first_model(|m| {
+        m.as_object_mut().unwrap().remove("multilingual");
+    });
+    assert!(
+        !schema_errors(&reg).is_empty(),
+        "transcription without it passed"
+    );
+
+    let mut reg = registry();
+    let vad = reg["models"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|m| m["kind"] == "vad")
+        .unwrap();
+    assert!(vad.get("multilingual").is_none(), "VAD entry carries it");
+    vad["multilingual"] = json!(true);
+    assert!(!schema_errors(&reg).is_empty(), "vad with it passed");
+}
+
+#[test]
+fn licence_comes_from_the_pinned_card_and_is_mit_throughout() {
+    for m in registry()["models"].as_array().unwrap() {
+        assert_eq!(m["licence"], "MIT", "{}", m["id"]);
+    }
+}
+
 // ---- the drift check -------------------------------------------------------
 
 fn xtask(args: &[&str]) -> Output {
@@ -382,6 +426,27 @@ fn drift_check_finds_copies_anywhere_but_build_and_vendor_dirs() {
         check(repo.path()).status.success(),
         "a vendor/ file counted as a copy"
     );
+}
+
+#[test]
+fn drift_check_ignores_everything_under_spec() {
+    let repo = scratch_repo(&[]);
+    let fixture = repo.path().join("spec/conformance/fixtures/registry.json");
+    fs::create_dir_all(fixture.parent().unwrap()).unwrap();
+    fs::write(&fixture, "{}").unwrap();
+    assert!(check(repo.path()).status.success());
+}
+
+#[cfg(unix)]
+#[test]
+fn drift_check_compares_a_symlinked_copy_by_content() {
+    let repo = scratch_repo(&[]);
+    let target = repo.path().join("elsewhere.json");
+    fs::write(&target, "{}").unwrap();
+    let link = repo.path().join("php/resources/registry.json");
+    fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&target, &link).unwrap();
+    assert!(!check(repo.path()).status.success(), "stale symlink passed");
 }
 
 #[test]

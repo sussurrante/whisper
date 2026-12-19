@@ -2,23 +2,30 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/sussurrante/whisper/blob/main/spec/registry.schema.json",
   "title": "Model registry",
-  "description": "The specification's fixed list of known models. Embedded in every language package, never fetched at runtime. No aliases: a model ID is upstream's file name without `ggml-` and `.bin`. A model reference containing `/` is a custom model path, so no ID may contain one.",
+  "description": "The specification's fixed list of known models. Embedded in every language package, never fetched at runtime. No aliases: a model ID is upstream's file name without `ggml-` and `.bin`. A model reference containing `/` is a custom model path, so no ID may contain one. Constraints a schema can't express are enforced by the tests in core/xtask/tests/registry.rs: `default` names a transcription model, IDs are unique, and `source.file` is `ggml-<id>.bin`.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema", "default", "models"],
+  "required": [
+    "schema",
+    "default",
+    "models"
+  ],
   "properties": {
     "schema": {
       "description": "Bumped only by a breaking format change (a specification major).",
       "const": 1
     },
     "default": {
-      "description": "The model ID used when none is given. Must name a transcription model in `models`.",
+      "description": "The model ID used when none is given. Must name a transcription model in `models` (enforced by tests, not by this schema).",
       "$ref": "#/$defs/modelId"
     },
     "models": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/model" }
+      "items": {
+        "$ref": "#/$defs/model"
+      },
+      "description": "IDs must be unique and each `source.file` must be `ggml-<id>.bin` (both enforced by tests, not by this schema)."
     }
   },
   "$defs": {
@@ -30,37 +37,137 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "id", "kind", "family", "format", "quantisation", "multilingual",
-        "source", "size", "sha256", "licence"
+        "id",
+        "kind",
+        "family",
+        "format",
+        "quantisation",
+        "source",
+        "size",
+        "sha256",
+        "licence"
       ],
       "properties": {
-        "id": { "$ref": "#/$defs/modelId" },
-        "kind": { "enum": ["transcription", "vad"] },
-        "family": {
-          "description": "Deliberately closed: Whisper only, plus the VAD model(s) the engine hosts.",
-          "enum": ["whisper", "silero"]
+        "id": {
+          "$ref": "#/$defs/modelId"
         },
-        "format": { "enum": ["ggml"] },
+        "kind": {
+          "enum": [
+            "transcription",
+            "vad"
+          ]
+        },
+        "family": {
+          "description": "Deliberately closed: `whisper` for transcription models, `silero` for VAD models (the kind-to-family tie is enforced below). Amends ticket 14, which listed `whisper` only.",
+          "enum": [
+            "whisper",
+            "silero"
+          ]
+        },
+        "format": {
+          "enum": [
+            "ggml"
+          ]
+        },
         "quantisation": {
           "description": "`none` is the unquantised file as upstream ships it.",
-          "enum": ["none", "q5_0", "q5_1", "q8_0"]
+          "enum": [
+            "none",
+            "q5_0",
+            "q5_1",
+            "q8_0"
+          ]
         },
-        "multilingual": { "type": "boolean" },
+        "multilingual": {
+          "description": "Whether the model accepts languages other than English. Present for `transcription` entries, absent for `vad` entries (it means nothing there).",
+          "type": "boolean"
+        },
         "source": {
           "description": "URL = {endpoint}/{repo}/resolve/{revision}/{file}. `revision` is a commit hash so URLs are immutable.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["repo", "revision", "file"],
+          "required": [
+            "repo",
+            "revision",
+            "file"
+          ],
           "properties": {
-            "repo": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$" },
-            "revision": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
-            "file": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$" }
+            "repo": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$"
+            },
+            "revision": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            "file": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+            }
           }
         },
-        "size": { "type": "integer", "minimum": 1 },
-        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-        "licence": { "description": "SPDX identifier.", "type": "string", "minLength": 1 }
-      }
+        "size": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "licence": {
+          "description": "SPDX identifier.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "transcription"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "family": {
+                "const": "whisper"
+              }
+            },
+            "required": [
+              "multilingual"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "vad"
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          "then": {
+            "properties": {
+              "family": {
+                "const": "silero"
+              }
+            },
+            "not": {
+              "required": [
+                "multilingual"
+              ]
+            }
+          }
+        }
+      ]
     }
   }
 }

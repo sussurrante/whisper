@@ -17,3 +17,4 @@ PHP, Rust and (later) Go packages download models into one shared model cache, s
 - The cache is treated as re-downloadable and defaults to `~/.cache/sussurrante-whisper` on both Linux and macOS (as HF does), behind config and env overrides. Because transcription never downloads, a purged cache makes a worker fail with an error naming the download command.
 - Every language must take the same lock, an exclusive `flock(2)` per model, and stage downloads as a `.part` next to the final file.
 - Stale files are never deleted automatically; a prune operation does it.
+- Amended in ticket 31: `family` is `whisper` for transcription entries and `silero` for VAD entries (ticket 14 listed `whisper` only), and `multilingual` is absent for VAD entries. The registry ships the two Silero VAD models from `ggml-org/whisper-vad` alongside the Whisper models.

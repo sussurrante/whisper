@@ -536,7 +536,6 @@
       "family": "silero",
       "format": "ggml",
       "quantisation": "none",
-      "multilingual": true,
       "source": {
         "repo": "ggml-org/whisper-vad",
         "revision": "9ffd54a1e1ee413ddf265af9913beaf518d1639b",
@@ -552,7 +551,6 @@
       "family": "silero",
       "format": "ggml",
       "quantisation": "none",
-      "multilingual": true,
       "source": {
         "repo": "ggml-org/whisper-vad",
         "revision": "9ffd54a1e1ee413ddf265af9913beaf518d1639b",

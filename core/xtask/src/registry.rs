@@ -2,7 +2,9 @@
 //! source of truth in `spec/`.
 //!
 //! A copy is any file named `registry.json` outside `spec/`, found by walking
-//! the repo (skipping build, dependency and VCS directories), so a package that
+//! the repo (skipping `spec/`, build, dependency and VCS directories; a
+//! symlinked `registry.json` is compared by content, symlinked directories are
+//! not followed), so a package that
 //! embeds the registry later is covered without registering it anywhere.
 
 use std::fs;
@@ -22,7 +24,8 @@ fn copies(root: &Path) -> io::Result<Vec<PathBuf>> {
             let path = entry.path();
             let name = entry.file_name();
             if entry.file_type()?.is_dir() {
-                if !SKIP_DIRS.iter().any(|d| name == *d) {
+                let in_spec = path == root.join("spec");
+                if !in_spec && !SKIP_DIRS.iter().any(|d| name == *d) {
                     walk(&path, root, out)?;
                 }
             } else if name == "registry.json" && path != source(root) {

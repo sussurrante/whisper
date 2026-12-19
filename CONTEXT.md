@@ -101,7 +101,7 @@ The host cancelling a transcription in progress for its own reasons; distinct fr
 _Avoid_: cancel (as the outcome), interrupt, kill
 
 **Model registry**:
-The specification's fixed list of known models (Whisper transcription models and, later, VAD models) with their model IDs, download sources and checksums; shipped inside each language package, never extended by users.
+The specification's fixed list of known models (Whisper transcription models and the Silero VAD models, told apart by `kind`; `family` is `whisper` or `silero`) with their model IDs, download sources and checksums; shipped inside each language package, never extended by users.
 _Avoid_: catalogue, model list
 
 **Model ID**:
