@@ -1,0 +1,19 @@
+{
+  "id": "invalid_timeout_zero",
+  "spec": "wire-format.md#transcription-options-and-run-parameters",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "silence_5s.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "run": {
+    "timeout_ms": 0
+  },
+  "expect": {
+    "error": "invalid_options"
+  }
+}

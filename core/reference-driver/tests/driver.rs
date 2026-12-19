@@ -176,13 +176,52 @@ fn the_driver_output_is_one_line_per_case_and_never_judged() {
 fn a_case_the_driver_cannot_run_yet_is_a_loud_failure_not_a_skip() {
     let d = scratch();
     fs::write(
-        d.path().join("cases/engine/abort.json"),
-        r#"{"id":"abort","spec":"x","since":"1.0","input":{"kind":"file","fixture":"short_50ms.wav"},"options":{"model":"base","threads":2},"requires":["surface:abort"],"expect":{"error":"aborted"}}"#,
+        d.path().join("cases/engine/core_install.json"),
+        r#"{"id":"core_install","spec":"x","since":"1.0","input":{"kind":"file","fixture":"short_50ms.wav"},"options":{"model":"base","threads":2},"requires":["surface:core_install"],"expect":{"error":"invalid_options"}}"#,
     )
     .unwrap();
     let o = run(d.path(), &[], "out.jsonl");
     assert!(!o.status.success());
-    assert!(text(&o).contains("abort"), "{}", text(&o));
+    assert!(text(&o).contains("surface:core_install"), "{}", text(&o));
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn run_timeout_ms_and_the_abort_hook_reach_the_core() {
+    let d = scratch();
+    let write = |id: &str, extra: &str, expect: &str| {
+        fs::write(
+            d.path().join(format!("cases/engine/{id}.json")),
+            format!(
+                r#"{{"id":"{id}","spec":"x","since":"1.0","input":{{"kind":"file","fixture":"silence_5s.wav"}},"options":{{"model":"base","threads":2}}{extra},"expect":{expect}}}"#
+            ),
+        )
+        .unwrap();
+    };
+    write(
+        "timed_out",
+        r#","run":{"timeout_ms":1}"#,
+        r#"{"error":"timeout"}"#,
+    );
+    write(
+        "stopped",
+        r#","requires":["surface:abort"]"#,
+        r#"{"error":"aborted"}"#,
+    );
+    // The hook is installed only for a case that expects `aborted`: this one must succeed.
+    write("untouched", "", r#"{"golden":true}"#);
+    let o = run(d.path(), &[], "out.jsonl");
+    assert!(o.status.success(), "{}", text(&o));
+    let out = fs::read_to_string(d.path().join("out.jsonl")).unwrap();
+    let line = |id: &str| -> serde_json::Value {
+        out.lines()
+            .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+            .find(|l| l["case"] == id)
+            .unwrap()
+    };
+    assert_eq!(line("timed_out")["envelope"]["error"]["code"], "timeout");
+    assert_eq!(line("stopped")["envelope"]["error"]["code"], "aborted");
+    assert_eq!(line("untouched")["envelope"]["ok"], true);
 }
 
 #[test]

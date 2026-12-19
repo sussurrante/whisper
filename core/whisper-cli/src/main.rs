@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! sussurrante-whisper info
-//! sussurrante-whisper transcribe --model <path> [--options <json>] <audio-file>
+//! sussurrante-whisper transcribe --model <path> [--options <json>] [--run <json>] <audio-file>
 //! ```
 //!
 //! The envelope goes to stdout. Exit status: 0 for a success envelope, 1 for a failure
@@ -14,7 +14,7 @@ use std::process::ExitCode;
 use std::time::Instant;
 use sussurrante_whisper_core::{failure_envelope, info_json, Adapter, Call, Model};
 
-const USAGE: &str = "usage: sussurrante-whisper info\n       sussurrante-whisper transcribe --model <path> [--options <json>] <audio-file>";
+const USAGE: &str = "usage: sussurrante-whisper info\n       sussurrante-whisper transcribe --model <path> [--options <json>] [--run <json>] <audio-file>";
 
 fn main() -> ExitCode {
     // core_ms counts from here, so under this adapter it includes the model load.
@@ -23,7 +23,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("info") if args.len() == 1 => emit(&info_json(), ExitCode::SUCCESS),
         Some("transcribe") => match parse_transcribe(&args[1..]) {
-            Some((model, options, file)) => transcribe(started, model, options, file),
+            Some((model, options, run, file)) => transcribe(started, model, options, run, file),
             None => usage(),
         },
         _ => usage(),
@@ -35,25 +35,28 @@ fn usage() -> ExitCode {
     ExitCode::from(64)
 }
 
-fn parse_transcribe(args: &[String]) -> Option<(&str, &str, &str)> {
-    let (mut model, mut options, mut file) = (None, "{}", None);
+fn parse_transcribe(args: &[String]) -> Option<(&str, &str, &str, &str)> {
+    let (mut model, mut options, mut run, mut file) = (None, "{}", "{}", None);
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
             "--model" => model = Some(it.next()?.as_str()),
             "--options" => options = it.next()?.as_str(),
+            "--run" => run = it.next()?.as_str(),
             f if !f.starts_with("--") && file.is_none() => file = Some(f),
             _ => return None,
         }
     }
-    Some((model?, options, file?))
+    Some((model?, options, run, file?))
 }
 
-fn transcribe(started: Instant, model: &str, options: &str, file: &str) -> ExitCode {
+fn transcribe(started: Instant, model: &str, options: &str, run: &str, file: &str) -> ExitCode {
     let envelope = match Model::load(Path::new(model)) {
-        Ok(m) => m.transcribe_file(
+        Ok(m) => m.transcribe_with(
             Path::new(file),
             options,
+            run,
+            None,
             Call {
                 adapter: Adapter::Process,
                 started,

@@ -891,10 +891,12 @@ name = "sussurrante-whisper-core"
 version = "0.0.0"
 dependencies = [
  "jsonschema",
+ "libc",
  "serde",
  "serde_json",
  "sussurrante-whisper-sys",
  "symphonia",
+ "tempfile",
 ]
 
 [[package]]

@@ -1,0 +1,17 @@
+{
+  "id": "annotation_only_dropped",
+  "spec": "wire-format.md#transcript",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "silence_5s.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4,
+    "language": "en"
+  },
+  "expect": {
+    "golden": true
+  }
+}

@@ -336,13 +336,16 @@ fn run_case(
                 return Ok(Ran::Skip(format!("{tag} is unmet in the library adapter")))
             }
             "no_external_decoder" => {}
+            // The core exposes the abort hook: the library API takes it directly.
+            "surface:abort" => {}
             other => return Err(unsupported(&format!("requirement '{other}'"))),
         }
     }
     let raw = &case.raw;
-    if raw["run"].as_object().is_some_and(|r| !r.is_empty()) {
-        return Err(unsupported("run parameters"));
-    }
+    let run_json = match raw["run"].as_object() {
+        Some(r) => serde_json::to_string(r).map_err(|e| e.to_string())?,
+        None => "{}".to_string(),
+    };
     let input = &raw["input"];
     if input["kind"] != "file" {
         return Err(unsupported(&format!("input kind '{}'", input["kind"])));
@@ -385,9 +388,20 @@ fn run_case(
         started: Instant::now(),
     };
     let options_json = serde_json::to_string(&Value::Object(options)).map_err(|e| e.to_string())?;
-    Ok(Ran::Envelope(models[&model_id].transcribe_file(
+    // The abort hook is the one run parameter with no wire form. A case that expects
+    // `aborted` gets a hook that asks to stop at its first poll (conformance.md); every
+    // other case gets none.
+    let aborts = case
+        .expect
+        .as_ref()
+        .is_some_and(|e| e.get("error").and_then(Value::as_str) == Some("aborted"));
+    let stop_at_first_poll = || true;
+    let hook: Option<&dyn Fn() -> bool> = aborts.then_some(&stop_at_first_poll);
+    Ok(Ran::Envelope(models[&model_id].transcribe_with(
         &audio,
         &options_json,
+        &run_json,
+        hook,
         call,
     )))
 }

@@ -1,7 +1,7 @@
 //! Hand-written declarations for the engine. Only functions with scalar or pointer
 //! arguments cross here; every by-value whisper.cpp struct stays inside `shim/shim.c`.
 #![allow(non_camel_case_types)]
-use std::os::raw::{c_char, c_int};
+use std::os::raw::{c_char, c_int, c_void};
 
 /// The pinned engine commit (`engine.pin`), asserted against the source at build time.
 pub const ENGINE_COMMIT: &str = env!("WHISPER_ENGINE_COMMIT");
@@ -21,6 +21,8 @@ extern "C" {
         n_threads: c_int,
         language: *const c_char,
         initial_prompt: *const c_char,
+        abort_cb: Option<unsafe extern "C" fn(*mut c_void) -> bool>,
+        abort_ud: *mut c_void,
     ) -> c_int;
     pub fn wsp_shim_detect_language(
         ctx: *mut whisper_context,

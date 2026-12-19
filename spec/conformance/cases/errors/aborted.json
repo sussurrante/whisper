@@ -1,0 +1,20 @@
+{
+  "id": "aborted",
+  "spec": "wire-format.md#run-outcomes",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "silence_5s.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4,
+    "language": "en"
+  },
+  "requires": [
+    "surface:abort"
+  ],
+  "expect": {
+    "error": "aborted"
+  }
+}

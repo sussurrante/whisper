@@ -1,0 +1,115 @@
+//! Run parameters (`run.schema.json`) and the poll behind the timeout and the abort hook.
+//!
+//! The Timeout is the caller's wall clock over the whole call (CONTEXT.md), counted from
+//! the call's start. It and the host's abort hook share one poll: the core checks it where
+//! the engine lets it (before and after decoding and language detection, and at the
+//! engine's own checkpoints), and the first check that finds the deadline passed or the
+//! hook answering true ends the run. A timeout is its own outcome, distinct from `aborted`.
+use crate::error::Error;
+use serde::Deserialize;
+use std::cell::Cell;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunParams {
+    #[serde(default)]
+    pub timeout_ms: Option<u64>,
+    /// The External decoder's location: accepted and ignored until the audio ticket.
+    #[serde(default)]
+    #[allow(dead_code)]
+    external_decoder: Option<serde_json::Value>,
+}
+
+impl RunParams {
+    /// Parse and validate. An empty string means `{}`.
+    pub fn from_json(json: &str) -> Result<RunParams, Error> {
+        let json = if json.trim().is_empty() { "{}" } else { json };
+        let bad = |e: String| Error::new("invalid_options", format!("run parameters: {e}"));
+        let v: serde_json::Value = serde_json::from_str(json).map_err(|e| bad(e.to_string()))?;
+        if !v.is_object() {
+            return Err(bad("must be a JSON object".into()));
+        }
+        let r: RunParams = serde_json::from_value(v).map_err(|e| bad(e.to_string()))?;
+        if r.timeout_ms == Some(0) {
+            return Err(bad("timeout_ms must be at least 1".into()));
+        }
+        if let Some(d) = &r.external_decoder {
+            if !(d.is_null() || d == &serde_json::Value::Bool(false) || d.is_string()) {
+                return Err(bad("external_decoder must be a path, false or null".into()));
+            }
+        }
+        Ok(r)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Stop {
+    Timeout,
+    Aborted,
+    HookPanicked,
+}
+
+/// What ended the run, if anything. Not `Sync`: it lives on the calling thread.
+pub struct Poller<'a> {
+    deadline: Option<Instant>,
+    hook: Option<&'a dyn Fn() -> bool>,
+    stop: Cell<Option<Stop>>,
+}
+
+impl<'a> Poller<'a> {
+    pub fn new(
+        start: Instant,
+        timeout_ms: Option<u64>,
+        hook: Option<&'a dyn Fn() -> bool>,
+    ) -> Self {
+        Poller {
+            deadline: timeout_ms.and_then(|ms| start.checked_add(Duration::from_millis(ms))),
+            hook,
+            stop: Cell::new(None),
+        }
+    }
+
+    /// True when the run must end. The host's hook is asked first, on every poll; a panic in
+    /// it is caught here and stops the run.
+    pub fn poll(&self) -> bool {
+        if self.stop.get().is_some() {
+            return true;
+        }
+        if let Some(hook) = self.hook {
+            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(hook)) {
+                Ok(true) => return self.stop_with(Stop::Aborted),
+                Ok(false) => {}
+                Err(_) => return self.stop_with(Stop::HookPanicked),
+            }
+        }
+        if self.deadline.is_some_and(|d| Instant::now() >= d) {
+            return self.stop_with(Stop::Timeout);
+        }
+        false
+    }
+
+    fn stop_with(&self, s: Stop) -> bool {
+        self.stop.set(Some(s));
+        true
+    }
+
+    /// `Err` with the run-outcome category when the poll says stop.
+    pub fn check(&self) -> Result<(), Error> {
+        if self.poll() {
+            Err(self.outcome(Error::new("aborted", "")))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Name the engine's "stopped at the abort poll" for what actually stopped it.
+    pub fn outcome(&self, e: Error) -> Error {
+        match (self.stop.get(), e.code) {
+            (Some(Stop::Timeout), _) => Error::new("timeout", "the timeout expired"),
+            (Some(Stop::Aborted), _) => Error::new("aborted", "the host aborted the transcription"),
+            (Some(Stop::HookPanicked), _) => Error::new("internal", "the abort hook panicked"),
+            (None, _) => e,
+        }
+    }
+}

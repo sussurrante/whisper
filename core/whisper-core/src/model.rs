@@ -3,6 +3,7 @@ use crate::audio;
 use crate::engine::{self, Context};
 use crate::error::{failure_envelope, Error};
 use crate::options::Options;
+use crate::run::{Poller, RunParams};
 use crate::transcript::{assemble, Transcript};
 use serde::Serialize;
 use std::path::Path;
@@ -49,9 +50,7 @@ impl Drop for Model {
     }
 }
 
-pub fn available_cores() -> u32 {
-    std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
-}
+use crate::cores::available_cores;
 
 #[derive(Serialize)]
 struct Warning {
@@ -97,8 +96,22 @@ impl Model {
 
     /// Transcribe an audio file. Always returns an envelope: success or failure.
     pub fn transcribe_file(&self, path: &Path, options_json: &str, call: Call) -> String {
+        self.transcribe_with(path, options_json, "{}", None, call)
+    }
+
+    /// As `transcribe_file`, with run parameters: `run_json` is the wire form
+    /// (`run.schema.json`: `timeout_ms`, `external_decoder`) and `abort` the host's abort
+    /// hook, which the core polls at the engine's checkpoints on the calling thread.
+    pub fn transcribe_with(
+        &self,
+        path: &Path,
+        options_json: &str,
+        run_json: &str,
+        abort: Option<&dyn Fn() -> bool>,
+        call: Call,
+    ) -> String {
         let mut warnings = Vec::new();
-        match self.run(path, options_json, &mut warnings) {
+        match self.run(path, options_json, run_json, abort, call, &mut warnings) {
             Ok((transcript, filtered_segments, threads, decoder, timings)) => {
                 let result = serde_json::to_string(&transcript).expect("serialisable");
                 let load_ms = self
@@ -135,10 +148,15 @@ impl Model {
         &self,
         path: &Path,
         options_json: &str,
+        run_json: &str,
+        abort: Option<&dyn Fn() -> bool>,
+        call: Call,
         warnings: &mut Vec<Warning>,
     ) -> Result<(Transcript, u32, u32, &'static str, Timings), Error> {
-        // Option validation runs first, before the audio is touched (wire-format.md).
+        // Option and run validation run first, before the audio is touched (wire-format.md).
         let opts = Options::from_json(options_json)?;
+        let run = RunParams::from_json(run_json)?;
+        let poller = Poller::new(call.started, run.timeout_ms, abort);
         if !self.multilingual {
             if let Some(l) = opts.language.as_deref().filter(|l| *l != "en") {
                 return Err(Error::new(
@@ -162,12 +180,14 @@ impl Model {
             });
         }
 
+        poller.check()?;
         let t = Instant::now();
         let audio = audio::decode_file(path)?;
         let decode_ms = t.elapsed().as_millis() as u64;
         let duration_ms = audio.samples.len() as u64 / (audio::SAMPLE_RATE as u64 / 1000);
 
         engine::check_sample_count(audio.samples.len())?;
+        poller.check()?;
 
         let t = Instant::now();
         let assembled = if audio.samples.is_empty() {
@@ -188,16 +208,23 @@ impl Model {
                 Some(l) => (l, None),
                 None if !self.multilingual => ("en".to_string(), None),
                 None => {
-                    let (l, p) = ctx.detect_language(&audio.samples, threads as i32)?;
+                    // The engine's language call has no abort poll (upstream-gap register),
+                    // so the run is checked on both sides of it.
+                    let detected = ctx.detect_language(&audio.samples, threads as i32);
+                    poller.check()?;
+                    let (l, p) = detected?;
                     (l, Some(p))
                 }
             };
-            let raw = ctx.full(
-                &audio.samples,
-                threads as i32,
-                &language,
-                opts.prompt.as_deref(),
-            )?;
+            let raw = ctx
+                .full_abortable(
+                    &audio.samples,
+                    threads as i32,
+                    &language,
+                    opts.prompt.as_deref(),
+                    &mut || poller.poll(),
+                )
+                .map_err(|e| poller.outcome(e))?;
             assemble(&raw, duration_ms, Some(language), probability)
         };
         let inference_ms = t.elapsed().as_millis() as u64;

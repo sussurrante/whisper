@@ -52,7 +52,8 @@ static struct whisper_context_params context_params(void) {
 
 /* The Decoding profile's transcription half. The caller's transcription options fill
  * n_threads, language and initial_prompt; every other field is the profile. */
-static struct whisper_full_params full_params(int n_threads, const char * language, const char * initial_prompt) {
+static struct whisper_full_params full_params(int n_threads, const char * language, const char * initial_prompt,
+                                              bool (*abort_cb)(void *), void * abort_ud) {
     struct whisper_full_params p;
     memset(&p, 0, sizeof p);
     p.strategy             = WHISPER_SAMPLING_BEAM_SEARCH;
@@ -102,8 +103,8 @@ static struct whisper_full_params full_params(int n_threads, const char * langua
     p.progress_callback_user_data    = NULL;
     p.encoder_begin_callback         = NULL;
     p.encoder_begin_callback_user_data = NULL;
-    p.abort_callback                 = NULL;
-    p.abort_callback_user_data       = NULL;
+    p.abort_callback                 = abort_cb; /* the core's poll: the timeout and the host's abort hook */
+    p.abort_callback_user_data       = abort_ud;
     p.logits_filter_callback         = NULL;
     p.logits_filter_callback_user_data = NULL;
     p.grammar_rules        = NULL;
@@ -162,10 +163,13 @@ struct whisper_context * wsp_shim_init(const char * path, int * short_read) {
     }
 }
 
+/* `abort_cb` is polled by the engine at its checkpoints, on the calling thread, and a true
+ * return ends the run with a negative code. It must not unwind (the Rust side catches). */
 int wsp_shim_full(struct whisper_context * ctx, const float * samples, int n_samples,
-                  int n_threads, const char * language, const char * initial_prompt) {
+                  int n_threads, const char * language, const char * initial_prompt,
+                  bool (*abort_cb)(void *), void * abort_ud) {
     try {
-        return whisper_full(ctx, full_params(n_threads, language, initial_prompt), samples, n_samples);
+        return whisper_full(ctx, full_params(n_threads, language, initial_prompt, abort_cb, abort_ud), samples, n_samples);
     } catch (...) {
         return -100;
     }
@@ -207,7 +211,7 @@ static const char * q(const char * s, char * buf, size_t n) {
 }
 
 size_t wsp_shim_profile_json(int n_threads, const char * language, const char * initial_prompt, char * out, size_t cap) {
-    struct whisper_full_params p = full_params(n_threads, language, initial_prompt);
+    struct whisper_full_params p = full_params(n_threads, language, initial_prompt, NULL, NULL);
     struct whisper_context_params c = context_params();
     char b1[256], b2[256], b3[256], b4[256];
 #define B(x) ((x) ? "true" : "false")

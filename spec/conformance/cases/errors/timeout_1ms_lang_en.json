@@ -1,0 +1,20 @@
+{
+  "id": "timeout_1ms_lang_en",
+  "spec": "wire-format.md#run-outcomes",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "silence_5s.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4,
+    "language": "en"
+  },
+  "run": {
+    "timeout_ms": 1
+  },
+  "expect": {
+    "error": "timeout"
+  }
+}

@@ -34,7 +34,8 @@ The transcription options fill `language`, `initial_prompt` and `n_threads`. The
 | `max_initial_ts` / `length_penalty` | 1.0 / −1 | |
 | `translate`, `single_segment`, `no_timestamps`, `token_timestamps`, `split_on_word`, `tdrz_enable`, `debug_mode`, `vad`, grammar | false / none | |
 | `max_len`, `max_tokens`, `audio_ctx`, `offset_ms`, `duration_ms` | 0 | |
-| `suppress_regex`, `prompt_tokens`, `logits_filter_callback`, `new_segment_callback`, `encoder_begin_callback` | NULL | |
+| `suppress_regex`, `prompt_tokens`, `logits_filter_callback`, `new_segment_callback`, `encoder_begin_callback`, `progress_callback` | NULL | |
+| `abort_callback` | the core's poll in every transcription (the timeout and the host's abort hook); NULL in the profile test, which has no call | never changes a successful transcript; ticket 36 |
 | `print_*` | false | no output effect |
 | context `use_gpu` / `flash_attn` / `dtw_token_timestamps` | false / true / false | |
 | `thold_pt` / `thold_ptsum` / `grammar_penalty` / `n_grammar_rules` / `i_start_rule` | 0.01 / 0.01 / 100.0 / 0 / 0 | upstream's values, assigned explicitly (no effect while token timestamps and grammar are off); added by #32 |

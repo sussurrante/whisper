@@ -183,8 +183,28 @@ impl Context {
         language: &str,
         prompt: Option<&str>,
     ) -> Result<Vec<RawSegment>, Error> {
+        self.full_abortable(samples, threads, language, prompt, &mut || false)
+    }
+
+    /// As `full`, polling `poll` at the engine's checkpoints (on the calling thread). When
+    /// it returns true the engine stops and this returns the `aborted` category; the caller
+    /// knows whether that was a timeout. The poll never unwinds into the engine: a panic in
+    /// it stops the run and comes back as `internal`.
+    pub fn full_abortable(
+        &mut self,
+        samples: &[f32],
+        threads: i32,
+        language: &str,
+        prompt: Option<&str>,
+        poll: &mut dyn FnMut() -> bool,
+    ) -> Result<Vec<RawSegment>, Error> {
         let lang = CString::new(language).expect("validated language code");
         let prompt = prompt.map(|p| CString::new(p).expect("validated prompt"));
+        let mut tramp = Trampoline {
+            poll,
+            fired: false,
+            panicked: false,
+        };
         let rc = unsafe {
             sys::wsp_shim_full(
                 self.ptr,
@@ -193,8 +213,16 @@ impl Context {
                 threads,
                 lang.as_ptr(),
                 prompt.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
+                Some(trampoline),
+                (&mut tramp as *mut Trampoline).cast(),
             )
         };
+        if tramp.panicked {
+            return Err(Error::new("internal", "the abort poll panicked"));
+        }
+        if tramp.fired {
+            return Err(Error::new("aborted", "stopped at the engine's abort poll"));
+        }
         if rc != 0 {
             return Err(Error::new(
                 "inference_failed",
@@ -213,6 +241,28 @@ impl Context {
                 }
             })
             .collect())
+    }
+}
+
+struct Trampoline<'a> {
+    poll: &'a mut dyn FnMut() -> bool,
+    fired: bool,
+    panicked: bool,
+}
+
+/// The engine's abort callback. A Rust panic must not unwind through C++ frames, so it is
+/// caught here and turned into a stop.
+unsafe extern "C" fn trampoline(user_data: *mut std::ffi::c_void) -> bool {
+    let t = &mut *(user_data as *mut Trampoline);
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (t.poll)())) {
+        Ok(stop) => {
+            t.fired |= stop;
+            stop
+        }
+        Err(_) => {
+            t.panicked = true;
+            true
+        }
     }
 }
 

@@ -1,18 +1,21 @@
 //! The FFI adapter's side: the Native core as a shared library behind a deliberately small
 //! JSON C ABI (ADR 0002). Options go in and envelopes come out as UTF-8 JSON strings; every
-//! returned string must be released with `wsp_string_free`. Progress and abort callbacks
-//! arrive with their own ticket.
+//! returned string must be released with `wsp_string_free`. The abort callback
+//! (`wsp_transcribe_file_run`) returns non-zero to stop the run; it fires only on the calling
+//! thread, and must not throw or unwind. Progress arrives with its own ticket.
 //!
 //! ```c
 //! char      *wsp_info(void);
 //! wsp_model *wsp_model_load(const char *path, char **error_envelope);
 //! char      *wsp_transcribe_file(wsp_model *model, const char *path, const char *options_json);
+//! char      *wsp_transcribe_file_run(wsp_model *model, const char *path, const char *options_json,
+//!                                    const char *run_json, int (*abort)(void *), void *user_data);
 //! void       wsp_model_free(wsp_model *model);
 //! void       wsp_string_free(char *s);
 //! ```
 //!
 //! A Rust panic never crosses the boundary: it becomes an `internal` failure envelope.
-use std::ffi::{c_char, CStr, CString};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::time::Instant;
@@ -82,6 +85,36 @@ pub unsafe extern "C" fn wsp_transcribe_file(
     path: *const c_char,
     options_json: *const c_char,
 ) -> *mut c_char {
+    wsp_transcribe_file_run(
+        model,
+        path,
+        options_json,
+        std::ptr::null(),
+        None,
+        std::ptr::null_mut(),
+    )
+}
+
+/// The host's abort callback: non-zero stops the run.
+pub type AbortCallback = extern "C" fn(*mut c_void) -> c_int;
+
+/// As `wsp_transcribe_file`, with run parameters: `run_json` is `{"timeout_ms":…,
+/// "external_decoder":…}` (NULL means `{}`), and `abort` is polled at the engine's
+/// checkpoints on the calling thread with `user_data` (NULL means no hook). The timeout is
+/// counted from this call. A stopped run is a `timeout` or `aborted` failure envelope.
+///
+/// # Safety
+/// As `wsp_transcribe_file`; `run_json` NULL or NUL-terminated; `abort` must not throw or
+/// unwind, and `user_data` must stay valid for the call.
+#[no_mangle]
+pub unsafe extern "C" fn wsp_transcribe_file_run(
+    model: *const WspModel,
+    path: *const c_char,
+    options_json: *const c_char,
+    run_json: *const c_char,
+    abort: Option<AbortCallback>,
+    user_data: *mut c_void,
+) -> *mut c_char {
     let started = Instant::now();
     out(catch_unwind(AssertUnwindSafe(|| {
         let Some(model) = model.as_ref() else {
@@ -100,9 +133,22 @@ pub unsafe extern "C" fn wsp_transcribe_file(
         }) else {
             return failure_envelope(&Error::new("invalid_options", "the options are not UTF-8"));
         };
-        model.0.transcribe_file(
+        let Some(run) = (if run_json.is_null() {
+            Some("{}")
+        } else {
+            utf8(run_json)
+        }) else {
+            return failure_envelope(&Error::new(
+                "invalid_options",
+                "the run parameters are not UTF-8",
+            ));
+        };
+        let hook = abort.map(|f| move || f(user_data) != 0);
+        model.0.transcribe_with(
             Path::new(path),
             options,
+            run,
+            hook.as_ref().map(|h| h as &dyn Fn() -> bool),
             Call {
                 adapter: Adapter::Ffi,
                 started,

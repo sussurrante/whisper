@@ -282,3 +282,132 @@ fn a_closed_stdout_is_not_a_panic() {
         String::from_utf8_lossy(&o.stderr)
     );
 }
+
+// ---- run parameters: the timeout and the abort hook ----
+
+/// 5 s of 16 kHz mono silence: reaches the engine, short to run.
+fn silence_wav(name: &str) -> PathBuf {
+    let n = 16000u32 * 5;
+    let mut b = Vec::new();
+    b.extend(b"RIFF");
+    b.extend((36 + n * 2).to_le_bytes());
+    b.extend(b"WAVEfmt ");
+    b.extend(16u32.to_le_bytes());
+    b.extend([1, 0, 1, 0]);
+    b.extend(16000u32.to_le_bytes());
+    b.extend(32000u32.to_le_bytes());
+    b.extend([2, 0, 16, 0]);
+    b.extend(b"data");
+    b.extend((n * 2).to_le_bytes());
+    b.extend(vec![0u8; (n * 2) as usize]);
+    let p = std::env::temp_dir().join(format!("{name}-{}.wav", std::process::id()));
+    std::fs::write(&p, b).unwrap();
+    p
+}
+
+fn error_code(env: &str) -> String {
+    validate("envelope", env);
+    let v: Value = serde_json::from_str(env).unwrap();
+    assert_eq!(v["ok"], false, "{env}");
+    v["error"]["code"].as_str().unwrap().to_string()
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn the_cli_takes_run_parameters_and_a_timeout_is_a_failure_envelope() {
+    let (model, wav) = (base_model(), silence_wav("cli-timeout"));
+    let o = cli(&[
+        "transcribe",
+        "--model",
+        model.to_str().unwrap(),
+        "--options",
+        r#"{"threads":2}"#,
+        "--run",
+        r#"{"timeout_ms":1}"#,
+        wav.to_str().unwrap(),
+    ]);
+    assert_eq!(o.status.code(), Some(1));
+    assert_eq!(error_code(&stdout(&o)), "timeout");
+}
+
+extern "C" fn stop_now(user_data: *mut c_void) -> i32 {
+    // user_data is a (thread id, poll count) the test owns.
+    let state = unsafe { &mut *(user_data as *mut (std::thread::ThreadId, u32, bool)) };
+    state.1 += 1;
+    state.2 |= std::thread::current().id() != state.0;
+    1
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn the_cdylib_takes_run_parameters_and_an_abort_callback() {
+    let lib = Cdylib::open();
+    let (model_path, wav) = (base_model(), silence_wav("ffi-run"));
+    type Run = unsafe extern "C" fn(
+        *const c_void,
+        *const c_char,
+        *const c_char,
+        *const c_char,
+        Option<extern "C" fn(*mut c_void) -> i32>,
+        *mut c_void,
+    ) -> *mut c_char;
+    type Load = unsafe extern "C" fn(*const c_char, *mut *mut c_char) -> *mut c_void;
+    let c = |p: &str| CString::new(p).unwrap();
+    unsafe {
+        let handle = (lib.0.get::<Load>(b"wsp_model_load").unwrap())(
+            c(model_path.to_str().unwrap()).as_ptr(),
+            std::ptr::null_mut(),
+        );
+        assert!(!handle.is_null());
+        let run = lib.0.get::<Run>(b"wsp_transcribe_file_run").unwrap();
+        let path = c(wav.to_str().unwrap());
+        let opts = c(r#"{"threads":2,"language":"en"}"#);
+
+        // The timeout travels as JSON.
+        let env = lib.take(run(
+            handle,
+            path.as_ptr(),
+            opts.as_ptr(),
+            c(r#"{"timeout_ms":1}"#).as_ptr(),
+            None,
+            std::ptr::null_mut(),
+        ));
+        assert_eq!(error_code(&env), "timeout");
+
+        // The abort callback is polled on the calling thread and ends the run.
+        let mut state = (std::thread::current().id(), 0u32, false);
+        let env = lib.take(run(
+            handle,
+            path.as_ptr(),
+            opts.as_ptr(),
+            c("{}").as_ptr(),
+            Some(stop_now),
+            (&mut state as *mut (std::thread::ThreadId, u32, bool)).cast(),
+        ));
+        assert_eq!(error_code(&env), "aborted");
+        assert!(state.1 >= 1 && !state.2, "{state:?}");
+
+        // Bad run parameters are invalid_options; NULL run and callback mean none.
+        let env = lib.take(run(
+            handle,
+            path.as_ptr(),
+            opts.as_ptr(),
+            c(r#"{"timeout_ms":0}"#).as_ptr(),
+            None,
+            std::ptr::null_mut(),
+        ));
+        assert_eq!(error_code(&env), "invalid_options");
+        let env = lib.take(run(
+            handle,
+            path.as_ptr(),
+            opts.as_ptr(),
+            std::ptr::null(),
+            None,
+            std::ptr::null_mut(),
+        ));
+        assert_eq!(serde_json::from_str::<Value>(&env).unwrap()["ok"], true);
+        (lib.0
+            .get::<unsafe extern "C" fn(*mut c_void)>(b"wsp_model_free")
+            .unwrap())(handle);
+    }
+}

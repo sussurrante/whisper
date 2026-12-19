@@ -46,6 +46,19 @@ Timings, all in milliseconds:
 
 Package overhead is the host's wall time minus `core_ms`. `warnings` is a list of `{code, message}`; spec 1.0 defines the codes `threads_exceed_available_cores` and `multiple_loaded_models`.
 
+**Threads.** An absent `threads` is `min(4, available cores)`. **Available cores** are the cores the process may use: the smaller of its CPU affinity count and its cgroup CPU quota (v2 `cpu.max`, or the v1 CFS quota, taking the tightest ancestor), rounded down, never below 1; on macOS the performance cores. An explicit `threads` above them is honoured and adds a `threads_exceed_available_cores` warning. `threads` and `available_cores` in Diagnostics report the effective values.
+
+## Run outcomes
+
+Two run-outcome categories end a transcription that was otherwise going well ([ADR 0009](../docs/adr/0009-laravel-provider-timeout-and-failover-semantics.md), [#16](https://github.com/sussurrante/whisper/issues/16) Q7, Q12, Q13):
+
+- `timeout`: the **Timeout** (`run.timeout_ms`) expired. It is the caller's wall clock over the whole call, counted from the moment the Native core receives it (under the process adapter, from the CLI's `main`, so the model load counts).
+- `aborted`: the host's abort hook answered true. The hook is an optional surface (`abort`) with no wire form; the Native core's C ABI takes it as a function pointer and `user_data`. It fires only on the calling thread and MUST NOT throw or unwind. If both apply, the hook wins.
+
+The Native core polls both at the same places: before and after decoding, before and after language pre-detection, and at the engine's own checkpoints during inference (after each encoder pass and during decoding). Detection and a single encoder pass cannot be interrupted, so the stop is best effort: the run ends at the first poll after the deadline, and a transcription that finishes before any poll after the deadline succeeds. A stopped run leaves the Loaded model usable. A `timeout_ms` below 1, or one that is not an integer, is `invalid_options`.
+
+A conformance driver that exposes the abort hook runs a case that expects `aborted` with a hook that answers true at its first poll, and every other case with no hook.
+
 ## Envelope
 
 [`envelope.schema.json`](schemas/envelope.schema.json) ([ADR 0002](../docs/adr/0002-rust-native-core-json-abi.md)). A failure is `{"ok": false, "error": {"code": <error category>, "message": <text>}}`. A success has one of two forms, and they are never mixed:
