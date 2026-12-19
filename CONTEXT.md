@@ -141,7 +141,7 @@ Per-call settings that never change a successful transcript: the timeout, the ex
 _Avoid_: options (when meaning these), run options
 
 **Decoding profile**:
-The fixed set of engine decoding settings the Native core applies to every transcription, such as the search strategy and the temperature fallback; defined per Native core version and never set by the caller.
+The fixed engine decoding settings the Native core applies to every transcription, such as the search strategy and the temperature fallback: every engine setting except those the transcription options fill; defined per Native core version and never set by the caller.
 _Avoid_: decode params, decoding options, presets, whisper params
 
 **Transcript**:

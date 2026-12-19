@@ -15,6 +15,8 @@ Beam was chosen because:
 
 ## The profile (whisper.cpp v1.9.6, commit `96ec4d98`)
 
+The transcription options fill `language`, `initial_prompt` and `n_threads`. The Decoding profile is every other field.
+
 | Field | Value | Note |
 |---|---|---|
 | `strategy` | `WHISPER_SAMPLING_BEAM_SEARCH` | |
@@ -72,4 +74,4 @@ whisper-cli -m <model> -f <audio.wav> -t <threads> -l <lang|auto> -ng -fa -oj -n
 
 - **Re-verify under beam:** every prototype ran greedy. Before spec 1.0 freezes, the build effort re-runs ticket 16's 200-job memory check and ticket 13's FFI/CLI/library identity check with this profile.
 - **Memory:** the self-attention KV cache is rebuilt at (decoders + 2)× = 7× on the first call and never shrinks. Estimated, not measured: about 44 MB for `base`, 73 MB for `large-v3-turbo` and 590 MB for `large-v3`, on top of the model. `doctor` and the docs size workers with it.
-- Silence gives `""` under beam rather than `[BLANK_AUDIO]` (ticket 08). The annotation filter (ADR 0007) makes both give an empty transcript.
+- **Silence under beam** (checked in ticket 08's beam runs): `base` and `base-q5_1` give no segments, while `tiny` and `tiny-q5_1` give one `[BLANK_AUDIO]` segment. No run gave a segment with empty text, so the annotation filter (ADR 0007) still turns silence into an empty transcript with no segments. The Native core's tests should keep a silence case per model size.
