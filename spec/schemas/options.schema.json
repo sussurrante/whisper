@@ -31,7 +31,8 @@
         "null"
       ],
       "minimum": 1,
-      "description": "null or absent: min(4, available cores)."
+      "maximum": 512,
+      "description": "null or absent: min(4, available cores). 512 is the engine's ceiling (GGML_MAX_N_THREADS)."
     }
   }
 }

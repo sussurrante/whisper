@@ -13,6 +13,8 @@ use std::time::Instant;
 pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const ENGINE_COMMIT: &str = sussurrante_whisper_sys::ENGINE_COMMIT;
 /// OS, architecture and ISA baseline (ADR 0005): the key goldens are filed under.
+/// Audio shorter than this (100 ms) yields no segments, and the engine is not called.
+pub const SHORT_AUDIO_SAMPLES: usize = 1600;
 pub const TARGET: &str = "linux-x86_64-v3";
 
 static LOADED_MODELS: AtomicUsize = AtomicUsize::new(0);
@@ -165,10 +167,21 @@ impl Model {
         let decode_ms = t.elapsed().as_millis() as u64;
         let duration_ms = audio.samples.len() as u64 / (audio::SAMPLE_RATE as u64 / 1000);
 
+        engine::check_sample_count(audio.samples.len())?;
+
         let t = Instant::now();
         let assembled = if audio.samples.is_empty() {
             // Zero-length audio: no engine call, no language.
             assemble(&[], 0, None, None)
+        } else if audio.samples.len() < SHORT_AUDIO_SAMPLES {
+            // Under 100 ms the engine can't even compute a language: no engine call, no
+            // segments. The language is the forced one, `en` for an English-only model, and
+            // otherwise unknown (null): nothing was detected.
+            let language = opts
+                .language
+                .clone()
+                .or_else(|| (!self.multilingual).then(|| "en".to_string()));
+            assemble(&[], duration_ms, language, None)
         } else {
             let mut ctx = self.ctx.lock().unwrap_or_else(|e| e.into_inner());
             let (language, probability) = match opts.language.clone() {
@@ -198,6 +211,23 @@ impl Model {
                 inference_ms,
             },
         ))
+    }
+}
+
+impl Model {
+    /// The transcript JSON of a plain `language: auto` engine run, without the separate
+    /// pre-detection pass: the reference the ADR 0007 guard test compares against.
+    #[doc(hidden)]
+    pub fn plain_auto_result_for_tests(&self, path: &Path, threads: u32) -> Result<String, Error> {
+        let audio = audio::decode_file(path)?;
+        let mut ctx = self.ctx.lock().unwrap_or_else(|e| e.into_inner());
+        let raw = ctx.full(&audio.samples, threads as i32, "auto", None)?;
+        let language = ctx.full_language();
+        let duration_ms = audio.samples.len() as u64 / 16;
+        Ok(
+            serde_json::to_string(&assemble(&raw, duration_ms, language, None).transcript)
+                .expect("serialisable"),
+        )
     }
 }
 

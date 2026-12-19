@@ -2,8 +2,23 @@
 use std::ffi::CString;
 use sussurrante_whisper_sys as sys;
 
+/// The engine's thread ceiling, `GGML_MAX_N_THREADS`: above it the engine hangs or throws.
+pub const MAX_THREADS: i32 = 512;
+
+/// The engine counts samples in an `int`: longer audio (about 37 hours) can't be indexed.
+pub fn check_sample_count(n: usize) -> Result<(), Error> {
+    if i32::try_from(n).is_err() {
+        return Err(Error::new(
+            "audio_unsupported",
+            format!("{n} samples: audio longer than the engine can index (about 37 hours)"),
+        ));
+    }
+    Ok(())
+}
+
 /// The effective Decoding profile (ADR 0010) as JSON: every field of both engine structs,
 /// exactly as the shim assigns them for these transcription options. For the core's tests.
+#[doc(hidden)]
 pub fn effective_decoding_profile(
     threads: i32,
     language: Option<&str>,
@@ -104,7 +119,14 @@ impl Context {
         }
         let c = CString::new(path.to_string_lossy().as_bytes())
             .map_err(|_| Error::new("model_load_failed", "path contains a NUL byte"))?;
-        let ptr = unsafe { sys::wsp_shim_init(c.as_ptr()) };
+        let mut short_read = 0;
+        let ptr = unsafe { sys::wsp_shim_init(c.as_ptr(), &mut short_read) };
+        if short_read != 0 {
+            return Err(Error::new(
+                "model_corrupt",
+                format!("{}: the file ends before the model does", path.display()),
+            ));
+        }
         if ptr.is_null() {
             return Err(Error::new(
                 "model_load_failed",
@@ -141,6 +163,16 @@ impl Context {
             .to_string_lossy()
             .into_owned();
         Ok((code, p))
+    }
+
+    /// The language the engine settled on in the last `full` call (for the plain-auto guard).
+    pub fn full_language(&self) -> Option<String> {
+        let id = unsafe { sys::whisper_full_lang_id(self.ptr) };
+        (id >= 0).then(|| {
+            unsafe { CStr::from_ptr(sys::whisper_lang_str(id)) }
+                .to_string_lossy()
+                .into_owned()
+        })
     }
 
     /// One transcription under the Decoding profile; returns the engine's raw segments.

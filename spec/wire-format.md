@@ -8,6 +8,7 @@ All JSON is UTF-8. Names are snake_case. Durations and timestamps are integer mi
 
 [`options.schema.json`](schemas/options.schema.json) gives the **transcription options**: `model`, `language`, `prompt`, `threads`. [`run.schema.json`](schemas/run.schema.json) gives the **run parameters** that have a wire form: `timeout_ms` and `external_decoder`. The progress and abort hooks are not JSON and have no wire form.
 
+- `threads` is an integer from 1 to 512, the engine's own ceiling; outside it is `invalid_options`.
 - An absent key and `null` both mean the default. A package MUST NOT send a key it does not mean.
 - `language` is one of the engine's language codes (see [Language codes](#language-codes)); "auto" is `null`.
 - `model` is a Model ID or a path (a Custom model).
@@ -18,7 +19,7 @@ All JSON is UTF-8. Names are snake_case. Durations and timestamps are integer mi
 
 [`transcript.schema.json`](schemas/transcript.schema.json). Keys MUST appear in the order `text`, `language`, `language_probability`, `duration_ms`, `segments`; each segment's keys in the order `start_ms`, `end_ms`, `text`. The comparator checks key order; the schema cannot.
 
-- Timestamps are the engine's centiseconds multiplied by 10, with no rounding rule.
+- Timestamps are the engine's centiseconds multiplied by 10, with no rounding rule, then clamped to the audio: `end_ms = min(end_ms, duration_ms)` and `start_ms = min(start_ms, end_ms)`. The engine rounds times up, so without the clamp the last segment could end after the audio does.
 - `duration_ms` is the number of decoded 16 kHz samples divided by 16, floored, after gapless trimming.
 - A segment's `text` is the engine's bytes with leading and trailing whitespace trimmed. A segment whose text is empty after trimming MUST be dropped.
 - The transcript `text` is the kept segments' untrimmed engine bytes concatenated, then trimmed. UTF-8 is decoded from the concatenated bytes (which repairs a character split across a segment boundary); each segment is decoded on its own. Invalid sequences become U+FFFD. No Unicode normalisation is applied.
@@ -27,9 +28,10 @@ All JSON is UTF-8. Names are snake_case. Durations and timestamps are integer mi
   - a multilingual model and no language given: the detected language and its probability;
   - a forced language: that language and `null`;
   - a `.en` model, registry or custom: `en` and `null`; auto-detection is never run;
-  - zero-length audio: `null` and `null`, with no engine call. This rule wins over the two above, but option validation runs first, so `.en` with a forced non-English language is `invalid_options` even on empty audio.
+  - audio shorter than 100 ms (fewer than 1600 samples) but not empty: no engine call and no segments. `language` is the forced language, `en` for a `.en` model, and otherwise `null`; `language_probability` is `null`. The engine cannot compute a language below that length;
+  - zero-length audio: `null` and `null`, with no engine call. This rule wins over those above, but option validation runs first, so `.en` with a forced non-English language is `invalid_options` even on empty audio.
 - Language codes: see [Language codes](#language-codes).
-- Invariants (checked on every successful result): `0 <= start_ms <= end_ms <= duration_ms`; segments are ordered by `start_ms`. Contiguity and non-overlap are not promised. Audio shorter than 100 ms yields no segments.
+- Invariants (checked on every successful result, and guaranteed by the clamp above): `0 <= start_ms <= end_ms <= duration_ms`; segments are ordered by `start_ms`. Contiguity and non-overlap are not promised. Audio shorter than 100 ms yields no segments.
 
 ## Diagnostics
 

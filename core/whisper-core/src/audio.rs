@@ -18,6 +18,12 @@ pub struct Decoded {
 }
 
 pub fn decode_file(path: &std::path::Path) -> Result<Decoded, Error> {
+    if path.is_dir() {
+        return Err(Error::new(
+            "audio_unreadable",
+            format!("{}: is a directory", path.display()),
+        ));
+    }
     let file = std::fs::File::open(path)
         .map_err(|e| Error::new("audio_unreadable", format!("{}: {e}", path.display())))?;
     let stream = MediaSourceStream::new(Box::new(file), Default::default());

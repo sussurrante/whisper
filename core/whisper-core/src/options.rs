@@ -9,9 +9,8 @@ use serde::Deserialize;
 pub struct Options {
     /// A Model ID or a path. The model is already loaded when options arrive, so the core
     /// accepts the key (the schema allows it) and ignores it.
-    #[serde(default)]
-    #[allow(dead_code)]
-    model: Option<String>,
+    #[serde(default, rename = "model")]
+    _model: Option<String>,
     #[serde(default)]
     pub language: Option<String>,
     #[serde(default)]
@@ -30,8 +29,14 @@ impl Options {
             return Err(bad("options must be a JSON object".into()));
         }
         let o: Options = serde_json::from_value(v).map_err(|e| bad(e.to_string()))?;
-        if o.threads == Some(0) {
-            return Err(Error::new("invalid_options", "threads must be at least 1"));
+        if let Some(t) = o.threads {
+            // The engine's own ceiling (GGML_MAX_N_THREADS): above it the engine hangs or throws.
+            if t == 0 || i32::try_from(t).map_or(true, |t| t > engine::MAX_THREADS) {
+                return Err(Error::new(
+                    "invalid_options",
+                    format!("threads must be between 1 and {}", engine::MAX_THREADS),
+                ));
+            }
         }
         if let Some(code) = &o.language {
             if !engine::is_language_code(code) {

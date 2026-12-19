@@ -43,6 +43,10 @@ fn rejects_what_the_spec_rejects_as_invalid_options() {
         r#"{"threads":0}"#,
         r#"{"threads":-1}"#,
         r#"{"threads":1.5}"#,
+        r#"{"threads":513}"#,        // above the engine's GGML_MAX_N_THREADS
+        r#"{"threads":3000000000}"#, // wrapped to a negative i32 before
+        r#"{"threads":4294967295}"#,
+        r#"{"threads":99999999999999}"#,
         r#"{"beam_size":5}"#,   // unknown key
         r#"{"Language":"en"}"#, // not snake_case
         r#"["en"]"#,
@@ -50,4 +54,10 @@ fn rejects_what_the_spec_rejects_as_invalid_options() {
     ] {
         assert_eq!(code(j), "invalid_options", "{j}");
     }
+}
+
+#[test]
+fn threads_up_to_the_engine_maximum_are_accepted() {
+    assert_eq!(code(r#"{"threads":512}"#), "ok");
+    assert_eq!(code(r#"{"threads":1}"#), "ok");
 }

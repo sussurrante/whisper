@@ -13,7 +13,7 @@ pub struct whisper_context {
 
 extern "C" {
     pub fn wsp_shim_silence_logs();
-    pub fn wsp_shim_init(path: *const c_char) -> *mut whisper_context;
+    pub fn wsp_shim_init(path: *const c_char, short_read: *mut c_int) -> *mut whisper_context;
     pub fn wsp_shim_full(
         ctx: *mut whisper_context,
         samples: *const f32,

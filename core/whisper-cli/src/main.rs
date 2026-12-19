@@ -8,6 +8,7 @@
 //! The envelope goes to stdout. Exit status: 0 for a success envelope, 1 for a failure
 //! envelope, 64 for a usage error (no envelope: the arguments are the adapter's, not the
 //! core's).
+use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -20,10 +21,7 @@ fn main() -> ExitCode {
     let started = Instant::now();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
-        Some("info") if args.len() == 1 => {
-            println!("{}", info_json());
-            ExitCode::SUCCESS
-        }
+        Some("info") if args.len() == 1 => emit(&info_json(), ExitCode::SUCCESS),
         Some("transcribe") => match parse_transcribe(&args[1..]) {
             Some((model, options, file)) => transcribe(started, model, options, file),
             None => usage(),
@@ -63,10 +61,18 @@ fn transcribe(started: Instant, model: &str, options: &str, file: &str) -> ExitC
         ),
         Err(e) => failure_envelope(&e),
     };
-    println!("{envelope}");
-    if envelope.starts_with(r#"{"ok":true"#) {
+    let status = if envelope.starts_with(r#"{"ok":true"#) {
         ExitCode::SUCCESS
     } else {
         ExitCode::from(1)
+    };
+    emit(&envelope, status)
+}
+
+/// Write one line to stdout; a closed or full stdout is exit 1, never a panic.
+fn emit(line: &str, status: ExitCode) -> ExitCode {
+    match writeln!(std::io::stdout().lock(), "{line}") {
+        Ok(()) => status,
+        Err(_) => ExitCode::from(1),
     }
 }

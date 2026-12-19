@@ -251,6 +251,9 @@ fn library_cli_and_cdylib_give_byte_identical_results() {
     assert_eq!(l.result, f.result, "library vs cdylib");
     assert_eq!(stable_diag(&l.diag), stable_diag(&p.diag));
     assert_eq!(stable_diag(&l.diag), stable_diag(&f.diag));
+    let order = |e: &str| diag_key_order(e);
+    assert_eq!(order(&library), order(&process));
+    assert_eq!(order(&library), order(&ffi));
     assert_eq!(
         (
             l.diag["adapter"].as_str(),
@@ -263,4 +266,19 @@ fn library_cli_and_cdylib_give_byte_identical_results() {
     let prefix = |e: &str| e[..e.find(r#","diag":"#).unwrap()].to_string();
     assert_eq!(prefix(&library), prefix(&process));
     assert_eq!(prefix(&library), prefix(&ffi));
+}
+
+#[test]
+fn a_closed_stdout_is_not_a_panic() {
+    let bin = build_artifact("sussurrante-whisper-cli", "sussurrante-whisper", false);
+    let o = Command::new("sh")
+        .arg("-c")
+        .arg(format!("{} info >&-", bin.display()))
+        .output()
+        .unwrap();
+    assert!(
+        !String::from_utf8_lossy(&o.stderr).contains("panicked"),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
 }

@@ -11,5 +11,6 @@ The Native core: a Rust workspace over whisper.cpp behind a JSON C ABI ([ADR 000
 
 - The engine source, the `base` model and the fixture WAV live in the cache (`~/.cache/sussurrante-whisper`, override with `SUSSURRANTE_WHISPER_CACHE_DIR`), never in the repo. `cargo xtask core fetch` puts them there, verified: the engine at the commit pinned in `whisper-sys/engine.pin` (the build refuses any other tree), the model by its `spec/registry.json` SHA-256. Run it before the first build; `--check` only verifies.
 - Model-backed tests are `#[ignore]`d so a plain `cargo test` stays quick: run them with `cargo test -- --include-ignored` (CI does).
-- `SUSSURRANTE_WHISPER_CHECK_ONLY=1` skips the engine build for `cargo check` and `cargo clippy`; a real build with it set fails at link time.
+- `SUSSURRANTE_WHISPER_CHECK_ONLY=1` skips the engine build, for `cargo check` and `cargo clippy` only: a release build with it set panics, and the cdylib links with `--no-undefined`, so no other build with it set can produce a library.
+- `whisper-sys/engine.pin` pins the commit and the SHA-256 of `include/whisper.h`; an engine bump updates both after reviewing the Decoding profile.
 - The x86-64 ISA baseline is the explicit feature list in `whisper-sys/build.rs` (AVX, AVX2, FMA, F16C, BMI2), not `-march=x86-64-v3`. OpenMP is off until ticket B09 (ADR 0004).

@@ -5,6 +5,7 @@ use serde_json::Value;
 use std::path::Path;
 use std::time::Instant;
 use support::*;
+use sussurrante_whisper_core::engine::{check_sample_count, Context};
 use sussurrante_whisper_core::{info_json, Adapter, Call, Model};
 
 fn call() -> Call {
@@ -182,4 +183,99 @@ fn wav_bytes(samples: &[i16]) -> Vec<u8> {
         b.extend_from_slice(&s.to_le_bytes());
     }
     b
+}
+
+#[test]
+fn a_sample_count_the_engine_cannot_index_is_refused() {
+    assert!(check_sample_count(i32::MAX as usize).is_ok());
+    let e = check_sample_count(i32::MAX as usize + 1).unwrap_err();
+    assert_eq!(e.code, "audio_unsupported");
+}
+
+fn temp_wav(name: &str, samples: &[i16]) -> std::path::PathBuf {
+    let wav = std::env::temp_dir().join(format!("{name}-{}.wav", std::process::id()));
+    std::fs::write(&wav, wav_bytes(samples)).unwrap();
+    wav
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn audio_shorter_than_100_ms_yields_no_segments_and_no_detected_language() {
+    let model = Model::load(&base_model()).unwrap();
+    for n in [1usize, 2, 10, 1599] {
+        let wav = temp_wav(&format!("short{n}"), &vec![1000i16; n]);
+        let env = model.transcribe_file(&wav, r#"{"threads":2}"#, call());
+        validate("envelope", &env);
+        let v: Value = serde_json::from_str(&env).unwrap();
+        assert_eq!(v["ok"], true, "{n} samples: {env}");
+        assert_eq!(v["result"]["segments"], serde_json::json!([]), "{n}");
+        assert_eq!(v["result"]["language"], Value::Null, "{n}");
+        assert_eq!(v["result"]["language_probability"], Value::Null, "{n}");
+        assert_eq!(v["result"]["duration_ms"], n / 16, "{n}");
+        let forced = envelope(&model, &wav, r#"{"language":"de","threads":2}"#);
+        assert_eq!(forced["result"]["language"], "de", "{n}");
+    }
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn a_clip_at_the_100_ms_limit_still_transcribes_cleanly() {
+    let model = Model::load(&base_model()).unwrap();
+    let wav = temp_wav("limit", &vec![0i16; 1600]);
+    let v = envelope(&model, &wav, r#"{"threads":2}"#);
+    assert_eq!(v["ok"], true, "{v}");
+    assert_eq!(v["result"]["segments"], serde_json::json!([]));
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn a_truncated_model_is_model_corrupt_not_a_silent_empty_transcript() {
+    let full = std::fs::read(base_model()).unwrap();
+    let dir = std::env::temp_dir().join(format!("trunc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // The head only, and a model cut off in the middle of its tensors.
+    for len in [100_000usize, full.len() / 2, full.len() - 1] {
+        let f = dir.join(format!("ggml-base-{len}.bin"));
+        std::fs::write(&f, &full[..len]).unwrap();
+        let e = Model::load(&f)
+            .err()
+            .unwrap_or_else(|| panic!("{len} bytes loaded"));
+        assert_eq!(e.code, "model_corrupt", "{len}: {e}");
+    }
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn a_directory_as_audio_path_is_audio_unreadable() {
+    let model = Model::load(&base_model()).unwrap();
+    let v = envelope(&model, Path::new("/tmp"), "{}");
+    assert_eq!(v["error"]["code"], "audio_unreadable");
+}
+
+#[test]
+#[ignore = "needs the base model and the fixture: cargo xtask core fetch"]
+fn pre_detection_gives_the_same_transcript_as_plain_auto() {
+    // ADR 0007/0008: the separate language pass must not change the result. Observed
+    // identical on 6 fixtures in the spike; this slice has one speech fixture.
+    let model = Model::load(&base_model()).unwrap();
+    let pre = model.transcribe_file(&jfk_wav(), r#"{"threads":4}"#, call());
+    let plain = model.plain_auto_result_for_tests(&jfk_wav(), 4).unwrap();
+    let pre = split(&pre).result;
+    // Plain auto reports no probability; compare everything else byte for byte.
+    let strip = |r: &str| {
+        let mut v: Value = serde_json::from_str(r).unwrap();
+        v["language_probability"] = Value::Null;
+        v
+    };
+    assert_eq!(strip(&pre), strip(&plain));
+}
+
+#[test]
+#[ignore = "needs the base model and the fixture: cargo xtask core fetch"]
+fn an_engine_exception_is_an_error_not_an_abort() {
+    // A negative thread count makes the engine throw. It must come back as an error.
+    let mut ctx = Context::load(&base_model()).unwrap();
+    let samples = vec![0.1f32; 16000];
+    let e = ctx.full(&samples, -1, "en", None).err().expect("an error");
+    assert_eq!(e.code, "inference_failed");
 }

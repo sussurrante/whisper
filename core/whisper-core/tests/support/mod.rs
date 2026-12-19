@@ -102,3 +102,29 @@ pub fn stable_diag(diag: &Value) -> Value {
     }
     d
 }
+
+/// The Diagnostics keys in the order they appear in the envelope's bytes.
+pub fn diag_key_order(envelope: &str) -> Vec<String> {
+    let diag = &envelope[envelope.find(r#""diag":"#).unwrap()..];
+    let keys = [
+        "adapter",
+        "target",
+        "core_version",
+        "engine_commit",
+        "threads",
+        "available_cores",
+        "load_ms",
+        "decode_ms",
+        "inference_ms",
+        "core_ms",
+        "decoder",
+        "filtered_segments",
+        "warnings",
+    ];
+    let mut found: Vec<(usize, &str)> = keys
+        .iter()
+        .map(|k| (diag.find(&format!("\"{k}\":")).expect(k), *k))
+        .collect();
+    found.sort();
+    found.into_iter().map(|(_, k)| k.to_string()).collect()
+}

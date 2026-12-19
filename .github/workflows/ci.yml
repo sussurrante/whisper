@@ -94,12 +94,14 @@ jobs:
             ~/.cache/sussurrante-whisper/models
             ~/.cache/sussurrante-whisper/fixtures
           key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - id: toolchain
+        run: echo "id=$( (rustc -V; gcc -dumpfullversion; c++ -dumpfullversion) | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             target
-          key: native-core-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.c') }}
+          key: native-core-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.cpp') }}
           restore-keys: native-core-${{ runner.os }}-
       # Downloads on a cold cache; always verifies the commit and the SHA-256s.
       - run: cargo xtask core fetch

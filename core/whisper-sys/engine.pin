@@ -2,3 +2,4 @@
 # asserts it at build time, and by `cargo xtask core fetch`. Bumping it is an engine upgrade.
 commit = 96ec4d9823e9d0211944172da35f9f29134af990
 version = 1.9.6
+header_sha256 = a7d19f7feb5be52426628ff07e0602de28a30dc4312d0d0603e1e536753f76dd

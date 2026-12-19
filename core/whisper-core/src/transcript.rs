@@ -52,9 +52,13 @@ pub fn assemble(
             continue;
         }
         joined.extend_from_slice(&r.text);
+        // The engine rounds times up, so the last end can pass the audio's end: clamp, so
+        // 0 <= start <= end <= duration always holds.
+        let end_ms = (r.end_cs.max(0) as u64 * 10).min(duration_ms);
+        let start_ms = (r.start_cs.max(0) as u64 * 10).min(end_ms);
         segments.push(Segment {
-            start_ms: r.start_cs.max(0) as u64 * 10,
-            end_ms: r.end_cs.max(0) as u64 * 10,
+            start_ms,
+            end_ms,
             text: text.to_string(),
         });
     }

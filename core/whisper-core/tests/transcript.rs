@@ -135,3 +135,23 @@ fn unknown_language_and_empty_audio_serialise_as_null() {
         r#"{"text":"","language":null,"language_probability":null,"duration_ms":0,"segments":[]}"#
     );
 }
+
+#[test]
+fn clamps_segment_times_to_the_audio_duration() {
+    // The engine rounds the last end time up: 10 ms of audio, a segment ending at 20 ms.
+    let (j, _) = json(&[seg(0, 2, " Hi")], 10, None, None);
+    assert!(
+        j.contains(r#""segments":[{"start_ms":0,"end_ms":10,"text":"Hi"}]"#),
+        "{j}"
+    );
+    // A segment that starts past the end collapses onto it: start <= end <= duration.
+    let (j, _) = json(&[seg(0, 1, " a"), seg(3, 4, " b")], 20, None, None);
+    assert!(
+        j.contains(r#"{"start_ms":20,"end_ms":20,"text":"b"}"#),
+        "{j}"
+    );
+    assert!(
+        j.contains(r#"{"start_ms":0,"end_ms":10,"text":"a"}"#),
+        "{j}"
+    );
+}

@@ -1,21 +1,27 @@
-/* The Native core's C shim: the only code that touches whisper.cpp's by-value structs
+/* The Native core's shim: the only code that touches whisper.cpp's by-value structs
  * (ADR 0002). Every field of both param structs is assigned here, explicitly, and never
- * left to an upstream default (ADR 0010). Pinned to the engine commit in ../engine.pin. */
+ * left to an upstream default (ADR 0010). Pinned to the engine commit in ../engine.pin.
+ *
+ * It is C++ so that every entry point can catch what the engine throws (bad_alloc, bad
+ * arguments): a C++ exception unwinding into Rust aborts the host process. */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <exception>
 #include "whisper.h"
+
+extern "C" {
 
 /* An engine bump that adds, moves or resizes a field changes these sizes and fails the
  * build, until someone has reviewed the Decoding profile below against the new layout. */
 #if UINTPTR_MAX == 0xFFFFFFFFFFFFFFFFu
-_Static_assert(sizeof(struct whisper_full_params) == 304, "whisper_full_params layout moved: review the Decoding profile (ADR 0010)");
-_Static_assert(sizeof(struct whisper_context_params) == 48, "whisper_context_params layout moved: review the Decoding profile (ADR 0010)");
-_Static_assert(sizeof(whisper_vad_params) == 24, "whisper_vad_params layout moved: review the Decoding profile (ADR 0010)");
-_Static_assert(offsetof(struct whisper_full_params, beam_search) == 148, "whisper_full_params layout moved");
-_Static_assert(offsetof(struct whisper_full_params, vad_params) == 280, "whisper_full_params layout moved");
+static_assert(sizeof(struct whisper_full_params) == 304, "whisper_full_params layout moved: review the Decoding profile (ADR 0010)");
+static_assert(sizeof(struct whisper_context_params) == 48, "whisper_context_params layout moved: review the Decoding profile (ADR 0010)");
+static_assert(sizeof(whisper_vad_params) == 24, "whisper_vad_params layout moved: review the Decoding profile (ADR 0010)");
+static_assert(offsetof(struct whisper_full_params, beam_search) == 148, "whisper_full_params layout moved");
+static_assert(offsetof(struct whisper_full_params, vad_params) == 280, "whisper_full_params layout moved");
 #else
 #error "the Native core targets 64-bit hosts only; the struct-size assertions are written for LP64"
 #endif
@@ -115,13 +121,54 @@ static struct whisper_full_params full_params(int n_threads, const char * langua
     return p;
 }
 
-struct whisper_context * wsp_shim_init(const char * path) {
-    return whisper_init_from_file_with_params(path, context_params());
+/* The upstream file loader reports every read as complete, even at EOF, so a truncated
+ * model loads and then transcribes to nothing. This loader reads the same bytes but
+ * records a short read, which the caller turns into `model_corrupt`. */
+struct file_loader {
+    FILE * f;
+    bool   short_read;
+    int    eof_reads; /* empty 4-byte reads at EOF */
+};
+
+struct whisper_context * wsp_shim_init(const char * path, int * short_read) {
+    *short_read = 0;
+    try {
+        file_loader fl = { fopen(path, "rb"), false, 0 };
+        if (!fl.f) return NULL;
+        whisper_model_loader loader;
+        memset(&loader, 0, sizeof loader);
+        loader.context = &fl;
+        loader.read = [](void * ctx, void * out, size_t n) -> size_t {
+            file_loader * l = (file_loader *) ctx;
+            size_t got = fread(out, 1, n, l->f);
+            if (got < n) {
+                /* A healthy file ends with upstream's probe for one more tensor header: three
+                 * 4-byte reads that find nothing. Anything else short is a truncated file. */
+                if (got > 0 || n != 4 || l->eof_reads >= 3) l->short_read = true;
+                else l->eof_reads++;
+                memset((char *) out + got, 0, n - got);
+            }
+            return n; /* as upstream does: callers ignore short counts; we recorded it */
+        };
+        loader.eof   = [](void * ctx) -> bool { file_loader * l = (file_loader *) ctx; return !l->f || feof(l->f) != 0; };
+        loader.close = [](void * ctx) { file_loader * l = (file_loader *) ctx; if (l->f) { fclose(l->f); l->f = NULL; } };
+        struct whisper_context * ctx = whisper_init_with_params(&loader, context_params());
+        if (fl.f) fclose(fl.f); /* some upstream failure paths never call close */
+        *short_read = fl.short_read ? 1 : 0;
+        if (ctx && fl.short_read) { whisper_free(ctx); return NULL; }
+        return ctx;
+    } catch (...) {
+        return NULL;
+    }
 }
 
 int wsp_shim_full(struct whisper_context * ctx, const float * samples, int n_samples,
                   int n_threads, const char * language, const char * initial_prompt) {
-    return whisper_full(ctx, full_params(n_threads, language, initial_prompt), samples, n_samples);
+    try {
+        return whisper_full(ctx, full_params(n_threads, language, initial_prompt), samples, n_samples);
+    } catch (...) {
+        return -100;
+    }
 }
 
 /* Language pre-detection (ADR 0007): a mel over the first 30 s only, then one encoder pass.
@@ -129,20 +176,33 @@ int wsp_shim_full(struct whisper_context * ctx, const float * samples, int n_sam
 int wsp_shim_detect_language(struct whisper_context * ctx, const float * samples, int n_samples,
                              int n_threads, float * probability) {
     enum { WINDOW = 16000 * 30, MAX_LANGS = 256 };
-    float probs[MAX_LANGS];
-    memset(probs, 0, sizeof probs);
-    if (whisper_lang_max_id() + 1 > MAX_LANGS) return -1;
-    if (whisper_pcm_to_mel(ctx, samples, n_samples < WINDOW ? n_samples : WINDOW, n_threads) != 0) return -2;
-    int id = whisper_lang_auto_detect(ctx, 0, n_threads, probs);
-    if (id >= 0) *probability = probs[id];
-    return id;
+    try {
+        float probs[MAX_LANGS];
+        memset(probs, 0, sizeof probs);
+        if (whisper_lang_max_id() + 1 > MAX_LANGS) return -1;
+        if (whisper_pcm_to_mel(ctx, samples, n_samples < WINDOW ? n_samples : WINDOW, n_threads) != 0) return -2;
+        int id = whisper_lang_auto_detect(ctx, 0, n_threads, probs);
+        if (id >= 0) *probability = probs[id];
+        return id;
+    } catch (...) {
+        return -3;
+    }
 }
 
 /* The effective profile as JSON, every field of both structs, for the Native core's test
  * against ADR 0010's table. Returns the length needed (excluding NUL); truncates to cap. */
 static const char * q(const char * s, char * buf, size_t n) {
     if (!s) return "null";
-    snprintf(buf, n, "\"%s\"", s);
+    size_t o = 0;
+    buf[o++] = '"';
+    for (; *s && o + 7 < n; s++) {
+        unsigned char c = (unsigned char) *s;
+        if (c == '"' || c == '\\') { buf[o++] = '\\'; buf[o++] = (char) c; }
+        else if (c < 0x20) { o += (size_t) snprintf(buf + o, n - o, "\\u%04x", c); }
+        else buf[o++] = (char) c;
+    }
+    buf[o++] = '"';
+    buf[o] = 0;
     return buf;
 }
 
@@ -195,3 +255,5 @@ size_t wsp_shim_profile_json(int n_threads, const char * language, const char * 
 #undef B
 #undef NN
 }
+
+} /* extern "C" */

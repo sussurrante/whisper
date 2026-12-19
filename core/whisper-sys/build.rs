@@ -10,7 +10,7 @@ use std::{env, fs};
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=engine.pin");
-    println!("cargo:rerun-if-changed=shim/shim.c");
+    println!("cargo:rerun-if-changed=shim/shim.cpp");
     for v in [
         "SUSSURRANTE_WHISPER_CACHE_DIR",
         "SUSSURRANTE_WHISPER_ENGINE_DIR",
@@ -27,6 +27,11 @@ fn main() {
     // `cargo check` and `cargo clippy` don't link, so they need neither the source nor a
     // build. A real build with this set fails at link time, loudly.
     if env::var_os("SUSSURRANTE_WHISPER_CHECK_ONLY").is_some() {
+        // A release artefact without the engine would be a library full of undefined symbols.
+        assert!(
+            env::var("PROFILE").as_deref() != Ok("release"),
+            "SUSSURRANTE_WHISPER_CHECK_ONLY is for cargo check and clippy: it can't build a release"
+        );
         println!("cargo:rustc-env=WHISPER_ENGINE_SRC=");
         return;
     }
@@ -40,6 +45,9 @@ fn main() {
 
     let src = engine_dir(&commit);
     assert_pinned(&src, &commit);
+    assert_header(&src, &pin_value(&pin, "header_sha256"));
+    // Any change inside the engine tree rebuilds it (cargo scans the directory's mtimes).
+    println!("cargo:rerun-if-changed={}", src.display());
     println!("cargo:rustc-env=WHISPER_ENGINE_SRC={}", src.display());
 
     let mut cfg = cmake::Config::new(&src);
@@ -96,7 +104,9 @@ fn main() {
     }
 
     cc::Build::new()
-        .file("shim/shim.c")
+        .cpp(true)
+        .std("c++17")
+        .file("shim/shim.cpp")
         .include(src.join("include"))
         .include(src.join("ggml/include"))
         .opt_level(2)
@@ -159,5 +169,20 @@ fn assert_pinned(src: &Path, commit: &str) {
         dirty.is_empty(),
         "whisper.cpp source at {} has local changes:\n{dirty}",
         src.display()
+    );
+}
+
+/// The size assertions miss a same-size or padding-only layout change, so the header that
+/// declares the structs is pinned by hash too.
+fn assert_header(src: &Path, expected: &str) {
+    use sha2::{Digest, Sha256};
+    let bytes = fs::read(src.join("include/whisper.h")).expect("whisper.h");
+    let got: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(
+        got, expected,
+        "include/whisper.h differs from the pinned one: review the Decoding profile (ADR 0010), then update engine.pin"
     );
 }

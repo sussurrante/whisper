@@ -8,10 +8,10 @@ fn compile_shim(source: &str) -> (bool, String) {
     let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!("wsp-sizes-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("shim.c");
+    let file = dir.join("shim.cpp");
     std::fs::write(&file, source).unwrap();
-    let out = Command::new("cc")
-        .args(["-fsyntax-only", "-I"])
+    let out = Command::new("c++")
+        .args(["-fsyntax-only", "-std=c++17", "-I"])
         .arg(format!("{engine}/include"))
         .arg("-I")
         .arg(format!("{engine}/ggml/include"))
@@ -25,7 +25,7 @@ fn compile_shim(source: &str) -> (bool, String) {
 }
 
 fn shim() -> String {
-    std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/shim/shim.c")).unwrap()
+    std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/shim/shim.cpp")).unwrap()
 }
 
 #[test]
