@@ -102,7 +102,7 @@ jobs:
             ~/.cargo/registry
             target
           key: native-core-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.cpp') }}
-          restore-keys: native-core-${{ runner.os }}-
+          restore-keys: native-core-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-
       # Downloads on a cold cache; always verifies the commit and the SHA-256s.
       - run: cargo xtask core fetch
       - run: cargo test --locked --workspace -- --include-ignored
