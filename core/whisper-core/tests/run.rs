@@ -12,6 +12,7 @@ fn call() -> Call {
     Call {
         adapter: Adapter::Library,
         started: Instant::now(),
+        load_ms: None,
     }
 }
 

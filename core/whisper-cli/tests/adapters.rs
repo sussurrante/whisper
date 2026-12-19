@@ -239,6 +239,7 @@ fn library_cli_and_cdylib_give_byte_identical_results() {
             Call {
                 adapter: Adapter::Library,
                 started,
+                load_ms: None,
             },
         )
     };

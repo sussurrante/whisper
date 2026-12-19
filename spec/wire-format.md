@@ -39,7 +39,7 @@ All JSON is UTF-8. Names are snake_case. Durations and timestamps are integer mi
 
 Timings, all in milliseconds:
 
-- `load_ms`: model initialisation only; `null` when the model was already loaded.
+- `load_ms`: model initialisation only; `null` when the model was already loaded, that is when the load did not happen inside this call (the CLI reports its own load, the library and the C ABI report `null`).
 - `decode_ms`: sniffing, decoding and resampling, including the External decoder when it runs.
 - `inference_ms`: everything the engine does, including language pre-detection.
 - `core_ms`: the Native core's wall time from receiving the call to returning the envelope (under the process adapter, from the CLI's `main` to the envelope write).

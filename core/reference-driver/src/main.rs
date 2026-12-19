@@ -386,6 +386,7 @@ fn run_case(
     let call = Call {
         adapter: Adapter::Library,
         started: Instant::now(),
+        load_ms: None,
     };
     let options_json = serde_json::to_string(&Value::Object(options)).map_err(|e| e.to_string())?;
     // The abort hook is the one run parameter with no wire form. A case that requires

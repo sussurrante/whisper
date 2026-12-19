@@ -12,6 +12,7 @@ fn call() -> Call {
     Call {
         adapter: Adapter::Library,
         started: Instant::now(),
+        load_ms: None,
     }
 }
 
@@ -72,8 +73,8 @@ fn transcribes_the_fixture_into_a_schema_valid_envelope() {
     assert_eq!(v["diag"]["threads"], 4);
     assert_eq!(v["diag"]["engine_commit"], PINNED_ENGINE_COMMIT);
     assert!(
-        v["diag"]["load_ms"].is_u64(),
-        "the first transcription reports the load"
+        v["diag"]["load_ms"].is_null(),
+        "the model was loaded before the call, so the call reports no load"
     );
     // Envelope key order, and Transcript key order (the comparator checks it).
     let order: Vec<usize> = [
@@ -278,4 +279,20 @@ fn an_engine_exception_is_an_error_not_an_abort() {
     let samples = vec![0.1f32; 16000];
     let e = ctx.full(&samples, -1, "en", None).err().expect("an error");
     assert_eq!(e.code, "inference_failed");
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn load_ms_is_what_the_caller_says_the_call_loaded() {
+    // A load inside the call (the process adapter's) is the caller's to report; the core
+    // never remembers an earlier load.
+    let model = Model::load(&base_model()).unwrap();
+    let c = Call {
+        load_ms: Some(42),
+        ..call()
+    };
+    let env = model.transcribe_file(&jfk_wav(), r#"{"threads":4}"#, c);
+    assert_eq!(split(&env).diag["load_ms"], 42);
+    let again = model.transcribe_file(&jfk_wav(), r#"{"threads":4}"#, call());
+    assert!(split(&again).diag["load_ms"].is_null());
 }

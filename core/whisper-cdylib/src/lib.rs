@@ -152,6 +152,7 @@ pub unsafe extern "C" fn wsp_transcribe_file_run(
             Call {
                 adapter: Adapter::Ffi,
                 started,
+                load_ms: None,
             },
         )
     }))

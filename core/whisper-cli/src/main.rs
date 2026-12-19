@@ -51,6 +51,7 @@ fn parse_transcribe(args: &[String]) -> Option<(&str, &str, &str, &str)> {
 }
 
 fn transcribe(started: Instant, model: &str, options: &str, run: &str, file: &str) -> ExitCode {
+    let load = Instant::now();
     let envelope = match Model::load(Path::new(model)) {
         Ok(m) => m.transcribe_with(
             Path::new(file),
@@ -60,6 +61,7 @@ fn transcribe(started: Instant, model: &str, options: &str, run: &str, file: &st
             Call {
                 adapter: Adapter::Process,
                 started,
+                load_ms: Some(load.elapsed().as_millis() as u64),
             },
         ),
         Err(e) => failure_envelope(&e),

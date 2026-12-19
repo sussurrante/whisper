@@ -35,13 +35,15 @@ pub struct Call {
     /// When the call was received: the start of `core_ms`. The process adapter takes it in
     /// the CLI's `main`, so the model load counts.
     pub started: Instant,
+    /// The model load that happened inside this call, if any: the process adapter's, which
+    /// loads and transcribes in one invocation. `None` for a model loaded earlier, so the
+    /// Diagnostics `load_ms` is null.
+    pub load_ms: Option<u64>,
 }
 
 pub struct Model {
     ctx: Mutex<Context>,
     multilingual: bool,
-    /// Taken by the first transcription: later ones report `load_ms: null`.
-    load_ms: Mutex<Option<u64>>,
 }
 
 impl Drop for Model {
@@ -83,14 +85,11 @@ struct Timings {
 
 impl Model {
     pub fn load(path: &Path) -> Result<Model, Error> {
-        let t = Instant::now();
         let ctx = Context::load(path)?;
-        let load_ms = t.elapsed().as_millis() as u64;
         LOADED_MODELS.fetch_add(1, Ordering::SeqCst);
         Ok(Model {
             multilingual: ctx.multilingual,
             ctx: Mutex::new(ctx),
-            load_ms: Mutex::new(Some(load_ms)),
         })
     }
 
@@ -118,11 +117,7 @@ impl Model {
         match self.run(path, options_json, run_json, abort, call, &mut warnings) {
             Ok((transcript, filtered_segments, threads, decoder, timings)) => {
                 let result = serde_json::to_string(&transcript).expect("serialisable");
-                let load_ms = self
-                    .load_ms
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .take();
+                let load_ms = call.load_ms;
                 let diag = Diagnostics {
                     adapter: call.adapter,
                     target: TARGET,
