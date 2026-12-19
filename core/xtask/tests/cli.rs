@@ -43,11 +43,79 @@ fn conformance_without_a_package_is_a_usage_error() {
     assert_eq!(out.status.code(), Some(2));
 }
 
+/// Start `cargo xtask mirror` on a fake tree; returns the child and its base URL.
+fn start_mirror(dir: &std::path::Path) -> (std::process::Child, String) {
+    use std::io::{BufRead, BufReader};
+    let mut child = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["mirror", "--port", "0", "--fake"])
+        .arg(dir)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("start the mirror");
+    let mut first = String::new();
+    BufReader::new(child.stdout.as_mut().unwrap())
+        .read_line(&mut first)
+        .unwrap();
+    let url = first
+        .trim()
+        .strip_prefix("listening ")
+        .unwrap_or_else(|| panic!("first line should be `listening <url>`, got {first:?}"))
+        .to_string();
+    (child, url)
+}
+
+fn http_get(url: &str, path: &str) -> Vec<u8> {
+    use std::io::{Read, Write};
+    let addr = url.trim_start_matches("http://");
+    let mut s = std::net::TcpStream::connect(addr).unwrap();
+    write!(
+        s,
+        "GET {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut raw = Vec::new();
+    s.read_to_end(&mut raw).unwrap();
+    let at = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+    raw[at..].to_vec()
+}
+
 #[test]
-fn mirror_is_a_stub_that_fails_loudly() {
-    let out = xtask(&["mirror"]);
-    assert!(!out.status.success());
-    assert!(text(&out.stderr).contains("not implemented"));
+fn mirror_serves_the_fake_registry_files_and_prints_its_url_and_env() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut child, url) = start_mirror(dir.path());
+    let registry: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("registry.json")).unwrap()).unwrap();
+    let s = &registry["models"][0]["source"];
+    let path = format!(
+        "/{}/resolve/{}/{}",
+        s["repo"].as_str().unwrap(),
+        s["revision"].as_str().unwrap(),
+        s["file"].as_str().unwrap()
+    );
+    let body = http_get(&url, &path);
+    child.kill().unwrap();
+    let on_disk =
+        std::fs::read(dir.path().join("models").join(s["file"].as_str().unwrap())).unwrap();
+    assert_eq!(body, on_disk);
+}
+
+#[test]
+fn mirror_help_lists_its_flags_and_a_bad_flag_is_a_usage_error() {
+    let out = xtask(&["mirror", "--help"]);
+    assert!(out.status.success());
+    let help = text(&out.stdout);
+    for flag in [
+        "--port",
+        "--registry",
+        "--models",
+        "--cases",
+        "--core-dir",
+        "--log",
+        "--fake",
+    ] {
+        assert!(help.contains(flag), "{flag} in:\n{help}");
+    }
+    assert_eq!(xtask(&["mirror", "--bogus"]).status.code(), Some(2));
 }
 
 #[test]

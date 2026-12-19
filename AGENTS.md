@@ -45,7 +45,7 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | Regenerate this core version's goldens (the only way to write one) | `cargo xtask conformance core --bless` |
 | Check the generated conformance fixtures | `cargo xtask conformance fixtures --check` |
 | Run conformance for a language package | `cargo xtask conformance <php\|rust\|go>` (stubs until #34 and later) |
-| Serve the fake mirror | `cargo xtask mirror` |
+| Serve the fake mirror (`--fake DIR` for tiny fake models; `--help` for the flags) | `cargo xtask mirror` |
 | Check spec schemas against their examples | `cargo xtask spec check` |
 | Rust format check | `cargo fmt --all --check` (in `core/`) |
 | Rust lint | `cargo clippy --all-targets -- -D warnings` (in `core/`) |

@@ -40,8 +40,12 @@ enum Command {
         #[command(subcommand)]
         task: SpecTask,
     },
-    /// Serve the fake mirror used by model-management and install cases
-    Mirror,
+    /// Serve the fake mirror used by model-management and install cases (`--help` lists its flags)
+    #[command(disable_help_flag = true)]
+    Mirror {
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
     /// Keep copies of `registry.json` identical to `spec/registry.json`
     Registry {
         #[command(subcommand)]
@@ -204,7 +208,15 @@ fn main() -> ExitCode {
             ConformanceTask::Rust => "conformance rust".to_string(),
             ConformanceTask::Go => "conformance go".to_string(),
         },
-        Command::Mirror => "mirror".to_string(),
+        Command::Mirror { args } => {
+            return match ::conformance::mirror::cli::run(&args) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("xtask mirror: {e}");
+                    ExitCode::from(2)
+                }
+            }
+        }
     };
     eprintln!("xtask {what}: not implemented yet");
     ExitCode::FAILURE

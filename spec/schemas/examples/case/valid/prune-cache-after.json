@@ -4,6 +4,6 @@
   "id": "prune_stale",
   "op": "prune",
   "cache_after": {
-    "models/ggml-old.bin": null
+    "models/tiny/0000000000000000000000000000000000000000000000000000000000000000.bin": null
   }
 }

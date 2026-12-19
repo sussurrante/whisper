@@ -18,7 +18,27 @@ For a transcribe case (the default `op`) the model is always a registry ID, `thr
 
 A case with another `op` (`download`, `list`, `verify`, `prune`, `core_install`) asserts an error category (`expect.error`), an explicit `{"ok": true}`, or the cache layout, never a golden or a `like`. `download` and `verify` need `options.model`. `mirror` sets faults on the fake mirror and `cache_before` prepares the cache.
 
-`cache_after` is a map from a path relative to the cache root to the file's size in bytes, or `null` when the file must be absent. The paths are provisional until model management ([#43](https://github.com/sussurrante/whisper/issues/43)) fixes the cache layout.
+`cache_after` is a map from a path relative to the cache root to the file's size in bytes, or `null` when the file must be absent. Paths follow [ADR 0003](../docs/adr/0003-embedded-registry-content-pinned-cache.md): a verified model is `models/<id>/<sha256>.bin`, a download in progress is `models/<id>/<sha256>.bin.part` beside it. `{sha256}` in a path stands for the registry hash of the case's `options.model`, so a case survives a regenerated registry (only where the case has an `options.model`). `cache_before` means: `part_bytes: N` a `.part` holding the first N bytes of the real file (so a resume ends with the right hash); `stale_sha: true` a file `models/<id>/<64 zeros>.bin`, an entry under a hash the registry no longer lists; `root_is_file: true` the cache root replaced by a regular file. The paths and keys are provisional until model management ([#43](https://github.com/sussurrante/whisper/issues/43)) confirms them.
+
+### The fake mirror
+
+`cargo xtask mirror` (also the standalone `mirror` binary CI builds once per run) serves, with no hook in any package:
+
+- `GET|HEAD /{owner}/{name}/resolve/{revision}/{file}`: the registry's files, read from the model cache. This is Hugging Face's URL, reached through `HF_ENDPOINT`. A triple the registry doesn't list, or a listed file that isn't in the cache, is 404.
+- `GET|HEAD /{owner}/{name}/releases/download/{tag}/{asset}`: core release assets from `--core-dir`, as `<core-dir>/<tag>/<asset>`. This is GitHub Releases' URL, reached through `SUSSURRANTE_WHISPER_MIRROR`, which stands in for `https://github.com`. The tag naming is the core release's business ([#42](https://github.com/sussurrante/whisper/issues/42)); the mirror treats it as opaque.
+- Both answer `Range: bytes=N-` and `bytes=N-M` with 206 and `Content-Range`, and 416 past the end.
+
+**A package MUST treat `HF_ENDPOINT` and `SUSSURRANTE_WHISPER_MIRROR` as base URLs that may carry a path** and append its routes to it. A case selects its faults by running with the base URL `http://127.0.0.1:<port>/case/<case id>`; the mirror reads that case's `mirror` block from the case files. An unknown case id is 404, so a typo can't pass as a fault-free run. Without the prefix no fault applies. Faults are deterministic and use absolute file offsets:
+
+| Fault | Effect |
+|---|---|
+| `status_404` | the file's GET and HEAD answer 404 |
+| `ignore_range` | a ranged request gets 200 and the whole file |
+| `truncate_after: N` | the reply promises its full length, then the connection closes once file offset N has been sent; a request starting at or after N is served whole, so a resume succeeds |
+| `corrupt_byte: N` | the byte at offset N is XORed with `0xff` in every reply that covers it |
+| `slow` | the body goes out in `--slow-chunk` pieces (default 16 KiB) `--slow-delay-ms` apart (default 50 ms) |
+
+`GET /_log` returns the request log as JSONL (`/_log/<case id>` for one case): `{seq, case, method, path, range, status, sent, note}`, so a case can assert fetch counts and ranged resumes. `--log FILE` appends the same lines to a file. `--fake DIR` writes and serves a small fake tree (a registry-shaped manifest, a few KiB of deterministic bytes per model, one fake core release) for tests that must not use real models; its hashes are its own, so a package's embedded registry rejects its files, which is how a tampered file is tested without a fault.
 
 ## Tolerance classes
 

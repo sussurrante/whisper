@@ -141,7 +141,7 @@
     },
     "cache_after": {
       "type": "object",
-      "description": "The expected cache layout after the op: a map from a path relative to the cache root to the file's size in bytes, or null when the file must be absent. The layout paths are provisional until model management (#43) fixes them.",
+      "description": "The expected cache layout after the op: a map from a path relative to the cache root to the file's size in bytes, or null when the file must be absent. Paths follow ADR 0003 (models/<id>/<sha256>.bin, with {sha256} standing for the case model's registry hash); provisional until model management (#43) confirms them.",
       "additionalProperties": {
         "type": [
           "integer",
