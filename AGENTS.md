@@ -2,7 +2,7 @@
 
 Read [`CONTEXT.md`](CONTEXT.md) (glossary) and [`docs/adr/`](docs/adr/) before any planning or design work. Use the glossary's terms and avoid the ones it lists under _Avoid_.
 
-The repo is in its planning phase: the work happens on the wayfinder map, not in code.
+Planning is complete: the spec map ([#23](https://github.com/sussurrante/whisper/issues/23)) reached its destination on 2026-12-19 and is closed. There is no code yet; the build is a separate effort, charted from this record.
 
 ## Issue tracker: GitHub Issues on `sussurrante/whisper`
 
@@ -10,7 +10,7 @@ Use the `gh` CLI. `R=sussurrante/whisper`.
 
 ### Wayfinding operations
 
-- **Map:** the open issue labelled `wayfinder:map`. Today that's [#23](https://github.com/sussurrante/whisper/issues/23).
+- **Map:** the open issue labelled `wayfinder:map`. None is open today; the spec map, [#23](https://github.com/sussurrante/whisper/issues/23), is closed.
   `gh issue list -R $R -l wayfinder:map`
 - **Tickets:** native **sub-issues** of the map, each labelled with exactly one of `wayfinder:research`, `wayfinder:prototype`, `wayfinder:grilling` or `wayfinder:task`. Body: a `## Question` section.
   - Create: `gh issue create -R $R -t "<title>" -l wayfinder:<type> -b "<body>"`, then attach it to the map:
