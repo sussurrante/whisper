@@ -1,0 +1,8 @@
+[package]
+name = "sussurrante-whisper-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The Native core library: whisper.cpp behind a JSON C ABI (placeholder)"
+

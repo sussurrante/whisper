@@ -1,0 +1,8 @@
+[package]
+name = "sussurrante-whisper-sys"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Raw FFI bindings to whisper.cpp (placeholder until #32)"
+

@@ -1,16 +1,66 @@
 # Agent notes
 
-Read [`CONTEXT.md`](CONTEXT.md) (glossary) and [`docs/adr/`](docs/adr/) before any planning or design work. Use the glossary's terms and avoid the ones it lists under _Avoid_.
+Maintained by one person with heavy AI assistance; the maintainer reviews every change ([ADR 0011](docs/adr/0011-ai-assisted-contributions-accepted-with-accountability.md)).
 
-Planning is complete: the spec map ([#23](https://github.com/sussurrante/whisper/issues/23)) reached its destination on 2026-12-19 and is closed. There is no code yet. The build runs from the tracking issue [v1 build: Native core + PHP SDK + Laravel provider (#28)](https://github.com/sussurrante/whisper/issues/28), labelled `build:tracking`: its sub-issues are the work items, with native blocked-by. Find, claim and close them with the same sub-issue, frontier and claim commands below, using `28` in place of `<map>`. Issues labelled `hitl` need the maintainer.
+## Read first
 
-## Issue tracker: GitHub Issues on `sussurrante/whisper`
+[`CONTEXT.md`](CONTEXT.md) (the glossary) and [`docs/adr/`](docs/adr/), before any planning, design or code. Use the glossary's terms; avoid the ones it lists under _Avoid_. Then the nested `AGENTS.md` of the directory you work in. The [support matrix](docs/support-matrix.md) says what v1 supports.
+
+Planning is complete (the spec map, [#23](https://github.com/sussurrante/whisper/issues/23), is closed). The build runs from the tracking issue [v1 build: Native core + PHP SDK + Laravel provider (#28)](https://github.com/sussurrante/whisper/issues/28): its sub-issues are the work items, with native blocked-by. Find, claim and resolve them with the wayfinding commands below. Issues labelled `hitl` need the maintainer.
+
+## Hard rules
+
+Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/27) Q11).
+
+1. **No hand-edited goldens.** Goldens are only produced by the tool that generates them.
+2. **No edits to the split repos or to copies of `registry.json`.** Edit only the source of truth in this monorepo.
+3. **No Decoding profile or output-path change** outside a core minor with a drift report.
+4. **Glossary terms first.** Use `CONTEXT.md`'s words in code, docs, commits and issues.
+5. **No posting to third-party trackers or repos.** Draft the text into a file; the maintainer posts it.
+6. **No tags and no publishing.** No git tags, no crates.io, Packagist or GitHub release publishing.
+7. **Every workaround gets a row** in the upstream gap register ([`docs/upstream-gaps.md`](docs/upstream-gaps.md)).
+
+## Monorepo map
+
+| Path | What |
+|---|---|
+| `core/` | The Native core: Rust workspace (`whisper-sys`, `whisper-core`, `whisper-cdylib`, `whisper-cli`, `xtask`) |
+| `spec/` | Specification, schemas, `registry.json`, conformance cases, fixtures, goldens |
+| `php/` | PHP Whisper SDK (read-only split for Packagist) |
+| `laravel/` | Laravel provider (read-only split for Packagist) |
+| `rust/` | User-facing Rust crate (placeholder) |
+| `go/` | Go module, deferred (placeholder) |
+| `bench/` | Benchmark harness |
+| `docs/` | ADRs, support matrix, upstream gap register, planning record |
+
+## Everyday tasks
+
+| Task | Command (from anywhere in the repo unless noted) |
+|---|---|
+| List the tasks `cargo xtask` offers | `cargo xtask --help` |
+| Build the Native core | `cargo xtask core build` |
+| Run conformance for a package | `cargo xtask conformance <package>` |
+| Serve the fake mirror | `cargo xtask mirror` |
+| Rust format check | `cargo fmt --all --check` (in `core/`) |
+| Rust lint | `cargo clippy --all-targets -- -D warnings` (in `core/`) |
+| Rust tests | `cargo test` (in `core/`) |
+| PHP format check / fix | `composer format:check` / `composer format` (in `php/` or `laravel/`) |
+| PHP syntax lint | `composer lint` (in `php/` or `laravel/`) |
+
+`cargo xtask` subcommands are stubs until their tickets land: they exit non-zero with "not implemented". CI (`.github/workflows/ci.yml`) runs the format and lint tasks.
+
+## Working rules
+
+- Work in a git worktree on a `build/<ticket>-<slug>` branch; never commit on `main`. Commit messages are imperative and reference the ticket (`(#N)`).
+- Large downloads (whisper.cpp sources, models, audio, builds, `vendor/`) stay git-ignored.
+- Test first where there is behaviour; test through public interfaces.
+- If the record (an ADR, the glossary, a ticket resolution) turns out wrong, amend it in the same change and say so.
+
+## Wayfinding (GitHub Issues on `sussurrante/whisper`)
 
 Use the `gh` CLI. `R=sussurrante/whisper`.
 
-### Wayfinding operations
-
-- **Map:** the open issue labelled `wayfinder:map`. None is open today; the spec map, [#23](https://github.com/sussurrante/whisper/issues/23), is closed.
+- **Map:** the open issue labelled `wayfinder:map`. None is open today: the spec map, [#23](https://github.com/sussurrante/whisper/issues/23), is closed. For the build, the map role is played by the tracking issue [#28](https://github.com/sussurrante/whisper/issues/28) (`build:tracking`); use `28` for `<map>`.
   `gh issue list -R $R -l wayfinder:map`
 - **Tickets:** native **sub-issues** of the map, each labelled with exactly one of `wayfinder:research`, `wayfinder:prototype`, `wayfinder:grilling` or `wayfinder:task`. Body: a `## Question` section.
   - Create: `gh issue create -R $R -t "<title>" -l wayfinder:<type> -b "<body>"`, then attach it to the map:

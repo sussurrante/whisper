@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add rustfmt
+      - run: cargo fmt --all --check
+        working-directory: core
+
+  rust-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup component add clippy
+      - run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: core
+
+  php-format:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        package: [php, laravel]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer
+      - run: composer install --no-interaction --prefer-dist
+        working-directory: ${{ matrix.package }}
+      - run: composer format:check
+        working-directory: ${{ matrix.package }}
+
+  php-lint:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        package: [php, laravel]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer
+      - run: composer lint
+        working-directory: ${{ matrix.package }}
