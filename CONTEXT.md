@@ -9,7 +9,7 @@ The framework-agnostic library in one target language that performs local Whispe
 _Avoid_: binding, wrapper, client
 
 **Language package**:
-The Whisper SDK as published for one language: the Composer package, Cargo crate or Go module.
+The Whisper SDK as published for one language: the Composer package, Cargo crate or Go module. In Rust it is the one public crate; the crates that build the Native core belong to the Native core, not to the language package.
 _Avoid_: port, implementation (when meaning the published artefact)
 
 **Laravel provider**:
@@ -53,7 +53,7 @@ The project-owned native library, built from the pinned engine plus audio decodi
 _Avoid_: shim, binding, libwhisper, native artefact
 
 **Adapter**:
-The way a language package reaches the Native core: the **FFI adapter** loads it in-process, and the **process adapter** runs its CLI executable once per transcription.
+The way a language package reaches the Native core: the **FFI adapter** loads it in-process, the **process adapter** runs its CLI executable once per transcription, and the **library adapter** compiles it into the host program (Rust, and the core reference driver).
 _Avoid_: runtime, driver, transport
 
 **Native core install**:
