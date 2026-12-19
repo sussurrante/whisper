@@ -163,3 +163,45 @@ jobs:
           path: mirror-bin
       - run: chmod +x mirror-bin/mirror
       - run: timeout 120 .github/scripts/mirror-smoke.sh mirror-bin/mirror
+
+  # The PHP SDK thin slice (#34): the core built, the PHP tests (including the 200-run RSS
+  # check) and PHP conformance through the comparator. Newest PHP with ext-ffi.
+  php-sdk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+          extensions: ffi
+          ini-values: ffi.enable=1
+          tools: composer
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sussurrante-whisper/engine
+          key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/models
+            ~/.cache/sussurrante-whisper/fixtures
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - id: toolchain
+        run: echo "id=$( (rustc -V; gcc -dumpfullversion; c++ -dumpfullversion) | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: php-sdk-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          restore-keys: php-sdk-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-
+      - run: cargo xtask core fetch
+      - run: cargo build --locked -p sussurrante-whisper-cdylib
+      - run: composer install --no-interaction --prefer-dist
+        working-directory: php
+      - run: composer test
+        working-directory: php
+        env:
+          SUSSURRANTE_WHISPER_CORE_DIR: ${{ github.workspace }}/target/debug
+      - run: cargo xtask conformance php

@@ -44,7 +44,9 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | Run the core reference driver and the comparator | `cargo xtask conformance core` |
 | Regenerate this core version's goldens (the only way to write one) | `cargo xtask conformance core --bless` |
 | Check the generated conformance fixtures | `cargo xtask conformance fixtures --check` |
-| Run conformance for a language package | `cargo xtask conformance <php\|rust\|go>` (stubs until #34 and later) |
+| Run conformance for the PHP SDK (builds the cdylib; `PHP=` a binary with ext-ffi; needs `composer install` in `php/`) | `cargo xtask conformance php` |
+| Run conformance for another language package | `cargo xtask conformance <rust\|go>` (stubs until their tickets) |
+| PHP tests (the `native` suite needs the built cdylib and `cargo xtask core fetch`; skipped without) | `composer test` (in `php/`) |
 | Serve the fake mirror (`--fake DIR` for tiny fake models; `--help` for the flags; CI's prebuilt `mirror` artifact is Linux x86-64, other targets build it with `cargo build -p sussurrante-whisper-conformance --bin mirror`) | `cargo xtask mirror` |
 | Check spec schemas against their examples | `cargo xtask spec check` |
 | Rust format check | `cargo fmt --all --check` (in `core/`) |

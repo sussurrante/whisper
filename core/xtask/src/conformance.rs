@@ -1,5 +1,5 @@
 //! `cargo xtask conformance`: the core reference driver plus the comparator, and the
-//! generated fixtures. The PHP path is stubbed until #34.
+//! generated fixtures. `php` runs the PHP SDK's conformance driver (#34).
 //!
 //! `core` builds and runs the reference driver (which needs the engine, the `base` model and
 //! the fixture: `cargo xtask core fetch`), then judges its JSONL with the comparator library
@@ -165,5 +165,80 @@ pub fn sealed(base: Option<String>) -> Result<(), String> {
             "goldens of a released core version changed since {base} (they are immutable):\n  {}",
             problems.join("\n  ")
         ))
+    }
+}
+
+/// `conformance php`: build the cdylib (dev profile, the one the goldens came from), run the PHP
+/// SDK's conformance driver over the FFI adapter, then judge its JSONL with the comparator
+/// against the core's goldens. `PHP` names the binary (it needs ext-ffi; default `php`).
+/// TEMPORARY until core install (#42): the driver is pointed at `target/debug` through
+/// `SUSSURRANTE_WHISPER_CORE_DIR`.
+pub fn php() -> Result<(), String> {
+    let root = crate::root::find_root()?;
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let status = Command::new(&cargo)
+        .current_dir(&root)
+        .args(["build", "--locked", "-p", "sussurrante-whisper-cdylib"])
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err("building the cdylib failed".into());
+    }
+    let php_dir = root.join("php");
+    if !php_dir.join("vendor/autoload.php").is_file() {
+        return Err("php/vendor is missing: run `composer install` in php/".into());
+    }
+    let manifest_path = php_dir.join("tests/conformance/manifest.json");
+    let manifest: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&manifest_path)
+            .map_err(|e| format!("{}: {e}", manifest_path.display()))?,
+    )
+    .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+    // The conformance manifest (not the goldens' MANIFEST.json), against its schema.
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../../spec/schemas/manifest.schema.json"))
+            .map_err(|e| e.to_string())?;
+    let validator = jsonschema::validator_for(&schema).map_err(|e| e.to_string())?;
+    if let Some(e) = validator.iter_errors(&manifest).next() {
+        return Err(format!("{}: {e}", manifest_path.display()));
+    }
+
+    let out = root.join("target/conformance/php.jsonl");
+    let php = std::env::var_os("PHP").unwrap_or_else(|| "php".into());
+    let status = Command::new(&php)
+        .current_dir(&root)
+        .env("SUSSURRANTE_WHISPER_CORE_DIR", root.join("target/debug"))
+        .arg(php_dir.join("tests/conformance/driver.php"))
+        .arg("--cases")
+        .arg(spec_dir(&root).join("cases"))
+        .arg("--fixtures")
+        .arg(spec_dir(&root).join("fixtures"))
+        .arg("--registry")
+        .arg(root.join("spec/registry.json"))
+        .arg("--out")
+        .arg(&out)
+        .status()
+        .map_err(|e| format!("{}: {e}", php.to_string_lossy()))?;
+    if !status.success() {
+        return Err(
+            "the PHP conformance driver failed (it needs ext-ffi; set PHP to a binary that has it)"
+                .into(),
+        );
+    }
+    let dir = driver(&root, &["--print-goldens-dir"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !dir.status.success() {
+        return Err("the reference driver could not name the goldens directory".into());
+    }
+    let goldens = PathBuf::from(String::from_utf8_lossy(&dir.stdout).trim());
+    let cases = load_cases(&spec_dir(&root).join("cases"))?;
+    let lines = fs::read_to_string(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let report = judge(&cases, &goldens, "php", &lines);
+    print!("{}", report.render());
+    if report.failures() == 0 {
+        Ok(())
+    } else {
+        Err(format!("{} case(s) failed", report.failures()))
     }
 }

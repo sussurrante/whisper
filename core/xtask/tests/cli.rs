@@ -32,7 +32,7 @@ fn core_build_is_a_stub_that_fails_loudly() {
 
 #[test]
 fn conformance_takes_a_package_and_is_a_stub() {
-    let out = xtask(&["conformance", "php"]);
+    let out = xtask(&["conformance", "rust"]);
     assert!(!out.status.success());
     assert!(text(&out.stderr).contains("not implemented"));
 }

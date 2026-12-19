@@ -116,7 +116,7 @@ enum ConformanceTask {
         #[arg(long)]
         check: bool,
     },
-    /// The PHP Whisper SDK's conformance driver (not implemented until #34)
+    /// The PHP Whisper SDK's conformance driver over the FFI adapter (`PHP` names a binary with ext-ffi)
     Php,
     /// The Laravel provider (no driver; its smoke test is separate)
     Laravel,
@@ -203,7 +203,7 @@ fn main() -> ExitCode {
             ConformanceTask::Fixtures { check } => {
                 return finish("conformance fixtures", conformance::fixtures(check))
             }
-            ConformanceTask::Php => "conformance php".to_string(),
+            ConformanceTask::Php => return finish("conformance php", conformance::php()),
             ConformanceTask::Laravel => "conformance laravel".to_string(),
             ConformanceTask::Rust => "conformance rust".to_string(),
             ConformanceTask::Go => "conformance go".to_string(),
