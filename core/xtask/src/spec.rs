@@ -131,6 +131,9 @@ fn check_conformance(
                 problems.push(format!("{label}: id must equal the file name"));
             }
             if let Some(id) = case["id"].as_str() {
+                if ids.iter().any(|i| i == id) {
+                    problems.push(format!("{label}: duplicate case id '{id}'"));
+                }
                 ids.push(id.to_string());
             }
             if case["expect"]["golden"] == true {
@@ -555,6 +558,21 @@ mod tests {
             ],
         );
         assert_eq!(check(&root), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_case_id_used_in_two_groups_is_reported() {
+        let root = with_real_schemas(
+            "dup-id",
+            &[
+                ("conformance/cases/engine/a.json", CASE),
+                ("conformance/cases/decoding/a.json", CASE),
+                ("conformance/fixtures/FIXTURES.md", "- `f.wav`: x"),
+                ("conformance/fixtures/f.wav", "RIFF"),
+            ],
+        );
+        let p = check(&root).join("\n");
+        assert!(p.contains("duplicate case id 'a'"), "{p}");
     }
 
     #[test]

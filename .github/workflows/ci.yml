@@ -128,6 +128,7 @@ jobs:
   # neither the engine nor a model.
   mirror-build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - run: cargo test --locked -p sussurrante-whisper-conformance --test mirror --test mirror_cache
@@ -143,6 +144,7 @@ jobs:
   mirror-consumer:
     needs: mirror-build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -150,4 +152,4 @@ jobs:
           name: mirror
           path: mirror-bin
       - run: chmod +x mirror-bin/mirror
-      - run: .github/scripts/mirror-smoke.sh mirror-bin/mirror
+      - run: timeout 120 .github/scripts/mirror-smoke.sh mirror-bin/mirror

@@ -26,7 +26,7 @@ A case with another `op` (`download`, `list`, `verify`, `prune`, `core_install`)
 
 - `GET|HEAD /{owner}/{name}/resolve/{revision}/{file}`: the registry's files, read from the model cache. This is Hugging Face's URL, reached through `HF_ENDPOINT`. A triple the registry doesn't list, or a listed file that isn't in the cache, is 404.
 - `GET|HEAD /{owner}/{name}/releases/download/{tag}/{asset}`: core release assets from `--core-dir`, as `<core-dir>/<tag>/<asset>`. This is GitHub Releases' URL, reached through `SUSSURRANTE_WHISPER_MIRROR`, which stands in for `https://github.com`. The tag naming is the core release's business ([#42](https://github.com/sussurrante/whisper/issues/42)); the mirror treats it as opaque.
-- Both answer `Range: bytes=N-` and `bytes=N-M` with 206 and `Content-Range`, and 416 past the end.
+- Both answer `Range: bytes=N-` and `bytes=N-M` with 206 and `Content-Range`, and 416 past the end. Only those two forms are supported (no suffix ranges, no multiple ranges); a package's resume must use one of them. Files are streamed from disk, never read whole.
 
 **A package MUST treat `HF_ENDPOINT` and `SUSSURRANTE_WHISPER_MIRROR` as base URLs that may carry a path** and append its routes to it. A case selects its faults by running with the base URL `http://127.0.0.1:<port>/case/<case id>`; the mirror reads that case's `mirror` block from the case files. An unknown case id is 404, so a typo can't pass as a fault-free run. Without the prefix no fault applies. Faults are deterministic and use absolute file offsets:
 
@@ -34,11 +34,11 @@ A case with another `op` (`download`, `list`, `verify`, `prune`, `core_install`)
 |---|---|
 | `status_404` | the file's GET and HEAD answer 404 |
 | `ignore_range` | a ranged request gets 200 and the whole file |
-| `truncate_after: N` | the reply promises its full length, then the connection closes once file offset N has been sent; a request starting at or after N is served whole, so a resume succeeds |
+| `truncate_after: N` (N ≥ 1) | the reply promises its full length, then the connection closes once file offset N has been sent; a request starting at or after N is served whole, so a resume succeeds |
 | `corrupt_byte: N` | the byte at offset N is XORed with `0xff` in every reply that covers it |
 | `slow` | the body goes out in `--slow-chunk` pieces (default 16 KiB) `--slow-delay-ms` apart (default 50 ms) |
 
-`GET /_log` returns the request log as JSONL (`/_log/<case id>` for one case): `{seq, case, method, path, range, status, sent, note}`, so a case can assert fetch counts and ranged resumes. `--log FILE` appends the same lines to a file. `--fake DIR` writes and serves a small fake tree (a registry-shaped manifest, a few KiB of deterministic bytes per model, one fake core release) for tests that must not use real models; its hashes are its own, so a package's embedded registry rejects its files, which is how a tampered file is tested without a fault.
+`GET /_log` returns the request log as JSONL (`/_log/<case id>` for one case): `{seq, case, method, path, range, auth, status, sent, note}`, so a case can assert fetch counts and ranged resumes. An entry is written once the response head is out; `sent` is the body bytes actually written, and `note` is `client_closed` when the client went away mid-body. `auth` says whether an `Authorization` header was present (for the token-origin assertion of #43). Idle connections are closed after 10 s, a client that stops reading after 30 s, and more than 64 concurrent connections get 503. `--log FILE` appends the same lines to a file. `--fake DIR` writes and serves a small fake tree (a registry-shaped manifest, a few KiB of deterministic bytes per model, one fake core release) for tests that must not use real models; its hashes are its own, so a package's embedded registry rejects its files, which is how a tampered file is tested without a fault.
 
 ## Tolerance classes
 
@@ -77,3 +77,5 @@ The comparator is the `comparator` binary of the `sussurrante-whisper-conformanc
 - A skip is accepted only when the case allows it: `environment` when the case requires an environment tag, `not_applicable` when it requires an optional surface and the package isn't `core`.
 
 The core reference driver (`reference_driver`, crate `sussurrante-whisper-reference-driver`) runs the cases through the core library crate (the library adapter), maps `options.model` from the registry to the model cache, and writes the JSONL. A case it can't run yet (an op other than `transcribe`, an optional surface, run parameters) stops it with an error rather than a skip, so no case passes unrun. At the moment it runs the 16 kHz mono WAV file cases of the `engine`, `decoding` and `errors` groups.
+
+The CI artifact `mirror` is a Linux x86-64 binary. A package job on another target builds the mirror itself (`cargo build --release -p sussurrante-whisper-conformance --bin mirror`); a matrix is deferred to the multi-target release work (#38). `--models` and the package's cache root are different directories even though both contain `models/`: `cargo xtask core fetch` writes flat `models/<file>`, a package's cache holds `models/<id>/<sha256>.bin`; never point one at the other.

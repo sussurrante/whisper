@@ -89,6 +89,10 @@ impl Rig {
 
     /// A mirror over a fake tree, with one case file per `(id, mirror block)`.
     fn with_cases(cases: &[(&str, &str)]) -> Rig {
+        Rig::configured(cases, |_| {})
+    }
+
+    fn configured(cases: &[(&str, &str)], tweak: impl FnOnce(&mut Config)) -> Rig {
         let dir = tempfile::tempdir().unwrap();
         let tree = fake::write(dir.path()).unwrap();
         for (id, block) in cases {
@@ -99,6 +103,7 @@ impl Rig {
         config.core_dir = Some(tree.core_dir.clone());
         config.slow_chunk = 1024;
         config.slow_delay_ms = 20;
+        tweak(&mut config);
         let mirror = Mirror::start(config).unwrap();
         Rig {
             _dir: dir,
@@ -378,4 +383,81 @@ fn core_assets_take_the_same_faults() {
     want[7] ^= 0xff;
     assert_eq!(get(&rig.mirror, &path("/case/c_corrupt")).body, want);
     assert_eq!(get(&rig.mirror, &path("/case/c_404")).status, 404);
+}
+
+// ---- robustness and log fidelity ----
+
+fn wait_for_log(m: &Mirror, n: usize) -> Vec<serde_json::Value> {
+    for _ in 0..100 {
+        let log = m.log();
+        if log.len() >= n {
+            return log;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    panic!("the log never reached {n} entries: {:?}", m.log());
+}
+
+#[test]
+fn a_download_the_client_abandons_mid_body_is_still_logged() {
+    let rig = Rig::with_cases(&[("c_slow", r#"{"slow":true}"#)]);
+    let mut s = TcpStream::connect(rig.mirror.addr()).unwrap();
+    let path = rig.model_path("/case/c_slow");
+    write!(
+        s,
+        "GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"
+    )
+    .unwrap();
+    let mut buf = [0u8; 2048];
+    s.read_exact(&mut buf).unwrap();
+    drop(s);
+    let log = wait_for_log(&rig.mirror, 1);
+    // The entry is final once the handler notices the closed socket.
+    for _ in 0..100 {
+        if rig.mirror.log()[0]["note"] == "client_closed" {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let entry = &rig.mirror.log()[0];
+    assert_eq!(log[0]["case"], "c_slow");
+    assert_eq!(entry["note"], "client_closed");
+    assert!(entry["sent"].as_u64().unwrap() < rig.model_bytes().len() as u64);
+    assert_eq!(entry["status"], 200);
+}
+
+#[test]
+fn the_log_says_whether_an_authorization_header_was_sent() {
+    let rig = Rig::new();
+    get(&rig.mirror, &rig.model_path(""));
+    request(
+        &rig.mirror,
+        "GET",
+        &rig.model_path(""),
+        &[("Authorization", "Bearer t")],
+    );
+    let log = rig.mirror.log();
+    assert_eq!(log[0]["auth"], false);
+    assert_eq!(log[1]["auth"], true);
+}
+
+#[test]
+fn an_idle_connection_is_closed_after_the_read_timeout() {
+    let rig = Rig::configured(&[], |c| c.read_timeout_ms = 200);
+    let mut s = TcpStream::connect(rig.mirror.addr()).unwrap();
+    s.set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    let started = std::time::Instant::now();
+    let mut buf = Vec::new();
+    let _ = s.read_to_end(&mut buf);
+    assert!(started.elapsed() < std::time::Duration::from_secs(3));
+}
+
+#[test]
+fn connections_beyond_the_cap_get_503() {
+    let rig = Rig::configured(&[], |c| c.max_connections = 2);
+    let _a = TcpStream::connect(rig.mirror.addr()).unwrap();
+    let _b = TcpStream::connect(rig.mirror.addr()).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(get(&rig.mirror, &rig.model_path("")).status, 503);
 }

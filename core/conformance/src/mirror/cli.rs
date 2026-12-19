@@ -23,6 +23,9 @@ USAGE: mirror [--port N] [--bind ADDR] [--registry FILE] [--models DIR] [--cases
   --fake DIR              write a small fake tree (registry, tiny files, one fake core release)
                           into DIR and serve it, for tests that must not use real models
 
+Note: --models is the flat file cache `cargo xtask core fetch` writes (models/<file>), NOT a
+package's model cache (models/<id>/<sha256>.bin). Never point a package's cache root at it.
+
 Prints `listening <url>` first, then the environment to set. Runs until killed.
 ";
 

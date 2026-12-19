@@ -1,7 +1,9 @@
 use serde_json::{json, Value};
+use std::io::Seek;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -22,6 +24,12 @@ pub struct Config {
     pub bind: String,
     /// Also append every log line to this file.
     pub log_file: Option<PathBuf>,
+    /// An idle connection is closed after this long without a complete request head.
+    pub read_timeout_ms: u64,
+    /// A client that stops reading is dropped after this long.
+    pub write_timeout_ms: u64,
+    /// At most this many connections are handled at once; the rest get 503.
+    pub max_connections: usize,
 }
 
 impl Config {
@@ -35,6 +43,9 @@ impl Config {
             slow_delay_ms: 50,
             bind: "127.0.0.1:0".to_string(),
             log_file: None,
+            read_timeout_ms: 10_000,
+            write_timeout_ms: 30_000,
+            max_connections: 64,
         }
     }
 }
@@ -65,6 +76,7 @@ struct State {
     /// `(repo, revision, file)` of every registry model.
     triples: Vec<(String, String, String)>,
     log: Mutex<Vec<Value>>,
+    active: AtomicUsize,
 }
 
 pub struct Mirror {
@@ -101,13 +113,24 @@ impl Mirror {
             config,
             triples,
             log: Mutex::new(Vec::new()),
+            active: AtomicUsize::new(0),
         });
         let accept_state = Arc::clone(&state);
         std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
+            for mut stream in listener.incoming().flatten() {
                 let st = Arc::clone(&accept_state);
+                if st.active.fetch_add(1, Ordering::SeqCst) >= st.config.max_connections {
+                    st.active.fetch_sub(1, Ordering::SeqCst);
+                    let _ = stream.write_all(&head(
+                        503,
+                        "Service Unavailable",
+                        &[("Content-Length", "0".into())],
+                    ));
+                    continue;
+                }
                 std::thread::spawn(move || {
                     let _ = handle(stream, &st);
+                    st.active.fetch_sub(1, Ordering::SeqCst);
                 });
             }
         });
@@ -139,6 +162,7 @@ struct Request {
     method: String,
     path: String,
     range: Option<String>,
+    auth: bool,
 }
 
 fn read_request(stream: &mut TcpStream) -> std::io::Result<Request> {
@@ -156,14 +180,20 @@ fn read_request(stream: &mut TcpStream) -> std::io::Result<Request> {
     let mut first = lines.next().unwrap_or("").split_whitespace();
     let method = first.next().unwrap_or("").to_string();
     let path = first.next().unwrap_or("").to_string();
-    let range = lines
-        .filter_map(|l| l.split_once(':'))
-        .find(|(k, _)| k.trim().eq_ignore_ascii_case("range"))
-        .map(|(_, v)| v.trim().to_string());
+    let mut range = None;
+    let mut auth = false;
+    for (k, v) in lines.filter_map(|l| l.split_once(':')) {
+        if k.trim().eq_ignore_ascii_case("range") {
+            range = Some(v.trim().to_string());
+        } else if k.trim().eq_ignore_ascii_case("authorization") {
+            auth = true;
+        }
+    }
     Ok(Request {
         method,
         path,
         range,
+        auth,
     })
 }
 
@@ -264,7 +294,52 @@ fn parse_range(spec: &str, total: u64) -> Option<(u64, u64)> {
     (start <= end).then_some((start, end))
 }
 
+/// Append the log entry for a request whose head has been written; returns its index.
+fn log_begin(
+    st: &State,
+    req: &Request,
+    case: &Option<String>,
+    path: &str,
+    status: u16,
+    note: &str,
+) -> usize {
+    let mut log = st.log.lock().unwrap();
+    let idx = log.len();
+    log.push(json!({
+        "seq": idx,
+        "case": case,
+        "method": req.method,
+        "path": path,
+        "range": req.range,
+        "auth": req.auth,
+        "status": status,
+        "sent": 0,
+        "note": note,
+    }));
+    idx
+}
+
+/// Record how many body bytes went out, and a note; also append the final line to `--log`.
+fn log_finish(st: &State, idx: usize, sent: u64, note: Option<&str>) {
+    let mut log = st.log.lock().unwrap();
+    log[idx]["sent"] = json!(sent);
+    if let Some(n) = note {
+        log[idx]["note"] = json!(n);
+    }
+    if let Some(f) = &st.config.log_file {
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(f)
+        {
+            let _ = writeln!(file, "{}", log[idx]);
+        }
+    }
+}
+
 fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_millis(st.config.read_timeout_ms)))?;
+    stream.set_write_timeout(Some(Duration::from_millis(st.config.write_timeout_ms)))?;
     let req = read_request(&mut stream)?;
     let (case, path) = split_case(&req.path);
     let mut faults = Faults::default();
@@ -281,16 +356,35 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
         }
     }
     let is_head = req.method == "HEAD";
-    let (status, sent, note) = match (case_error, route(st, path)) {
+    // A short reply: log it once its head is out, then finish it.
+    let mut short = |stream: &mut TcpStream,
+                     status: u16,
+                     reason: &str,
+                     headers: &[(&str, String)],
+                     body: &[u8],
+                     note: &str| {
+        let r = stream.write_all(&head(status, reason, headers));
+        let idx = log_begin(st, &req, &case, path, status, note);
+        let r = r.and_then(|_| stream.write_all(body));
+        log_finish(
+            st,
+            idx,
+            if r.is_ok() { body.len() as u64 } else { 0 },
+            r.is_err().then_some("client_closed"),
+        );
+        r
+    };
+    match (case_error, route(st, path)) {
         (Some(e), _) => {
             let body = e.into_bytes();
-            stream.write_all(&head(
+            short(
+                &mut stream,
                 404,
                 "Not Found",
                 &[("Content-Length", body.len().to_string())],
-            ))?;
-            stream.write_all(&body)?;
-            (404u16, body.len() as u64, "unknown case")
+                &body,
+                "unknown case",
+            )
         }
         (None, Target::Log(only)) => {
             let lines: Vec<String> = st
@@ -311,55 +405,43 @@ fn handle(mut stream: TcpStream, st: &State) -> std::io::Result<()> {
                 "OK",
                 &[("Content-Length", body.len().to_string())],
             ))?;
-            stream.write_all(&body)?;
-            return Ok(());
+            stream.write_all(&body)
         }
-        (None, Target::NotFound(why)) => {
-            stream.write_all(&head(404, "Not Found", &[("Content-Length", "0".into())]))?;
-            (404, 0, why)
-        }
-        (None, Target::File(_)) if faults.status_404 => {
-            stream.write_all(&head(404, "Not Found", &[("Content-Length", "0".into())]))?;
-            (404, 0, "status_404")
-        }
-        (None, Target::File(p)) => serve_file(&mut stream, st, &p, &req, is_head, &faults)?,
-    };
-    let _ = stream.flush();
-    let mut log = st.log.lock().unwrap();
-    let mut line = json!({
-        "seq": log.len(),
-        "case": case,
-        "method": req.method,
-        "path": path,
-        "range": req.range,
-        "status": status,
-        "sent": sent,
-        "note": note,
-    });
-    if let Some(f) = &st.config.log_file {
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(f)
-        {
-            let _ = writeln!(file, "{line}");
+        (None, Target::NotFound(why)) => short(
+            &mut stream,
+            404,
+            "Not Found",
+            &[("Content-Length", "0".into())],
+            b"",
+            why,
+        ),
+        (None, Target::File(_)) if faults.status_404 => short(
+            &mut stream,
+            404,
+            "Not Found",
+            &[("Content-Length", "0".into())],
+            b"",
+            "status_404",
+        ),
+        (None, Target::File(p)) => {
+            serve_file(&mut stream, st, &p, &req, &case, path, is_head, &faults)
         }
     }
-    line["seq"] = json!(log.len());
-    log.push(line);
-    Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn serve_file(
     stream: &mut TcpStream,
     st: &State,
     path: &Path,
     req: &Request,
+    case: &Option<String>,
+    url_path: &str,
     is_head: bool,
     faults: &Faults,
-) -> std::io::Result<(u16, u64, &'static str)> {
-    let data = std::fs::read(path)?;
-    let total = data.len() as u64;
+) -> std::io::Result<()> {
+    let mut file = std::fs::File::open(path)?;
+    let total = file.metadata()?.len();
     let mut start = 0u64;
     let mut end = total.saturating_sub(1);
     let mut status = 200u16;
@@ -374,15 +456,17 @@ fn serve_file(
                 headers.push(("Content-Range", format!("bytes {a}-{b}/{total}")));
             }
             _ => {
-                stream.write_all(&head(
+                let r = stream.write_all(&head(
                     416,
                     "Range Not Satisfiable",
                     &[
                         ("Content-Range", format!("bytes */{total}")),
                         ("Content-Length", "0".into()),
                     ],
-                ))?;
-                return Ok((416, 0, "range not satisfiable"));
+                ));
+                let idx = log_begin(st, req, case, url_path, 416, "range not satisfiable");
+                log_finish(st, idx, 0, r.is_err().then_some("client_closed"));
+                return r;
             }
         }
     } else if req.range.is_some() {
@@ -395,46 +479,62 @@ fn serve_file(
     } else {
         "OK"
     };
-    stream.write_all(&head(status, reason, &headers))?;
-    if is_head || total == 0 {
-        return Ok((status, 0, note));
+    let r = stream.write_all(&head(status, reason, &headers));
+    let idx = log_begin(st, req, case, url_path, status, note);
+    if r.is_err() || is_head || len == 0 {
+        log_finish(st, idx, 0, r.is_err().then_some("client_closed"));
+        return r;
     }
-    let body = data[start as usize..=end as usize].to_vec();
-    Ok((status, write_body(stream, st, body, start, faults)?, note))
+    let mut sent = 0u64;
+    let result = file
+        .seek(std::io::SeekFrom::Start(start))
+        .and_then(|_| stream_body(stream, st, &mut file, start, len, faults, &mut sent));
+    log_finish(st, idx, sent, result.is_err().then_some("client_closed"));
+    result
 }
 
-/// Send `body` (which starts at absolute file offset `start`), applying the byte faults.
-fn write_body(
+/// Stream `len` bytes of `file` (already positioned at absolute offset `start`), applying the
+/// byte faults, without holding the file in memory. `sent` counts bytes actually written.
+fn stream_body(
     stream: &mut TcpStream,
     st: &State,
-    mut body: Vec<u8>,
+    file: &mut std::fs::File,
     start: u64,
+    len: u64,
     faults: &Faults,
-) -> std::io::Result<u64> {
-    if let Some(at) = faults.corrupt_byte {
-        if at >= start && at - start < body.len() as u64 {
-            body[(at - start) as usize] ^= 0xff;
-        }
-    }
+    sent: &mut u64,
+) -> std::io::Result<()> {
     // Cut at an absolute offset; a request that starts at or after it is untouched.
+    let mut limit = len;
     if let Some(at) = faults.truncate_after {
-        if start < at && at - start < body.len() as u64 {
-            body.truncate((at - start) as usize);
+        if start < at && at - start < len {
+            limit = at - start;
         }
     }
     let chunk = if faults.slow {
         st.config.slow_chunk.max(1)
     } else {
-        body.len().max(1)
+        64 * 1024
     };
-    let mut sent = 0u64;
-    for piece in body.chunks(chunk) {
-        stream.write_all(piece)?;
-        sent += piece.len() as u64;
+    let mut reader = file.take(limit);
+    let mut buf = vec![0u8; chunk];
+    let mut offset = start;
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            return Ok(());
+        }
+        if let Some(at) = faults.corrupt_byte {
+            if at >= offset && at - offset < n as u64 {
+                buf[(at - offset) as usize] ^= 0xff;
+            }
+        }
+        stream.write_all(&buf[..n])?;
+        *sent += n as u64;
+        offset += n as u64;
         if faults.slow {
             stream.flush()?;
             std::thread::sleep(Duration::from_millis(st.config.slow_delay_ms));
         }
     }
-    Ok(sent)
 }

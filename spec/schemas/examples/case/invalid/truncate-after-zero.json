@@ -1,0 +1,15 @@
+{
+  "spec": "conformance.md#the-fake-mirror",
+  "since": "1.0",
+  "id": "truncate_zero",
+  "op": "download",
+  "options": {
+    "model": "tiny"
+  },
+  "mirror": {
+    "truncate_after": 0
+  },
+  "expect": {
+    "ok": true
+  }
+}

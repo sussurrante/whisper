@@ -112,6 +112,10 @@ _Avoid_: model name, alias, slug
 A model given by file path instead of a model ID; outside the model registry and the model cache, and never downloaded or verified by the SDK.
 _Avoid_: local model, user model, unregistered model
 
+**Fake mirror**:
+The local HTTP server of the conformance tooling that stands in for Hugging Face and GitHub Releases, serving the model registry's files and core release assets, with deterministic per-case faults and a request log, so model management and core install are tested for real; packages reach it only through their ordinary `HF_ENDPOINT` and `SUSSURRANTE_WHISPER_MIRROR` settings.
+_Avoid_: mock server, test server, stub registry
+
 **Model cache**:
 The on-disk location, laid out as the specification defines and shared by all language packages, where downloaded models are stored; re-downloadable, and a model is present in it only once verified.
 _Avoid_: model store, model directory

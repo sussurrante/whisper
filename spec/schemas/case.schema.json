@@ -104,7 +104,8 @@
       "properties": {
         "truncate_after": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1,
+          "description": "Cut the transfer after this absolute file offset (0 would be a no-op)."
         },
         "corrupt_byte": {
           "type": "integer",
