@@ -1,0 +1,16 @@
+{
+  "id": "silence_5s",
+  "spec": "wire-format.md#transcript",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "silence_5s.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "golden": true
+  }
+}

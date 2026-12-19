@@ -1,0 +1,17 @@
+{
+  "id": "en_jfk_lang_en",
+  "spec": "wire-format.md#transcript",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "jfk.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4,
+    "language": "en"
+  },
+  "expect": {
+    "golden": true
+  }
+}

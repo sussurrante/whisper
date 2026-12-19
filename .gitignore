@@ -31,3 +31,7 @@ docs/planning/prototypes/**/manylinux-out/
 .DS_Store
 .idea/
 .vscode/
+
+# The generated conformance fixtures are committed: small, deterministic, and reproducible
+# from core/conformance/src/fixtures.rs (cargo xtask conformance fixtures).
+!spec/conformance/fixtures/*.wav

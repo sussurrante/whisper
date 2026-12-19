@@ -106,3 +106,11 @@ jobs:
       # Downloads on a cold cache; always verifies the commit and the SHA-256s.
       - run: cargo xtask core fetch
       - run: cargo test --locked --workspace -- --include-ignored
+      # #33: the core reference driver and the comparator, on Linux x86-64. The first judges
+      # the driver's output against the committed goldens; the second regenerates the goldens
+      # and fails if a single byte moved (the reference driver is deterministic on the runner).
+      - run: cargo xtask conformance fixtures --check
+      - run: cargo xtask conformance core
+      - run: cargo xtask conformance core --bless
+      - run: git diff --exit-code -- spec/conformance
+      - run: git status --porcelain spec/conformance | grep . && exit 1 || true

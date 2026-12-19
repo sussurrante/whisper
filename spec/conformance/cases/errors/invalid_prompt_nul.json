@@ -1,0 +1,17 @@
+{
+  "id": "invalid_prompt_nul",
+  "spec": "wire-format.md#error-categories",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "short_50ms.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4,
+    "prompt": "a\u0000b"
+  },
+  "expect": {
+    "error": "invalid_options"
+  }
+}

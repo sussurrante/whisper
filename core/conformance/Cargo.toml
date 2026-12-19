@@ -1,0 +1,24 @@
+[package]
+name = "sussurrante-whisper-conformance"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The conformance comparator: judges conformance driver output against goldens (ADR 0008). No engine dependency."
+
+[lib]
+name = "conformance"
+
+[[bin]]
+name = "comparator"
+path = "src/bin/comparator.rs"
+
+[dependencies]
+# preserve_order keeps object keys in document order, so the key-order check sees it.
+serde_json = { version = "1", features = ["preserve_order"] }
+caseless = "0.2"
+unicode-normalization = "0.1"
+regex = { version = "1", default-features = false, features = ["std", "unicode-perl", "unicode-gencat"] }
+
+[dev-dependencies]
+tempfile = "3"

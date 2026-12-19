@@ -1,0 +1,16 @@
+{
+  "id": "zero_length",
+  "spec": "wire-format.md#transcript",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "zero_length.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "golden": true
+  }
+}

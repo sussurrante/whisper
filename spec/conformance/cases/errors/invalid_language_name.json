@@ -1,0 +1,17 @@
+{
+  "id": "invalid_language_name",
+  "spec": "wire-format.md#error-categories",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "short_50ms.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4,
+    "language": "english"
+  },
+  "expect": {
+    "error": "invalid_options"
+  }
+}

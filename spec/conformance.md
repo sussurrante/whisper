@@ -33,3 +33,26 @@ A case with another `op` (`download`, `list`, `verify`, `prune`, `core_install`)
 [`driver-output.schema.json`](schemas/driver-output.schema.json). A **conformance driver** writes one JSON object per line (JSONL) per case: `{"case", "package", "adapter", "envelope"}`, where `envelope` is the [envelope](wire-format.md#envelope) it got from the package's public API. It never judges the outcome. `package` is `core` for the core reference driver, which has no conformance manifest: it exposes every optional surface and runs every case.
 
 A driver also reports the cases it didn't run, as `{"case", "package", "adapter", "skipped": "environment" | "not_applicable", "reason"}` with no envelope: `environment` for an unmet environment tag, `not_applicable` for an optional surface the package doesn't declare. The two are different outcomes ([#12](https://github.com/sussurrante/whisper/issues/12) Q5, Q7).
+
+## Fixtures
+
+`input.fixture` names a file in [`conformance/fixtures/`](conformance/fixtures/), looked up there first and then in the fetched cache (`~/.cache/sussurrante-whisper/fixtures/`), for fixtures whose licence doesn't allow committing them. [`FIXTURES.md`](conformance/fixtures/FIXTURES.md) lists every fixture with its provenance; `cargo xtask spec check` fails on an unlisted one. Fixtures that can be generated deterministically are committed and reproducible with `cargo xtask conformance fixtures`.
+
+## Goldens
+
+A **golden** is stored at `conformance/goldens/<core-version>/<target>/<case-id>.json`: the Transcript exactly as the Native core wrote it (its `result`, never the Diagnostics) plus one trailing newline. Beside them, `MANIFEST.json` records the core version, engine commit, target, the SHA-256 of every model and fixture the goldens were made from, and `released`.
+
+- **Only the core reference driver writes goldens.** `cargo xtask conformance core --bless` runs it with `--bless`, which replaces the directory for the current core version and target, then judges the fresh output. Never edit a golden by hand; a golden that needs to change is regenerated, and a core patch must regenerate it byte for byte.
+- **Immutable once released.** `cargo xtask conformance core --seal` sets `released: true` in the manifest, and from then on `--bless` and `--seal` refuse that directory. The release process runs it; until the release workflow exists (#41) sealing is a manual step by the maintainer.
+- A new target's goldens are blessed on that target's runner into their own `<target>` directory.
+
+## The comparator and the reference driver
+
+The comparator is the `comparator` binary of the `sussurrante-whisper-conformance` crate (no engine dependency), also linked into `cargo xtask`: `comparator --package <package> --cases <dir> --goldens <dir> --driver <file.jsonl>`. It prints one verdict per case and exits non-zero if any fails.
+
+- A golden is compared with `exact`: parsed JSON values, object key order, string bytes, numbers as f64 (`1e-5` equals `1.0e-5`). Diagnostics are never compared. The Transcript invariants (`0 <= start_ms <= end_ms <= duration_ms`, segments ordered by start) are checked on every success.
+- For an error case only the category is compared. A case with no line, two lines, or a line the schema doesn't allow fails, as does a line for a case that doesn't exist.
+- `same-words` and `wer:<x>` are accepted only on a `like` case that requires `external_decoder` ([ADR 0008](../docs/adr/0008-declarative-conformance-shared-comparator.md)). Every other outcome is exact. The drift report and the new-target sanity diff use the same implementation (`conformance::tolerance`).
+- A skip is accepted only when the case allows it: `environment` when the case requires an environment tag, `not_applicable` when it requires an optional surface and the package isn't `core`.
+
+The core reference driver (`reference_driver`, crate `sussurrante-whisper-reference-driver`) runs the cases through the core library crate (the library adapter), maps `options.model` from the registry to the model cache, and writes the JSONL. A case it can't run yet (an op other than `transcribe`, an optional surface, run parameters) stops it with an error rather than a skip, so no case passes unrun. At the moment it runs the 16 kHz mono WAV file cases of the `engine`, `decoding` and `errors` groups.

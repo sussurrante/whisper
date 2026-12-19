@@ -3,12 +3,13 @@
 //! `registry` and `spec` do real work; the other subcommands are stubs until
 //! their tickets land.
 
+mod conformance;
 mod fetch;
 mod registry;
 mod root;
 mod spec;
 
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -29,11 +30,10 @@ enum Command {
         #[command(subcommand)]
         task: CoreTask,
     },
-    /// Run the conformance cases against one language package
+    /// Run the conformance cases against one package (`core`: the reference driver)
     Conformance {
-        /// The package under test
-        #[arg(value_enum)]
-        package: Package,
+        #[command(subcommand)]
+        task: ConformanceTask,
     },
     /// Check the specification's schemas against their examples
     Spec {
@@ -86,12 +86,30 @@ fn run_registry(task: RegistryTask) -> ExitCode {
     }
 }
 
-/// A language package, or the Laravel provider.
-#[derive(Clone, Copy, ValueEnum)]
-enum Package {
+#[derive(Subcommand)]
+enum ConformanceTask {
+    /// Run the core reference driver, then judge its output against the committed goldens
+    Core {
+        /// Regenerate this core version's goldens for this target (the only way a golden is written)
+        #[arg(long, conflicts_with = "seal")]
+        bless: bool,
+        /// Mark this core version's goldens released: they become immutable
+        #[arg(long)]
+        seal: bool,
+    },
+    /// Write the generated fixtures under spec/conformance/fixtures, or verify them
+    Fixtures {
+        /// Only verify the committed files; write nothing
+        #[arg(long)]
+        check: bool,
+    },
+    /// The PHP Whisper SDK's conformance driver (not implemented until #34)
     Php,
+    /// The Laravel provider (no driver; its smoke test is separate)
     Laravel,
+    /// The Rust crate's conformance driver (not implemented yet)
     Rust,
+    /// The Go module's conformance driver (deferred)
     Go,
 }
 
@@ -133,6 +151,16 @@ enum CoreTask {
     },
 }
 
+fn finish(what: &str, result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("xtask {what}: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn main() -> ExitCode {
     let what = match Cli::parse().command {
         Command::Registry { task } => return run_registry(task),
@@ -152,13 +180,18 @@ fn main() -> ExitCode {
         Command::Core {
             task: CoreTask::Build,
         } => "core build".to_string(),
-        Command::Conformance { package } => format!(
-            "conformance {}",
-            package
-                .to_possible_value()
-                .expect("no skipped variants")
-                .get_name()
-        ),
+        Command::Conformance { task } => match task {
+            ConformanceTask::Core { bless, seal } => {
+                return finish("conformance core", conformance::core(bless, seal))
+            }
+            ConformanceTask::Fixtures { check } => {
+                return finish("conformance fixtures", conformance::fixtures(check))
+            }
+            ConformanceTask::Php => "conformance php".to_string(),
+            ConformanceTask::Laravel => "conformance laravel".to_string(),
+            ConformanceTask::Rust => "conformance rust".to_string(),
+            ConformanceTask::Go => "conformance go".to_string(),
+        },
         Command::Mirror => "mirror".to_string(),
     };
     eprintln!("xtask {what}: not implemented yet");

@@ -40,6 +40,7 @@ pub fn check(root: &Path) -> Vec<String> {
         Ok(r) => r,
         Err(e) => return vec![format!("schema registry: {e}")],
     };
+    let mut validators = std::collections::HashMap::new();
     for (file, schema) in loaded {
         let name = file_name(file).trim_end_matches(".schema.json").to_string();
         let validator = match jsonschema::options()
@@ -53,6 +54,7 @@ pub fn check(root: &Path) -> Vec<String> {
                 continue;
             }
         };
+        validators.insert(name.clone(), validator.clone());
         let examples = schemas.join("examples").join(&name);
         for (kind, want_valid) in [("valid", true), ("invalid", false)] {
             let dir = examples.join(kind);
@@ -89,7 +91,112 @@ pub fn check(root: &Path) -> Vec<String> {
             }
         }
     }
+    problems.extend(check_conformance(&spec.join("conformance"), &validators));
     problems
+}
+
+/// The conformance suite's own files (#12 Q11): every case validates against the case
+/// schema, every golden against the Transcript schema, every `like` target exists, and
+/// `FIXTURES.md` lists every committed fixture and every fixture a case names.
+fn check_conformance(
+    dir: &Path,
+    validators: &std::collections::HashMap<String, jsonschema::Validator>,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    if !dir.is_dir() {
+        return problems;
+    }
+    let (Some(case_v), Some(transcript_v)) = (validators.get("case"), validators.get("transcript"))
+    else {
+        return vec!["conformance: the case or transcript schema is missing".into()];
+    };
+    let mut ids = Vec::new();
+    let mut likes = Vec::new();
+    let mut named_fixtures = std::collections::BTreeSet::new();
+    for group in subdirs(&dir.join("cases")) {
+        for file in sorted(&group, ".json").unwrap_or_default() {
+            let label = format!("case {}/{}", file_name(&group), file_name(&file));
+            let case = match load(&file) {
+                Ok(c) => c,
+                Err(e) => {
+                    problems.push(e);
+                    continue;
+                }
+            };
+            if !case_v.is_valid(&case) {
+                problems.push(format!("{label}: {}", first_error(case_v, &case)));
+            }
+            if case["id"].as_str().map(|i| format!("{i}.json")) != Some(file_name(&file)) {
+                problems.push(format!("{label}: id must equal the file name"));
+            }
+            if let Some(id) = case["id"].as_str() {
+                ids.push(id.to_string());
+            }
+            if let Some(l) = case["expect"]["like"].as_str() {
+                likes.push((label.clone(), l.to_string()));
+            }
+            if let Some(f) = case["input"]["fixture"].as_str() {
+                named_fixtures.insert((label, f.to_string()));
+            }
+        }
+    }
+    for (label, like) in likes {
+        if !ids.contains(&like) {
+            problems.push(format!("{label}: like target '{like}' does not exist"));
+        }
+    }
+    let listing = fs::read_to_string(dir.join("fixtures/FIXTURES.md")).unwrap_or_default();
+    for f in sorted(&dir.join("fixtures"), "").unwrap_or_default() {
+        let n = file_name(&f);
+        if n != "FIXTURES.md" && !listing.contains(&format!("`{n}`")) {
+            problems.push(format!("fixtures/{n} is not listed in FIXTURES.md"));
+        }
+    }
+    for (label, f) in named_fixtures {
+        if !listing.contains(&format!("`{f}`")) {
+            problems.push(format!("{label}: fixture {f} is not listed in FIXTURES.md"));
+        }
+    }
+    // Goldens: goldens/<core-version>/<target>/<case-id>.json, beside a MANIFEST.json.
+    for version in subdirs(&dir.join("goldens")) {
+        for target in subdirs(&version) {
+            let at = format!("goldens/{}/{}", file_name(&version), file_name(&target));
+            for g in sorted(&target, ".json").unwrap_or_default() {
+                let n = file_name(&g);
+                if n == "MANIFEST.json" {
+                    continue;
+                }
+                match load(&g) {
+                    Err(e) => problems.push(e),
+                    Ok(v) if !transcript_v.is_valid(&v) => {
+                        problems.push(format!("{at}/{n}: {}", first_error(transcript_v, &v)))
+                    }
+                    Ok(_) => {}
+                }
+                let id = n.trim_end_matches(".json");
+                if !ids.iter().any(|i| i == id) {
+                    problems.push(format!("{at}/{n}: no such case"));
+                }
+            }
+            if !target.join("MANIFEST.json").is_file() {
+                problems.push(format!("{at}: no MANIFEST.json"));
+            }
+        }
+    }
+    problems
+}
+
+fn subdirs(dir: &Path) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = fs::read_dir(dir)
+        .map(|r| {
+            r.flatten()
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
 }
 
 fn first_error(validator: &jsonschema::Validator, value: &Value) -> String {
@@ -204,6 +311,86 @@ mod tests {
         let problems = check(&root);
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert!(problems[0].contains("t.json"));
+    }
+
+    /// The real `spec/schemas` plus a scratch `conformance/` tree.
+    fn with_real_schemas(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let root = tree(name, files);
+        let real = crate::root::find_root().unwrap().join("spec/schemas");
+        let dest = root.join("spec/schemas");
+        fs::create_dir_all(&dest).unwrap();
+        for e in fs::read_dir(real).unwrap().flatten() {
+            if e.path().is_file() {
+                fs::copy(e.path(), dest.join(e.file_name())).unwrap();
+            }
+        }
+        // `check` demands examples for each schema; reuse the real ones.
+        let ex = crate::root::find_root()
+            .unwrap()
+            .join("spec/schemas/examples");
+        copy_dir(&ex, &dest.join("examples"));
+        root
+    }
+
+    fn copy_dir(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for e in fs::read_dir(from).unwrap().flatten() {
+            if e.path().is_dir() {
+                copy_dir(&e.path(), &to.join(e.file_name()));
+            } else {
+                fs::copy(e.path(), to.join(e.file_name())).unwrap();
+            }
+        }
+    }
+
+    const CASE: &str = r#"{"id":"a","spec":"x","since":"1.0","input":{"kind":"file","fixture":"f.wav"},"options":{"model":"base","threads":4},"expect":{"golden":true}}"#;
+    const TRANSCRIPT: &str =
+        r#"{"text":"","language":null,"language_probability":null,"duration_ms":0,"segments":[]}"#;
+
+    #[test]
+    fn a_consistent_conformance_tree_passes() {
+        let root = with_real_schemas(
+            "conf-ok",
+            &[
+                ("conformance/cases/engine/a.json", CASE),
+                ("conformance/fixtures/FIXTURES.md", "- `f.wav`: x"),
+                ("conformance/fixtures/f.wav", "RIFF"),
+                ("conformance/goldens/0.0.0/t/a.json", TRANSCRIPT),
+                ("conformance/goldens/0.0.0/t/MANIFEST.json", "{}"),
+            ],
+        );
+        assert_eq!(check(&root), Vec::<String>::new());
+    }
+
+    #[test]
+    fn conformance_files_that_break_the_rules_are_reported() {
+        let root = with_real_schemas(
+            "conf-bad",
+            &[
+                (
+                    "conformance/cases/engine/a.json",
+                    &CASE.replace("\"threads\":4", "\"threads\":0"),
+                ),
+                (
+                    "conformance/cases/engine/b.json",
+                    r#"{"id":"b","spec":"x","since":"1.0","input":{"kind":"file","fixture":"g.wav"},"options":{"model":"base","threads":4},"expect":{"like":"nope","class":"exact"}}"#,
+                ),
+                ("conformance/fixtures/FIXTURES.md", "- `f.wav`: x"),
+                ("conformance/fixtures/stray.wav", "RIFF"),
+                ("conformance/goldens/0.0.0/t/a.json", r#"{"text":1}"#),
+            ],
+        );
+        let p = check(&root).join("\n");
+        for needle in [
+            "case engine/a.json",
+            "like target 'nope'",
+            "fixture g.wav is not listed",
+            "fixtures/stray.wav is not listed",
+            "goldens/0.0.0/t/a.json",
+            "no MANIFEST.json",
+        ] {
+            assert!(p.contains(needle), "missing {needle:?} in:\n{p}");
+        }
     }
 
     // The real specification.

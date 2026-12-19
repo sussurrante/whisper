@@ -6,6 +6,8 @@ members = [
     "core/whisper-cdylib",
     "core/whisper-cli",
     "core/xtask",
+    "core/conformance",
+    "core/reference-driver",
 ]
 
 [workspace.package]

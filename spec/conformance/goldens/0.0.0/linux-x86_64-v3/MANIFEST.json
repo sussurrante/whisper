@@ -1,0 +1,16 @@
+{
+  "core_version": "0.0.0",
+  "engine_commit": "96ec4d9823e9d0211944172da35f9f29134af990",
+  "target": "linux-x86_64-v3",
+  "released": false,
+  "models": {
+    "base": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
+  },
+  "fixtures": {
+    "jfk.wav": "59dfb9a4acb36fe2a2affc14bacbee2920ff435cb13cc314a08c13f66ba7860e",
+    "junk.bin": "ae7f9d581c3caa0aefc9f00692563be4473478784d88a9a026d5377fea0efd8d",
+    "short_50ms.wav": "aa66a0dbee4a8baf39e5f80b438208dfb3a94a8cba2c409d1a2ead89963b78fc",
+    "silence_5s.wav": "262d1f34f300560a4c82ba8127ddea9e1d72946f187fdbd3e8f70ee096077aec",
+    "zero_length.wav": "ba584a378b11d9e9c98736fd8c256fe1453a84ee4139416d24b07acff424f0fb"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "id": "short_50ms_lang_de",
+  "spec": "wire-format.md#transcript",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "short_50ms.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4,
+    "language": "de"
+  },
+  "expect": {
+    "golden": true
+  }
+}

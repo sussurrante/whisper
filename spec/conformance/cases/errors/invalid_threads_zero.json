@@ -1,0 +1,16 @@
+{
+  "id": "invalid_threads_zero",
+  "spec": "wire-format.md#error-categories",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "short_50ms.wav"
+  },
+  "options": {
+    "model": "base",
+    "threads": 0
+  },
+  "expect": {
+    "error": "invalid_options"
+  }
+}

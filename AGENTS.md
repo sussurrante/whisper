@@ -41,7 +41,10 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | List the tasks `cargo xtask` offers | `cargo xtask --help` |
 | Fetch the engine source, `base` model and fixture into the cache | `cargo xtask core fetch` |
 | Build the Native core | `cargo xtask core build` |
-| Run conformance for a package | `cargo xtask conformance <package>` |
+| Run the core reference driver and the comparator | `cargo xtask conformance core` |
+| Regenerate this core version's goldens (the only way to write one) | `cargo xtask conformance core --bless` |
+| Check the generated conformance fixtures | `cargo xtask conformance fixtures --check` |
+| Run conformance for a language package | `cargo xtask conformance <php\|rust\|go>` (stubs until #34 and later) |
 | Serve the fake mirror | `cargo xtask mirror` |
 | Check spec schemas against their examples | `cargo xtask spec check` |
 | Rust format check | `cargo fmt --all --check` (in `core/`) |
@@ -50,7 +53,7 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | PHP format check / fix | `composer format:check` / `composer format` (in `php/` or `laravel/`) |
 | PHP syntax lint | `composer lint` (in `php/` or `laravel/`) |
 
-`cargo xtask` subcommands are stubs until their tickets land: they exit non-zero with "not implemented". CI (`.github/workflows/ci.yml`) runs the format and lint tasks.
+`cargo xtask` subcommands that say "not implemented" are stubs until their tickets land: they exit non-zero with "not implemented". CI (`.github/workflows/ci.yml`) runs the format and lint tasks.
 
 ## Working rules
 

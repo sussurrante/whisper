@@ -69,3 +69,24 @@ fn cargo_xtask_works_from_any_directory_in_the_repo() {
         assert!(text(&out.stdout).contains("conformance"));
     }
 }
+
+#[test]
+fn conformance_fixtures_check_passes_on_the_committed_files() {
+    let out = xtask(&["conformance", "fixtures", "--check"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+}
+
+#[test]
+fn bless_and_seal_are_mutually_exclusive() {
+    let out = xtask(&["conformance", "core", "--bless", "--seal"]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn conformance_help_lists_core_and_fixtures() {
+    let out = xtask(&["conformance", "--help"]);
+    let help = text(&out.stdout);
+    for name in ["core", "fixtures", "php"] {
+        assert!(help.contains(name), "{help}");
+    }
+}

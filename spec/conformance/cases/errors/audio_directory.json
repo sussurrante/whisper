@@ -1,0 +1,16 @@
+{
+  "id": "audio_directory",
+  "spec": "wire-format.md#error-categories",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "path": "/"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "error": "audio_unreadable"
+  }
+}

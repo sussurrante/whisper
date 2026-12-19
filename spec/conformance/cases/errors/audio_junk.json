@@ -1,0 +1,19 @@
+{
+  "id": "audio_junk",
+  "spec": "wire-format.md#error-categories",
+  "since": "1.0",
+  "input": {
+    "kind": "file",
+    "fixture": "junk.bin"
+  },
+  "options": {
+    "model": "base",
+    "threads": 4
+  },
+  "expect": {
+    "error": "audio_unsupported"
+  },
+  "requires": [
+    "no_external_decoder"
+  ]
+}

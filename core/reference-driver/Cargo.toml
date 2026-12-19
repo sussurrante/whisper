@@ -1,0 +1,22 @@
+[package]
+name = "sussurrante-whisper-reference-driver"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The core reference driver (ADR 0008): runs conformance cases through the core library and blesses goldens."
+
+[[bin]]
+name = "reference_driver"
+path = "src/main.rs"
+
+[dependencies]
+sussurrante-whisper-core = { path = "../whisper-core" }
+sussurrante-whisper-conformance = { path = "../conformance" }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.10"
+
+
+[dev-dependencies]
+tempfile = "3"
