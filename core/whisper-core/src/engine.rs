@@ -1,0 +1,194 @@
+//! The engine seam: the shim's Decoding profile and whisper.cpp calls.
+use std::ffi::CString;
+use sussurrante_whisper_sys as sys;
+
+/// The effective Decoding profile (ADR 0010) as JSON: every field of both engine structs,
+/// exactly as the shim assigns them for these transcription options. For the core's tests.
+pub fn effective_decoding_profile(
+    threads: i32,
+    language: Option<&str>,
+    prompt: Option<&str>,
+) -> String {
+    let language = language.map(|s| CString::new(s).expect("no NUL in language"));
+    let prompt = prompt.map(|s| CString::new(s).expect("no NUL in prompt"));
+    let ptr = |c: &Option<CString>| c.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+    let mut buf = vec![0u8; 8192];
+    let n = unsafe {
+        sys::wsp_shim_profile_json(
+            threads,
+            ptr(&language),
+            ptr(&prompt),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    assert!(n < buf.len(), "profile JSON truncated");
+    buf.truncate(n);
+    String::from_utf8(buf).expect("profile JSON is UTF-8")
+}
+
+/// Whether `code` is one of the engine's language codes (`g_lang`), not a name.
+pub fn is_language_code(code: &str) -> bool {
+    let shaped = (2..=3).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_lowercase());
+    let Ok(c) = CString::new(code) else {
+        return false;
+    };
+    shaped
+        && unsafe {
+            let id = sys::whisper_lang_id(c.as_ptr());
+            id >= 0
+                && std::ffi::CStr::from_ptr(sys::whisper_lang_str(id)).to_bytes() == code.as_bytes()
+        }
+}
+
+use crate::error::Error;
+use crate::transcript::RawSegment;
+use std::ffi::CStr;
+use std::path::Path;
+use std::sync::Once;
+
+/// The engine context: one loaded model. Not thread safe, so `Model` serialises access.
+pub struct Context {
+    ptr: *mut sys::whisper_context,
+    pub multilingual: bool,
+}
+
+unsafe impl Send for Context {}
+
+impl Drop for Context {
+    fn drop(&mut self) {
+        unsafe { sys::whisper_free(self.ptr) }
+    }
+}
+
+fn init() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| unsafe { sys::wsp_shim_silence_logs() });
+}
+
+/// ggml model files start with the magic `0x67676d6c`, stored little-endian.
+const GGML_MAGIC: &[u8; 4] = b"lmgg";
+
+impl Context {
+    pub fn load(path: &Path) -> Result<Context, Error> {
+        init();
+        let mut magic = [0u8; 4];
+        let read = std::fs::File::open(path)
+            .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic));
+        match read {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return Err(Error::new(
+                    "model_missing",
+                    format!("{}: no such file", path.display()),
+                ))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                return Err(Error::new(
+                    "model_format_unsupported",
+                    format!("{}: too short to be a ggml model", path.display()),
+                ))
+            }
+            Err(e) => {
+                return Err(Error::new(
+                    "model_load_failed",
+                    format!("{}: {e}", path.display()),
+                ))
+            }
+            Ok(()) if &magic != GGML_MAGIC => {
+                return Err(Error::new(
+                    "model_format_unsupported",
+                    format!("{}: not a ggml model", path.display()),
+                ))
+            }
+            Ok(()) => {}
+        }
+        let c = CString::new(path.to_string_lossy().as_bytes())
+            .map_err(|_| Error::new("model_load_failed", "path contains a NUL byte"))?;
+        let ptr = unsafe { sys::wsp_shim_init(c.as_ptr()) };
+        if ptr.is_null() {
+            return Err(Error::new(
+                "model_load_failed",
+                format!("the engine could not load {}", path.display()),
+            ));
+        }
+        let multilingual = unsafe { sys::whisper_is_multilingual(ptr) } != 0;
+        Ok(Context { ptr, multilingual })
+    }
+
+    /// Language pre-detection over the first 30 s (ADR 0007): the language code and its probability.
+    pub fn detect_language(
+        &mut self,
+        samples: &[f32],
+        threads: i32,
+    ) -> Result<(String, f32), Error> {
+        let mut p = 0f32;
+        let id = unsafe {
+            sys::wsp_shim_detect_language(
+                self.ptr,
+                samples.as_ptr(),
+                samples.len() as i32,
+                threads,
+                &mut p,
+            )
+        };
+        if id < 0 {
+            return Err(Error::new(
+                "inference_failed",
+                format!("language detection failed ({id})"),
+            ));
+        }
+        let code = unsafe { CStr::from_ptr(sys::whisper_lang_str(id)) }
+            .to_string_lossy()
+            .into_owned();
+        Ok((code, p))
+    }
+
+    /// One transcription under the Decoding profile; returns the engine's raw segments.
+    pub fn full(
+        &mut self,
+        samples: &[f32],
+        threads: i32,
+        language: &str,
+        prompt: Option<&str>,
+    ) -> Result<Vec<RawSegment>, Error> {
+        let lang = CString::new(language).expect("validated language code");
+        let prompt = prompt.map(|p| CString::new(p).expect("validated prompt"));
+        let rc = unsafe {
+            sys::wsp_shim_full(
+                self.ptr,
+                samples.as_ptr(),
+                samples.len() as i32,
+                threads,
+                lang.as_ptr(),
+                prompt.as_ref().map_or(std::ptr::null(), |p| p.as_ptr()),
+            )
+        };
+        if rc != 0 {
+            return Err(Error::new(
+                "inference_failed",
+                format!("whisper_full returned {rc}"),
+            ));
+        }
+        let n = unsafe { sys::whisper_full_n_segments(self.ptr) };
+        Ok((0..n)
+            .map(|i| unsafe {
+                RawSegment {
+                    start_cs: sys::whisper_full_get_segment_t0(self.ptr, i),
+                    end_cs: sys::whisper_full_get_segment_t1(self.ptr, i),
+                    text: CStr::from_ptr(sys::whisper_full_get_segment_text(self.ptr, i))
+                        .to_bytes()
+                        .to_vec(),
+                }
+            })
+            .collect())
+    }
+}
+
+/// The engine's system-info line: which kernels this build runs (the "kernel path").
+pub fn kernel_path() -> String {
+    init();
+    unsafe { CStr::from_ptr(sys::whisper_print_system_info()) }
+        .to_string_lossy()
+        .trim()
+        .to_string()
+}

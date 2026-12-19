@@ -9,6 +9,7 @@ publish.workspace = true
 clap = { version = "4", features = ["derive"] }
 jsonschema = { version = "0.66", default-features = false }
 serde_json = "1"
+sha2 = "0.10"
 
 [dev-dependencies]
 tempfile = "3"

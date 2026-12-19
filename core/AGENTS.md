@@ -6,3 +6,10 @@ The Native core: a Rust workspace over whisper.cpp behind a JSON C ABI ([ADR 000
 - A change to the Decoding profile, to output bytes or to an output path needs a core minor and a drift report ([ADR 0008](../docs/adr/0008-declarative-conformance-shared-comparator.md), [ADR 0010](../docs/adr/0010-beam5-decoding-profile-pinned-explicitly.md)). A core patch must reproduce the previous goldens byte for byte.
 - Don't commit whisper.cpp sources, models, audio or builds. Any engine workaround gets a row in [`docs/upstream.md`](../docs/upstream.md).
 - Before pushing: `cargo fmt --all --check && cargo clippy --all-targets -- -D warnings && cargo test` (from `core/`).
+
+## Building and testing
+
+- The engine source, the `base` model and the fixture WAV live in the cache (`~/.cache/sussurrante-whisper`, override with `SUSSURRANTE_WHISPER_CACHE_DIR`), never in the repo. `cargo xtask core fetch` puts them there, verified: the engine at the commit pinned in `whisper-sys/engine.pin` (the build refuses any other tree), the model by its `spec/registry.json` SHA-256. Run it before the first build; `--check` only verifies.
+- Model-backed tests are `#[ignore]`d so a plain `cargo test` stays quick: run them with `cargo test -- --include-ignored` (CI does).
+- `SUSSURRANTE_WHISPER_CHECK_ONLY=1` skips the engine build for `cargo check` and `cargo clippy`; a real build with it set fails at link time.
+- The x86-64 ISA baseline is the explicit feature list in `whisper-sys/build.rs` (AVX, AVX2, FMA, F16C, BMI2), not `-march=x86-64-v3`. OpenMP is off until ticket B09 (ADR 0004).

@@ -1,0 +1,197 @@
+/* The Native core's C shim: the only code that touches whisper.cpp's by-value structs
+ * (ADR 0002). Every field of both param structs is assigned here, explicitly, and never
+ * left to an upstream default (ADR 0010). Pinned to the engine commit in ../engine.pin. */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+#include "whisper.h"
+
+/* An engine bump that adds, moves or resizes a field changes these sizes and fails the
+ * build, until someone has reviewed the Decoding profile below against the new layout. */
+#if UINTPTR_MAX == 0xFFFFFFFFFFFFFFFFu
+_Static_assert(sizeof(struct whisper_full_params) == 304, "whisper_full_params layout moved: review the Decoding profile (ADR 0010)");
+_Static_assert(sizeof(struct whisper_context_params) == 48, "whisper_context_params layout moved: review the Decoding profile (ADR 0010)");
+_Static_assert(sizeof(whisper_vad_params) == 24, "whisper_vad_params layout moved: review the Decoding profile (ADR 0010)");
+_Static_assert(offsetof(struct whisper_full_params, beam_search) == 148, "whisper_full_params layout moved");
+_Static_assert(offsetof(struct whisper_full_params, vad_params) == 280, "whisper_full_params layout moved");
+#else
+#error "the Native core targets 64-bit hosts only; the struct-size assertions are written for LP64"
+#endif
+
+static void silent_log(enum ggml_log_level level, const char * text, void * ud) {
+    (void) level; (void) text; (void) ud;
+}
+
+void wsp_shim_silence_logs(void) {
+    whisper_log_set(silent_log, NULL);
+}
+
+/* The Decoding profile's context half. No field is left to whisper_context_default_params(). */
+static struct whisper_context_params context_params(void) {
+    struct whisper_context_params cp;
+    memset(&cp, 0, sizeof cp);
+    cp.use_gpu              = false;
+    cp.flash_attn           = true;
+    cp.gpu_device           = 0;
+    cp.dtw_token_timestamps = false;
+    cp.dtw_aheads_preset    = WHISPER_AHEADS_NONE;
+    cp.dtw_n_top            = -1;
+    cp.dtw_aheads.n_heads   = 0;
+    cp.dtw_aheads.heads     = NULL;
+    cp.dtw_mem_size         = 1024u * 1024u * 128u;
+    return cp;
+}
+
+/* The Decoding profile's transcription half. The caller's transcription options fill
+ * n_threads, language and initial_prompt; every other field is the profile. */
+static struct whisper_full_params full_params(int n_threads, const char * language, const char * initial_prompt) {
+    struct whisper_full_params p;
+    memset(&p, 0, sizeof p);
+    p.strategy             = WHISPER_SAMPLING_BEAM_SEARCH;
+    p.n_threads            = n_threads;
+    p.n_max_text_ctx       = 16384;
+    p.offset_ms            = 0;
+    p.duration_ms          = 0;
+    p.translate            = false;
+    p.no_context           = true;
+    p.no_timestamps        = false;
+    p.single_segment       = false;
+    p.print_special        = false;
+    p.print_progress       = false;
+    p.print_realtime       = false;
+    p.print_timestamps     = false;
+    p.token_timestamps     = false;
+    p.thold_pt             = 0.01f;
+    p.thold_ptsum          = 0.01f;
+    p.max_len              = 0;
+    p.split_on_word        = false;
+    p.max_tokens           = 0;
+    p.debug_mode           = false;
+    p.audio_ctx            = 0;
+    p.tdrz_enable          = false;
+    p.suppress_regex       = NULL;
+    p.initial_prompt       = initial_prompt;
+    p.carry_initial_prompt = false;
+    p.prompt_tokens        = NULL;
+    p.prompt_n_tokens      = 0;
+    p.language             = language;
+    p.detect_language      = false;
+    p.suppress_blank       = true;
+    p.suppress_nst         = false;
+    p.temperature          = 0.0f;
+    p.max_initial_ts       = 1.0f;
+    p.length_penalty       = -1.0f;
+    p.temperature_inc      = 0.2f;
+    p.entropy_thold        = 2.4f;
+    p.logprob_thold        = -1.0f;
+    p.no_speech_thold      = 0.6f;
+    p.greedy.best_of       = 5;
+    p.beam_search.beam_size = 5;
+    p.beam_search.patience = -1.0f;
+    p.new_segment_callback           = NULL;
+    p.new_segment_callback_user_data = NULL;
+    p.progress_callback              = NULL;
+    p.progress_callback_user_data    = NULL;
+    p.encoder_begin_callback         = NULL;
+    p.encoder_begin_callback_user_data = NULL;
+    p.abort_callback                 = NULL;
+    p.abort_callback_user_data       = NULL;
+    p.logits_filter_callback         = NULL;
+    p.logits_filter_callback_user_data = NULL;
+    p.grammar_rules        = NULL;
+    p.n_grammar_rules      = 0;
+    p.i_start_rule         = 0;
+    p.grammar_penalty      = 100.0f;
+    p.vad                  = false;
+    p.vad_model_path       = NULL;
+    p.vad_params.threshold               = 0.5f;
+    p.vad_params.min_speech_duration_ms  = 250;
+    p.vad_params.min_silence_duration_ms = 100;
+    p.vad_params.max_speech_duration_s   = 3.402823466e+38f;
+    p.vad_params.speech_pad_ms           = 30;
+    p.vad_params.samples_overlap         = 0.1f;
+    return p;
+}
+
+struct whisper_context * wsp_shim_init(const char * path) {
+    return whisper_init_from_file_with_params(path, context_params());
+}
+
+int wsp_shim_full(struct whisper_context * ctx, const float * samples, int n_samples,
+                  int n_threads, const char * language, const char * initial_prompt) {
+    return whisper_full(ctx, full_params(n_threads, language, initial_prompt), samples, n_samples);
+}
+
+/* Language pre-detection (ADR 0007): a mel over the first 30 s only, then one encoder pass.
+ * Returns the language id (or a negative engine error) and its probability. */
+int wsp_shim_detect_language(struct whisper_context * ctx, const float * samples, int n_samples,
+                             int n_threads, float * probability) {
+    enum { WINDOW = 16000 * 30, MAX_LANGS = 256 };
+    float probs[MAX_LANGS];
+    memset(probs, 0, sizeof probs);
+    if (whisper_lang_max_id() + 1 > MAX_LANGS) return -1;
+    if (whisper_pcm_to_mel(ctx, samples, n_samples < WINDOW ? n_samples : WINDOW, n_threads) != 0) return -2;
+    int id = whisper_lang_auto_detect(ctx, 0, n_threads, probs);
+    if (id >= 0) *probability = probs[id];
+    return id;
+}
+
+/* The effective profile as JSON, every field of both structs, for the Native core's test
+ * against ADR 0010's table. Returns the length needed (excluding NUL); truncates to cap. */
+static const char * q(const char * s, char * buf, size_t n) {
+    if (!s) return "null";
+    snprintf(buf, n, "\"%s\"", s);
+    return buf;
+}
+
+size_t wsp_shim_profile_json(int n_threads, const char * language, const char * initial_prompt, char * out, size_t cap) {
+    struct whisper_full_params p = full_params(n_threads, language, initial_prompt);
+    struct whisper_context_params c = context_params();
+    char b1[256], b2[256], b3[256], b4[256];
+#define B(x) ((x) ? "true" : "false")
+#define NN(x) ((x) ? "true" : "false")
+    return (size_t) snprintf(out, cap,
+        "{\"full\":{"
+        "\"strategy\":\"%s\",\"n_threads\":%d,\"n_max_text_ctx\":%d,\"offset_ms\":%d,\"duration_ms\":%d,"
+        "\"translate\":%s,\"no_context\":%s,\"no_timestamps\":%s,\"single_segment\":%s,"
+        "\"print_special\":%s,\"print_progress\":%s,\"print_realtime\":%s,\"print_timestamps\":%s,"
+        "\"token_timestamps\":%s,\"thold_pt\":%.9g,\"thold_ptsum\":%.9g,\"max_len\":%d,\"split_on_word\":%s,\"max_tokens\":%d,"
+        "\"debug_mode\":%s,\"audio_ctx\":%d,\"tdrz_enable\":%s,\"suppress_regex\":%s,"
+        "\"initial_prompt\":%s,\"carry_initial_prompt\":%s,\"prompt_tokens\":%s,\"prompt_n_tokens\":%d,"
+        "\"language\":%s,\"detect_language\":%s,\"suppress_blank\":%s,\"suppress_nst\":%s,"
+        "\"temperature\":%.9g,\"max_initial_ts\":%.9g,\"length_penalty\":%.9g,"
+        "\"temperature_inc\":%.9g,\"entropy_thold\":%.9g,\"logprob_thold\":%.9g,\"no_speech_thold\":%.9g,"
+        "\"best_of\":%d,\"beam_size\":%d,\"patience\":%.9g,"
+        "\"new_segment_callback\":%s,\"progress_callback\":%s,\"encoder_begin_callback\":%s,"
+        "\"abort_callback\":%s,\"logits_filter_callback\":%s,"
+        "\"grammar_rules\":%s,\"n_grammar_rules\":%zu,\"i_start_rule\":%zu,\"grammar_penalty\":%.9g,"
+        "\"vad\":%s,\"vad_model_path\":%s,"
+        "\"vad_threshold\":%.9g,\"vad_min_speech_duration_ms\":%d,\"vad_min_silence_duration_ms\":%d,"
+        "\"vad_max_speech_duration_s\":%.9g,\"vad_speech_pad_ms\":%d,\"vad_samples_overlap\":%.9g},"
+        "\"context\":{"
+        "\"use_gpu\":%s,\"flash_attn\":%s,\"gpu_device\":%d,\"dtw_token_timestamps\":%s,"
+        "\"dtw_aheads_preset\":%d,\"dtw_n_top\":%d,\"dtw_n_heads\":%zu,\"dtw_mem_size\":%zu}}",
+        p.strategy == WHISPER_SAMPLING_BEAM_SEARCH ? "beam_search" : "greedy",
+        p.n_threads, p.n_max_text_ctx, p.offset_ms, p.duration_ms,
+        B(p.translate), B(p.no_context), B(p.no_timestamps), B(p.single_segment),
+        B(p.print_special), B(p.print_progress), B(p.print_realtime), B(p.print_timestamps),
+        B(p.token_timestamps), (double) p.thold_pt, (double) p.thold_ptsum, p.max_len, B(p.split_on_word), p.max_tokens,
+        B(p.debug_mode), p.audio_ctx, B(p.tdrz_enable), q(p.suppress_regex, b1, sizeof b1),
+        q(p.initial_prompt, b2, sizeof b2), B(p.carry_initial_prompt), p.prompt_tokens ? "true" : "null", p.prompt_n_tokens,
+        q(p.language, b3, sizeof b3), B(p.detect_language), B(p.suppress_blank), B(p.suppress_nst),
+        (double) p.temperature, (double) p.max_initial_ts, (double) p.length_penalty,
+        (double) p.temperature_inc, (double) p.entropy_thold, (double) p.logprob_thold, (double) p.no_speech_thold,
+        p.greedy.best_of, p.beam_search.beam_size, (double) p.beam_search.patience,
+        NN(p.new_segment_callback), NN(p.progress_callback), NN(p.encoder_begin_callback),
+        NN(p.abort_callback), NN(p.logits_filter_callback),
+        p.grammar_rules ? "true" : "null", p.n_grammar_rules, p.i_start_rule, (double) p.grammar_penalty,
+        B(p.vad), q(p.vad_model_path, b4, sizeof b4),
+        (double) p.vad_params.threshold, p.vad_params.min_speech_duration_ms, p.vad_params.min_silence_duration_ms,
+        (double) p.vad_params.max_speech_duration_s, p.vad_params.speech_pad_ms, (double) p.vad_params.samples_overlap,
+        B(c.use_gpu), B(c.flash_attn), c.gpu_device, B(c.dtw_token_timestamps),
+        (int) c.dtw_aheads_preset, c.dtw_n_top, c.dtw_aheads.n_heads, c.dtw_mem_size);
+#undef B
+#undef NN
+}

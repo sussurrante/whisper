@@ -37,6 +37,9 @@ The transcription options fill `language`, `initial_prompt` and `n_threads`. The
 | `suppress_regex`, `prompt_tokens`, `logits_filter_callback`, `new_segment_callback`, `encoder_begin_callback` | NULL | |
 | `print_*` | false | no output effect |
 | context `use_gpu` / `flash_attn` / `dtw_token_timestamps` | false / true / false | |
+| `thold_pt` / `thold_ptsum` / `grammar_penalty` / `n_grammar_rules` / `i_start_rule` | 0.01 / 0.01 / 100.0 / 0 / 0 | upstream's values, assigned explicitly (no effect while token timestamps and grammar are off); added by #32 |
+| `vad_params` | threshold 0.5, min speech 250 ms, min silence 100 ms, max speech FLT_MAX s, pad 30 ms, overlap 0.1 s | upstream's values, assigned explicitly (inert while `vad` is false); added by #32 |
+| context `gpu_device` / `dtw_aheads_preset` / `dtw_n_top` / `dtw_aheads` / `dtw_mem_size` | 0 / none / −1 / empty / 128 MiB | upstream's values, assigned explicitly (inert while `use_gpu` and `dtw_token_timestamps` are false); added by #32 |
 
 ## Enforcement
 

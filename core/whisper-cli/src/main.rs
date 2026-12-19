@@ -1,4 +1,72 @@
-fn main() {
-    eprintln!("sussurrante-whisper: not implemented yet");
-    std::process::exit(1);
+//! The process adapter: the Native core as a command-line process, one transcription per run.
+//!
+//! ```text
+//! sussurrante-whisper info
+//! sussurrante-whisper transcribe --model <path> [--options <json>] <audio-file>
+//! ```
+//!
+//! The envelope goes to stdout. Exit status: 0 for a success envelope, 1 for a failure
+//! envelope, 64 for a usage error (no envelope: the arguments are the adapter's, not the
+//! core's).
+use std::path::Path;
+use std::process::ExitCode;
+use std::time::Instant;
+use sussurrante_whisper_core::{failure_envelope, info_json, Adapter, Call, Model};
+
+const USAGE: &str = "usage: sussurrante-whisper info\n       sussurrante-whisper transcribe --model <path> [--options <json>] <audio-file>";
+
+fn main() -> ExitCode {
+    // core_ms counts from here, so under this adapter it includes the model load.
+    let started = Instant::now();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("info") if args.len() == 1 => {
+            println!("{}", info_json());
+            ExitCode::SUCCESS
+        }
+        Some("transcribe") => match parse_transcribe(&args[1..]) {
+            Some((model, options, file)) => transcribe(started, model, options, file),
+            None => usage(),
+        },
+        _ => usage(),
+    }
+}
+
+fn usage() -> ExitCode {
+    eprintln!("{USAGE}");
+    ExitCode::from(64)
+}
+
+fn parse_transcribe(args: &[String]) -> Option<(&str, &str, &str)> {
+    let (mut model, mut options, mut file) = (None, "{}", None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "--model" => model = Some(it.next()?.as_str()),
+            "--options" => options = it.next()?.as_str(),
+            f if !f.starts_with("--") && file.is_none() => file = Some(f),
+            _ => return None,
+        }
+    }
+    Some((model?, options, file?))
+}
+
+fn transcribe(started: Instant, model: &str, options: &str, file: &str) -> ExitCode {
+    let envelope = match Model::load(Path::new(model)) {
+        Ok(m) => m.transcribe_file(
+            Path::new(file),
+            options,
+            Call {
+                adapter: Adapter::Process,
+                started,
+            },
+        ),
+        Err(e) => failure_envelope(&e),
+    };
+    println!("{envelope}");
+    if envelope.starts_with(r#"{"ok":true"#) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    }
 }

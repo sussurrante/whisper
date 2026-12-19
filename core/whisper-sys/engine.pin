@@ -1,0 +1,4 @@
+# The Engine pin: whisper.cpp's exact source commit (ADR 0002). Read by build.rs, which
+# asserts it at build time, and by `cargo xtask core fetch`. Bumping it is an engine upgrade.
+commit = 96ec4d9823e9d0211944172da35f9f29134af990
+version = 1.9.6

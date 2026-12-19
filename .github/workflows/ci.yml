@@ -22,8 +22,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup component add clippy
+      # Clippy doesn't link, so it needs neither the engine source nor a whisper.cpp build.
       - run: cargo clippy --all-targets --locked -- -D warnings
         working-directory: core
+        env:
+          SUSSURRANTE_WHISPER_CHECK_ONLY: "1"
 
   php-format:
     runs-on: ubuntu-latest
@@ -68,3 +71,36 @@ jobs:
       - uses: actions/checkout@v4
       - run: cargo xtask spec check
       - run: cargo test --locked -p xtask
+
+  # The Native core thin slice (#32): whisper.cpp built at the explicit x86-64 ISA baseline,
+  # then every test, including the model-backed ones, which are `#[ignore]`d locally.
+  native-core:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: CPU supports the ISA baseline
+        run: |
+          lscpu | grep -m1 'Model name'
+          for f in avx avx2 fma f16c bmi2; do grep -qw "$f" /proc/cpuinfo || { echo "runner CPU lacks $f"; exit 1; }; done
+      # The three caches: engine source (by pin), models and fixtures (by registry), build.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sussurrante-whisper/engine
+          key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/models
+            ~/.cache/sussurrante-whisper/fixtures
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: native-core-${{ runner.os }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.c') }}
+          restore-keys: native-core-${{ runner.os }}-
+      # Downloads on a cold cache; always verifies the commit and the SHA-256s.
+      - run: cargo xtask core fetch
+      - run: cargo test --locked --workspace -- --include-ignored

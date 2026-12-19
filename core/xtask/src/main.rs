@@ -3,6 +3,7 @@
 //! `registry` and `spec` do real work; the other subcommands are stubs until
 //! their tickets land.
 
+mod fetch;
 mod registry;
 mod root;
 mod spec;
@@ -124,12 +125,30 @@ enum SpecTask {
 enum CoreTask {
     /// Build the Native core for the host target
     Build,
+    /// Fetch and verify the engine source, the `base` model and the fixture into the cache
+    Fetch {
+        /// Only verify what is already in the cache; download nothing
+        #[arg(long)]
+        check: bool,
+    },
 }
 
 fn main() -> ExitCode {
     let what = match Cli::parse().command {
         Command::Registry { task } => return run_registry(task),
         Command::Spec { task } => return run_spec(task),
+        Command::Core {
+            task: CoreTask::Fetch { check },
+        } => {
+            let result = root::find_root().and_then(|r| fetch::run(&r, check));
+            return match result {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("xtask core fetch: {e}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Command::Core {
             task: CoreTask::Build,
         } => "core build".to_string(),

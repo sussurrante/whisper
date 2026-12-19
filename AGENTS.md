@@ -39,6 +39,7 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | Task | Command (from anywhere in the repo unless noted) |
 |---|---|
 | List the tasks `cargo xtask` offers | `cargo xtask --help` |
+| Fetch the engine source, `base` model and fixture into the cache | `cargo xtask core fetch` |
 | Build the Native core | `cargo xtask core build` |
 | Run conformance for a package | `cargo xtask conformance <package>` |
 | Serve the fake mirror | `cargo xtask mirror` |

@@ -1,0 +1,220 @@
+//! A Loaded model and the transcription call: the library adapter's whole surface.
+use crate::audio;
+use crate::engine::{self, Context};
+use crate::error::{failure_envelope, Error};
+use crate::options::Options;
+use crate::transcript::{assemble, Transcript};
+use serde::Serialize;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
+use std::time::Instant;
+
+pub const CORE_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const ENGINE_COMMIT: &str = sussurrante_whisper_sys::ENGINE_COMMIT;
+/// OS, architecture and ISA baseline (ADR 0005): the key goldens are filed under.
+pub const TARGET: &str = "linux-x86_64-v3";
+
+static LOADED_MODELS: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Adapter {
+    Ffi,
+    Process,
+    Library,
+}
+
+/// What the caller tells the core about one call.
+#[derive(Clone, Copy, Debug)]
+pub struct Call {
+    pub adapter: Adapter,
+    /// When the call was received: the start of `core_ms`. The process adapter takes it in
+    /// the CLI's `main`, so the model load counts.
+    pub started: Instant,
+}
+
+pub struct Model {
+    ctx: Mutex<Context>,
+    multilingual: bool,
+    /// Taken by the first transcription: later ones report `load_ms: null`.
+    load_ms: Mutex<Option<u64>>,
+}
+
+impl Drop for Model {
+    fn drop(&mut self) {
+        LOADED_MODELS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+pub fn available_cores() -> u32 {
+    std::thread::available_parallelism().map_or(1, |n| n.get() as u32)
+}
+
+#[derive(Serialize)]
+struct Warning {
+    code: &'static str,
+    message: String,
+}
+
+/// `diagnostics.schema.json`; field order as the spec lists the keys.
+#[derive(Serialize)]
+struct Diagnostics {
+    adapter: Adapter,
+    target: &'static str,
+    core_version: &'static str,
+    engine_commit: &'static str,
+    threads: u32,
+    available_cores: u32,
+    load_ms: Option<u64>,
+    decode_ms: u64,
+    inference_ms: u64,
+    core_ms: u64,
+    decoder: &'static str,
+    filtered_segments: u32,
+    warnings: Vec<Warning>,
+}
+
+struct Timings {
+    decode_ms: u64,
+    inference_ms: u64,
+}
+
+impl Model {
+    pub fn load(path: &Path) -> Result<Model, Error> {
+        let t = Instant::now();
+        let ctx = Context::load(path)?;
+        let load_ms = t.elapsed().as_millis() as u64;
+        LOADED_MODELS.fetch_add(1, Ordering::SeqCst);
+        Ok(Model {
+            multilingual: ctx.multilingual,
+            ctx: Mutex::new(ctx),
+            load_ms: Mutex::new(Some(load_ms)),
+        })
+    }
+
+    /// Transcribe an audio file. Always returns an envelope: success or failure.
+    pub fn transcribe_file(&self, path: &Path, options_json: &str, call: Call) -> String {
+        let mut warnings = Vec::new();
+        match self.run(path, options_json, &mut warnings) {
+            Ok((transcript, filtered_segments, threads, decoder, timings)) => {
+                let result = serde_json::to_string(&transcript).expect("serialisable");
+                let load_ms = self
+                    .load_ms
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take();
+                let diag = Diagnostics {
+                    adapter: call.adapter,
+                    target: TARGET,
+                    core_version: CORE_VERSION,
+                    engine_commit: ENGINE_COMMIT,
+                    threads,
+                    available_cores: available_cores(),
+                    load_ms,
+                    decode_ms: timings.decode_ms,
+                    inference_ms: timings.inference_ms,
+                    core_ms: call.started.elapsed().as_millis() as u64,
+                    decoder,
+                    filtered_segments,
+                    warnings,
+                };
+                format!(
+                    r#"{{"ok":true,"result":{result},"diag":{}}}"#,
+                    serde_json::to_string(&diag).expect("serialisable")
+                )
+            }
+            Err(e) => failure_envelope(&e),
+        }
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn run(
+        &self,
+        path: &Path,
+        options_json: &str,
+        warnings: &mut Vec<Warning>,
+    ) -> Result<(Transcript, u32, u32, &'static str, Timings), Error> {
+        // Option validation runs first, before the audio is touched (wire-format.md).
+        let opts = Options::from_json(options_json)?;
+        if !self.multilingual {
+            if let Some(l) = opts.language.as_deref().filter(|l| *l != "en") {
+                return Err(Error::new(
+                    "invalid_options",
+                    format!("language '{l}' with an English-only model"),
+                ));
+            }
+        }
+        let cores = available_cores();
+        let threads = opts.threads.unwrap_or_else(|| cores.min(4));
+        if threads > cores {
+            warnings.push(Warning {
+                code: "threads_exceed_available_cores",
+                message: format!("{threads} threads on {cores} available cores"),
+            });
+        }
+        if LOADED_MODELS.load(Ordering::SeqCst) > 1 {
+            warnings.push(Warning {
+                code: "multiple_loaded_models",
+                message: "more than one model is loaded in this process".into(),
+            });
+        }
+
+        let t = Instant::now();
+        let audio = audio::decode_file(path)?;
+        let decode_ms = t.elapsed().as_millis() as u64;
+        let duration_ms = audio.samples.len() as u64 / (audio::SAMPLE_RATE as u64 / 1000);
+
+        let t = Instant::now();
+        let assembled = if audio.samples.is_empty() {
+            // Zero-length audio: no engine call, no language.
+            assemble(&[], 0, None, None)
+        } else {
+            let mut ctx = self.ctx.lock().unwrap_or_else(|e| e.into_inner());
+            let (language, probability) = match opts.language.clone() {
+                Some(l) => (l, None),
+                None if !self.multilingual => ("en".to_string(), None),
+                None => {
+                    let (l, p) = ctx.detect_language(&audio.samples, threads as i32)?;
+                    (l, Some(p))
+                }
+            };
+            let raw = ctx.full(
+                &audio.samples,
+                threads as i32,
+                &language,
+                opts.prompt.as_deref(),
+            )?;
+            assemble(&raw, duration_ms, Some(language), probability)
+        };
+        let inference_ms = t.elapsed().as_millis() as u64;
+        Ok((
+            assembled.transcript,
+            assembled.filtered_segments,
+            threads,
+            audio.decoder,
+            Timings {
+                decode_ms,
+                inference_ms,
+            },
+        ))
+    }
+}
+
+/// `{core_version, engine_commit, target, kernel_path}`: not an envelope, it can't fail.
+pub fn info_json() -> String {
+    #[derive(Serialize)]
+    struct Info {
+        core_version: &'static str,
+        engine_commit: &'static str,
+        target: &'static str,
+        kernel_path: String,
+    }
+    serde_json::to_string(&Info {
+        core_version: CORE_VERSION,
+        engine_commit: ENGINE_COMMIT,
+        target: TARGET,
+        kernel_path: engine::kernel_path(),
+    })
+    .expect("serialisable")
+}
