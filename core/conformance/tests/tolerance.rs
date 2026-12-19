@@ -17,6 +17,21 @@ fn classes_parse() {
     assert_eq!(Class::parse("same-words"), Ok(Class::SameWords));
     assert_eq!(Class::parse("wer:0.02"), Ok(Class::Wer(0.02)));
     assert!(Class::parse("wer:").is_err());
+    // Exactly the case schema's pattern: wer:[0-9]+(\.[0-9]+)?
+    for bad in [
+        "wer:1.",
+        "wer:.5",
+        "wer:1e-2",
+        "wer:+1",
+        "wer:-1",
+        "wer:inf",
+        "wer:NaN",
+        "wer: 1",
+        "wer:1.5.2",
+    ] {
+        assert!(Class::parse(bad).is_err(), "{bad}");
+    }
+    assert_eq!(Class::parse("wer:1"), Ok(Class::Wer(1.0)));
     assert!(Class::parse("fuzzy").is_err());
 }
 

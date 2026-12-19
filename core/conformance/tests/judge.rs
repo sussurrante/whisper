@@ -1,10 +1,12 @@
 //! The comparator's verdicts on driver output, through `load_cases` and `judge`.
 use conformance::judge::{judge, load_cases, Outcome};
+use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
 const TRANSCRIPT: &str = r#"{"text":"hi","language":"en","language_probability":0.5,"duration_ms":1000,"segments":[{"start_ms":0,"end_ms":900,"text":"hi"}]}"#;
-const DIAG: &str = r#"{"adapter":"library"}"#;
+const DIAG_PRETTY: &str =
+    include_str!("../../../spec/schemas/examples/diagnostics/valid/first-transcription.json");
 
 struct World {
     dir: tempfile::TempDir,
@@ -40,9 +42,16 @@ impl World {
     }
 }
 
+fn diag() -> String {
+    serde_json::from_str::<Value>(DIAG_PRETTY)
+        .unwrap()
+        .to_string()
+}
+
 fn ok_line(id: &str, transcript: &str) -> String {
+    let d = diag();
     format!(
-        r#"{{"case":"{id}","package":"core","adapter":"library","envelope":{{"ok":true,"result":{transcript},"diag":{DIAG}}}}}"#
+        r#"{{"case":"{id}","package":"core","adapter":"library","envelope":{{"ok":true,"result":{transcript},"diag":{d}}}}}"#
     )
 }
 
@@ -312,4 +321,60 @@ fn load_cases_requires_the_id_to_match_the_file_and_a_known_group() {
     )
     .unwrap();
     assert!(load_cases(Path::new(&w.cases())).is_err());
+}
+
+#[test]
+fn a_duplicate_key_in_a_driver_line_fails() {
+    let w = World::new();
+    w.case("e1", r#","expect":{"error":"invalid_options"}"#);
+    let dup = r#"{"case":"e1","package":"core","adapter":"library","envelope":{"ok":false,"error":{"code":"internal","message":"m","code":"invalid_options"}}}"#;
+    let o = w.run("core", &[dup.to_string()]);
+    match verdict(&o, "e1") {
+        Outcome::Fail(m) => assert!(m.contains("duplicate key"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn an_unparseable_line_is_reported_as_not_json() {
+    let w = World::new();
+    w.case("e1", r#","expect":{"error":"invalid_options"}"#);
+    let o = w.run("core", &["{not json".to_string()]);
+    assert!(
+        o.iter().any(|(id, o)| id.starts_with("line ")
+            && matches!(o, Outcome::Fail(m) if m.contains("not JSON"))),
+        "{o:?}"
+    );
+    match verdict(&o, "e1") {
+        Outcome::Fail(m) => assert!(m.contains("not JSON"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn envelopes_are_validated_against_the_schemas() {
+    let w = World::new();
+    w.case("e1", r#","expect":{"error":"invalid_options"}"#);
+    // A failure envelope with a junk key, an unknown category, and a malformed Transcript.
+    let junk = r#"{"case":"e1","package":"core","adapter":"library","envelope":{"ok":false,"error":{"code":"invalid_options","message":"m"},"extra":1}}"#;
+    assert!(failed(&verdict(&w.run("core", &[junk.to_string()]), "e1")));
+    let cat = err_line("e1", "not_a_category");
+    assert!(failed(&verdict(&w.run("core", &[cat]), "e1")));
+
+    w.case("a", r#","expect":{"golden":true}"#);
+    w.golden("a", TRANSCRIPT);
+    w.case(
+        "b",
+        r#","requires":["external_decoder"],"expect":{"like":"a","class":"same-words"}"#,
+    );
+    let bad = r#"{"text":"hi","language":"en","duration_ms":1000,"segments":[]}"#; // no language_probability
+    let o = w.run(
+        "core",
+        &[
+            ok_line("a", TRANSCRIPT),
+            ok_line("b", bad),
+            err_line("e1", "invalid_options"),
+        ],
+    );
+    assert!(failed(&verdict(&o, "b")));
 }

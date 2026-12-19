@@ -72,6 +72,16 @@ jobs:
       - run: cargo xtask spec check
       - run: cargo test --locked -p xtask
 
+  # A core version sealed (`released: true`) on main keeps its goldens byte for byte (#33).
+  sealed-goldens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git fetch --no-tags origin main
+      - run: cargo xtask conformance sealed
+
   # The Native core thin slice (#32): whisper.cpp built at the explicit x86-64 ISA baseline,
   # then every test, including the model-backed ones, which are `#[ignore]`d locally.
   native-core:
@@ -106,11 +116,9 @@ jobs:
       # Downloads on a cold cache; always verifies the commit and the SHA-256s.
       - run: cargo xtask core fetch
       - run: cargo test --locked --workspace -- --include-ignored
-      # #33: the core reference driver and the comparator, on Linux x86-64. The first judges
-      # the driver's output against the committed goldens; the second regenerates the goldens
-      # and fails if a single byte moved (the reference driver is deterministic on the runner).
+      # #33: the core reference driver and the comparator, on Linux x86-64. `--check` runs the
+      # driver, regenerates the goldens in memory and compares them byte for byte with the
+      # committed ones (a sealed version included), then judges the driver's output with the
+      # comparator. It writes nothing.
       - run: cargo xtask conformance fixtures --check
-      - run: cargo xtask conformance core
-      - run: cargo xtask conformance core --bless
-      - run: git diff --exit-code -- spec/conformance
-      - run: git status --porcelain spec/conformance | grep . && exit 1 || true
+      - run: cargo xtask conformance core --check

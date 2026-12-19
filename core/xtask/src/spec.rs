@@ -111,6 +111,7 @@ fn check_conformance(
         return vec!["conformance: the case or transcript schema is missing".into()];
     };
     let mut ids = Vec::new();
+    let mut golden_cases = Vec::new();
     let mut likes = Vec::new();
     let mut named_fixtures = std::collections::BTreeSet::new();
     for group in subdirs(&dir.join("cases")) {
@@ -132,8 +133,22 @@ fn check_conformance(
             if let Some(id) = case["id"].as_str() {
                 ids.push(id.to_string());
             }
+            if case["expect"]["golden"] == true {
+                if let Some(id) = case["id"].as_str() {
+                    golden_cases.push(id.to_string());
+                }
+            }
             if let Some(l) = case["expect"]["like"].as_str() {
                 likes.push((label.clone(), l.to_string()));
+                // ADR 0008: a tolerance class only where bytes legitimately move.
+                let requires_decoder = case["requires"]
+                    .as_array()
+                    .is_some_and(|r| r.iter().any(|t| t == "external_decoder"));
+                if case["expect"]["class"] != "exact" && !requires_decoder {
+                    problems.push(format!(
+                        "{label}: a tolerance class other than exact is allowed only on cases requiring the external decoder (ADR 0008)"
+                    ));
+                }
             }
             if let Some(f) = case["input"]["fixture"].as_str() {
                 named_fixtures.insert((label, f.to_string()));
@@ -157,10 +172,13 @@ fn check_conformance(
             problems.push(format!("{label}: fixture {f} is not listed in FIXTURES.md"));
         }
     }
-    // Goldens: goldens/<core-version>/<target>/<case-id>.json, beside a MANIFEST.json.
+    // Goldens: goldens/<core-version>/<target>/<case-id>.json, beside a MANIFEST.json that
+    // records each golden's SHA-256. A hand-edited golden, released or not, fails here.
+    let manifest_v = validators.get("golden-manifest");
     for version in subdirs(&dir.join("goldens")) {
         for target in subdirs(&version) {
             let at = format!("goldens/{}/{}", file_name(&version), file_name(&target));
+            let mut present = Vec::new();
             for g in sorted(&target, ".json").unwrap_or_default() {
                 let n = file_name(&g);
                 if n == "MANIFEST.json" {
@@ -177,13 +195,62 @@ fn check_conformance(
                 if !ids.iter().any(|i| i == id) {
                     problems.push(format!("{at}/{n}: no such case"));
                 }
+                present.push(id.to_string());
             }
-            if !target.join("MANIFEST.json").is_file() {
-                problems.push(format!("{at}: no MANIFEST.json"));
+            let manifest = match load(&target.join("MANIFEST.json")) {
+                Ok(m) => m,
+                Err(_) => {
+                    problems.push(format!("{at}: no MANIFEST.json"));
+                    continue;
+                }
+            };
+            if let Some(mv) = manifest_v {
+                if !mv.is_valid(&manifest) {
+                    problems.push(format!(
+                        "{at}/MANIFEST.json: {}",
+                        first_error(mv, &manifest)
+                    ));
+                    continue;
+                }
+            }
+            if manifest["core_version"] != file_name(&version).as_str()
+                || manifest["target"] != file_name(&target).as_str()
+            {
+                problems.push(format!(
+                    "{at}/MANIFEST.json: core_version and target must match the directory (core_version, target)"
+                ));
+            }
+            let recorded = manifest["goldens"].as_object().cloned().unwrap_or_default();
+            for id in &present {
+                match (recorded.get(id).and_then(|h| h.as_str()), fs::read(target.join(format!("{id}.json")))) {
+                    (Some(h), Ok(bytes)) if sha256_hex(&bytes) == h => {}
+                    (Some(_), _) => problems.push(format!(
+                        "{at}/{id}.json: its SHA-256 differs from MANIFEST.json (a golden is never edited by hand)"
+                    )),
+                    (None, _) => problems.push(format!("{at}/{id}.json: not recorded in MANIFEST.json")),
+                }
+            }
+            for id in recorded.keys().filter(|k| !present.contains(k)) {
+                problems.push(format!(
+                    "{at}/{id}.json: recorded in MANIFEST.json but missing"
+                ));
+            }
+            if manifest["released"] != true {
+                for id in golden_cases.iter().filter(|c| !present.contains(c)) {
+                    problems.push(format!("{at}: no golden for case '{id}'; run `cargo xtask conformance core --bless`"));
+                }
             }
         }
     }
     problems
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 fn subdirs(dir: &Path) -> Vec<PathBuf> {
@@ -347,6 +414,131 @@ mod tests {
     const TRANSCRIPT: &str =
         r#"{"text":"","language":null,"language_probability":null,"duration_ms":0,"segments":[]}"#;
 
+    fn sha(text: &str) -> String {
+        use sha2::{Digest, Sha256};
+        Sha256::digest(text.as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    fn manifest(released: bool, goldens: &[(&str, &str)]) -> String {
+        let g: Vec<String> = goldens
+            .iter()
+            .map(|(id, t)| format!("\"{id}\":\"{}\"", sha(t)))
+            .collect();
+        format!(
+            r#"{{"core_version":"0.0.0","engine_commit":"{}","target":"t","released":{released},"models":{{}},"fixtures":{{}},"goldens":{{{}}}}}"#,
+            "0".repeat(40),
+            g.join(",")
+        )
+    }
+
+    fn goldens_tree(name: &str, released: bool, golden: &str, recorded: &str) -> PathBuf {
+        with_real_schemas(
+            name,
+            &[
+                ("conformance/cases/engine/a.json", CASE),
+                ("conformance/fixtures/FIXTURES.md", "- `f.wav`: x"),
+                ("conformance/fixtures/f.wav", "RIFF"),
+                ("conformance/goldens/0.0.0/t/a.json", golden),
+                (
+                    "conformance/goldens/0.0.0/t/MANIFEST.json",
+                    &manifest(released, &[("a", recorded)]),
+                ),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_golden_that_no_longer_matches_its_manifest_hash_is_reported() {
+        for released in [true, false] {
+            let root = goldens_tree("hash", released, TRANSCRIPT, "something else");
+            let p = check(&root).join("\n");
+            assert!(
+                p.contains("goldens/0.0.0/t/a.json") && p.contains("SHA-256"),
+                "{p}"
+            );
+        }
+        assert_eq!(
+            check(&goldens_tree("hash-ok", true, TRANSCRIPT, TRANSCRIPT)),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn a_manifest_that_breaks_its_schema_or_its_path_is_reported() {
+        let root = with_real_schemas(
+            "manifest-bad",
+            &[
+                ("conformance/cases/engine/a.json", CASE),
+                ("conformance/fixtures/FIXTURES.md", "- `f.wav`: x"),
+                ("conformance/fixtures/f.wav", "RIFF"),
+                ("conformance/goldens/0.0.0/t/a.json", TRANSCRIPT),
+                (
+                    "conformance/goldens/0.0.0/t/MANIFEST.json",
+                    r#"{"released":"yes"}"#,
+                ),
+                ("conformance/goldens/0.0.1/t/a.json", TRANSCRIPT),
+                (
+                    "conformance/goldens/0.0.1/t/MANIFEST.json",
+                    &manifest(false, &[("a", TRANSCRIPT)]),
+                ),
+            ],
+        );
+        let p = check(&root).join("\n");
+        assert!(p.contains("goldens/0.0.0/t/MANIFEST.json"), "{p}");
+        assert!(
+            p.contains("goldens/0.0.1/t") && p.contains("core_version"),
+            "{p}"
+        );
+    }
+
+    #[test]
+    fn an_unreleased_goldens_dir_needs_a_golden_for_every_golden_case() {
+        let root = with_real_schemas(
+            "missing-golden",
+            &[
+                ("conformance/cases/engine/a.json", CASE),
+                ("conformance/fixtures/FIXTURES.md", "- `f.wav`: x"),
+                ("conformance/fixtures/f.wav", "RIFF"),
+                (
+                    "conformance/goldens/0.0.0/t/MANIFEST.json",
+                    &manifest(false, &[]),
+                ),
+            ],
+        );
+        let p = check(&root).join("\n");
+        assert!(p.contains("no golden for case 'a'"), "{p}");
+    }
+
+    #[test]
+    fn a_tolerance_class_is_allowed_only_on_like_cases_requiring_the_external_decoder() {
+        let like = |extra: &str, class: &str| {
+            format!(
+                r#"{{"id":"b","spec":"x","since":"1.0","input":{{"kind":"file","fixture":"f.wav"}},"options":{{"model":"base","threads":4}}{extra},"expect":{{"like":"a","class":"{class}"}}}}"#
+            )
+        };
+        for (extra, class, ok) in [
+            ("", "exact", true),
+            ("", "same-words", false),
+            (r#","requires":["external_decoder"]"#, "wer:0.1", true),
+            (r#","requires":["external_decoder"]"#, "same-words", true),
+        ] {
+            let root = with_real_schemas(
+                "tolerance",
+                &[
+                    ("conformance/cases/engine/a.json", CASE),
+                    ("conformance/cases/engine/b.json", &like(extra, class)),
+                    ("conformance/fixtures/FIXTURES.md", "- `f.wav`: x"),
+                    ("conformance/fixtures/f.wav", "RIFF"),
+                ],
+            );
+            let p = check(&root).join("\n");
+            assert_eq!(!p.contains("external decoder"), ok, "{extra} {class}: {p}");
+        }
+    }
+
     #[test]
     fn a_consistent_conformance_tree_passes() {
         let root = with_real_schemas(
@@ -356,7 +548,10 @@ mod tests {
                 ("conformance/fixtures/FIXTURES.md", "- `f.wav`: x"),
                 ("conformance/fixtures/f.wav", "RIFF"),
                 ("conformance/goldens/0.0.0/t/a.json", TRANSCRIPT),
-                ("conformance/goldens/0.0.0/t/MANIFEST.json", "{}"),
+                (
+                    "conformance/goldens/0.0.0/t/MANIFEST.json",
+                    &manifest(false, &[("a", TRANSCRIPT)]),
+                ),
             ],
         );
         assert_eq!(check(&root), Vec::<String>::new());

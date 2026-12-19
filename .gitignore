@@ -33,6 +33,9 @@ docs/planning/prototypes/**/manylinux-out/
 .vscode/
 
 # The generated conformance fixtures are committed: small, deterministic, and reproducible
-# from core/conformance/src/fixtures.rs (cargo xtask conformance fixtures).
-!spec/conformance/fixtures/*.wav
+# from core/conformance/src/fixtures.rs (cargo xtask conformance fixtures). Named one by one,
+# so that a fetched fixture such as jfk.wav stays ignored.
+!spec/conformance/fixtures/silence_5s.wav
+!spec/conformance/fixtures/short_50ms.wav
+!spec/conformance/fixtures/zero_length.wav
 !spec/conformance/fixtures/junk.bin

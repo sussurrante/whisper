@@ -66,3 +66,17 @@ fn arrays_compare_in_order_and_by_length() {
     assert!(equal(&j("[1,2]"), &j("[2,1]")).is_err());
     assert!(equal(&j("[1,2]"), &j("[1,2,3]")).is_err());
 }
+
+#[test]
+fn numbers_compare_as_f64_so_big_integers_and_negative_zero_collapse() {
+    // Documented in spec/conformance.md: above 2^53 distinct integers compare equal, and -0 equals 0.
+    assert_eq!(
+        equal(
+            &j(r#"{"n":9007199254740992}"#),
+            &j(r#"{"n":9007199254740993}"#)
+        ),
+        Ok(())
+    );
+    assert_eq!(equal(&j(r#"{"n":0}"#), &j(r#"{"n":-0}"#)), Ok(()));
+    assert_eq!(equal(&j(r#"{"n":0.0}"#), &j(r#"{"n":-0.0}"#)), Ok(()));
+}

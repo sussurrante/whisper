@@ -877,7 +877,9 @@ name = "sussurrante-whisper-conformance"
 version = "0.0.0"
 dependencies = [
  "caseless",
+ "jsonschema",
  "regex",
+ "serde",
  "serde_json",
  "tempfile",
  "unicode-normalization",

@@ -24,11 +24,20 @@ impl Class {
             "same-words" => Ok(Class::SameWords),
             _ => s
                 .strip_prefix("wer:")
+                .filter(|x| is_decimal(x))
                 .and_then(|x| x.parse::<f64>().ok())
-                .filter(|x| x.is_finite() && *x >= 0.0 && !s.ends_with('.'))
                 .map(Class::Wer)
                 .ok_or_else(|| format!("unknown tolerance class '{s}'")),
         }
+    }
+}
+
+/// The case schema's pattern for the number in `wer:<x>`: `[0-9]+(\.[0-9]+)?`.
+fn is_decimal(x: &str) -> bool {
+    let digits = |p: &str| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit());
+    match x.split_once('.') {
+        Some((a, b)) => digits(a) && digits(b),
+        None => digits(x),
     }
 }
 

@@ -91,11 +91,20 @@ enum ConformanceTask {
     /// Run the core reference driver, then judge its output against the committed goldens
     Core {
         /// Regenerate this core version's goldens for this target (the only way a golden is written)
-        #[arg(long, conflicts_with = "seal")]
+        #[arg(long, conflicts_with_all = ["seal", "check"])]
         bless: bool,
-        /// Mark this core version's goldens released: they become immutable
+        /// Regenerate in memory and compare byte for byte with the committed goldens, writing nothing (works on a sealed version)
         #[arg(long)]
+        check: bool,
+        /// Mark this core version's goldens released: they become immutable
+        #[arg(long, conflicts_with = "check")]
         seal: bool,
+    },
+    /// Fail if a core version sealed on the base commit has any golden or manifest changed since
+    Sealed {
+        /// The commit to compare with (default: the merge-base with origin/main)
+        #[arg(long)]
+        base: Option<String>,
     },
     /// Write the generated fixtures under spec/conformance/fixtures, or verify them
     Fixtures {
@@ -181,8 +190,11 @@ fn main() -> ExitCode {
             task: CoreTask::Build,
         } => "core build".to_string(),
         Command::Conformance { task } => match task {
-            ConformanceTask::Core { bless, seal } => {
-                return finish("conformance core", conformance::core(bless, seal))
+            ConformanceTask::Core { bless, check, seal } => {
+                return finish("conformance core", conformance::core(bless, check, seal))
+            }
+            ConformanceTask::Sealed { base } => {
+                return finish("conformance sealed", conformance::sealed(base))
             }
             ConformanceTask::Fixtures { check } => {
                 return finish("conformance fixtures", conformance::fixtures(check))

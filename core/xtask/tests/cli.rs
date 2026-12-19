@@ -90,3 +90,11 @@ fn conformance_help_lists_core_and_fixtures() {
         assert!(help.contains(name), "{help}");
     }
 }
+
+#[test]
+fn check_conflicts_with_bless_and_seal() {
+    for other in ["--bless", "--seal"] {
+        let out = xtask(&["conformance", "core", "--check", other]);
+        assert_eq!(out.status.code(), Some(2), "{other}");
+    }
+}

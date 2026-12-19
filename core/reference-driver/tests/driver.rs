@@ -115,7 +115,15 @@ fn bless_refuses_a_released_core_versions_goldens() {
     let d = scratch();
     let dir = goldens_dir(d.path());
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("MANIFEST.json"), r#"{"released": true}"#).unwrap();
+    let h = "a".repeat(64);
+    fs::write(
+        dir.join("MANIFEST.json"),
+        format!(
+            r#"{{"core_version":"0.0.0","engine_commit":"{}","target":"linux-x86_64-v3","released":true,"models":{{}},"fixtures":{{}},"goldens":{{"short":"{h}"}}}}"#,
+            "0".repeat(40)
+        ),
+    )
+    .unwrap();
     fs::write(dir.join("short.json"), "keep").unwrap();
     let o = run(d.path(), &["--bless"], "out.jsonl");
     assert!(!o.status.success());
@@ -175,4 +183,106 @@ fn a_case_the_driver_cannot_run_yet_is_a_loud_failure_not_a_skip() {
     let o = run(d.path(), &[], "out.jsonl");
     assert!(!o.status.success());
     assert!(text(&o).contains("abort"), "{}", text(&o));
+}
+
+#[test]
+fn bless_refuses_an_existing_goldens_dir_whose_manifest_is_missing_or_unparseable() {
+    for manifest in [None, Some("{not json")] {
+        let d = scratch();
+        let dir = goldens_dir(d.path());
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("short.json"), "keep").unwrap();
+        if let Some(m) = manifest {
+            fs::write(dir.join("MANIFEST.json"), m).unwrap();
+        }
+        for flag in ["--bless", "--seal", "--check"] {
+            let o = run(d.path(), &[flag], "out.jsonl");
+            assert!(!o.status.success(), "{flag} with manifest {manifest:?}");
+            assert!(text(&o).contains("MANIFEST.json"), "{}", text(&o));
+        }
+        assert_eq!(fs::read(dir.join("short.json")).unwrap(), b"keep");
+    }
+}
+
+fn sha(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn the_manifest_records_each_goldens_hash_and_the_loaded_models_real_hash() {
+    let d = scratch();
+    assert!(run(d.path(), &["--bless"], "out.jsonl").status.success());
+    let dir = goldens_dir(d.path());
+    let m: serde_json::Value =
+        serde_json::from_slice(&fs::read(dir.join("MANIFEST.json")).unwrap()).unwrap();
+    assert_eq!(m["released"], false);
+    for id in ["short", "empty"] {
+        let bytes = fs::read(dir.join(format!("{id}.json"))).unwrap();
+        assert_eq!(m["goldens"][id], sha(&bytes).as_str(), "{id}");
+    }
+    assert_eq!(m["goldens"].as_object().unwrap().len(), 2);
+    let model = std::env::var_os("SUSSURRANTE_WHISPER_CACHE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            PathBuf::from(std::env::var_os("HOME").unwrap()).join(".cache/sussurrante-whisper")
+        })
+        .join("models/ggml-base.bin");
+    assert_eq!(m["models"]["base"], sha(&fs::read(model).unwrap()).as_str());
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn a_model_whose_bytes_differ_from_the_registry_is_a_failure() {
+    let d = scratch();
+    let mut registry: serde_json::Value =
+        serde_json::from_slice(&fs::read(repo().join("spec/registry.json")).unwrap()).unwrap();
+    for m in registry["models"].as_array_mut().unwrap() {
+        if m["id"] == "base" {
+            m["sha256"] = "0".repeat(64).into();
+        }
+    }
+    let reg = d.path().join("registry.json");
+    fs::write(&reg, registry.to_string()).unwrap();
+    let o = run(
+        d.path(),
+        &["--bless", "--registry", reg.to_str().unwrap()],
+        "out.jsonl",
+    );
+    assert!(!o.status.success());
+    assert!(
+        text(&o).contains("sha256") || text(&o).contains("SHA-256"),
+        "{}",
+        text(&o)
+    );
+}
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn check_regenerates_without_writing_and_works_on_a_sealed_version() {
+    let d = scratch();
+    assert!(run(d.path(), &["--bless"], "out.jsonl").status.success());
+    let dir = goldens_dir(d.path());
+    let before = snapshot(&dir);
+    let o = run(d.path(), &["--check"], "check.jsonl");
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(snapshot(&dir), before, "--check must not write");
+    // Sealed: the manifest says released, and the goldens must still be reproduced.
+    assert!(run(d.path(), &["--seal"], "out.jsonl").status.success());
+    let sealed = snapshot(&dir);
+    let o = run(d.path(), &["--check"], "check.jsonl");
+    assert!(o.status.success(), "{}", text(&o));
+    assert_eq!(snapshot(&dir), sealed);
+    // A tampered golden fails the check, and the message names it.
+    fs::write(dir.join("short.json"), "{\"text\":\"x\"}\n").unwrap();
+    let o = run(d.path(), &["--check"], "check.jsonl");
+    assert!(!o.status.success());
+    assert!(text(&o).contains("short.json"), "{}", text(&o));
+    // So does a golden that is missing.
+    fs::remove_file(dir.join("empty.json")).unwrap();
+    assert!(text(&run(d.path(), &["--check"], "check.jsonl")).contains("empty.json"));
 }

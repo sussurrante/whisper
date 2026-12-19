@@ -5,6 +5,8 @@
 //! accepted only on a `like` case that requires the external decoder, which is where bytes
 //! legitimately move.
 use crate::exact;
+use crate::schemas;
+use crate::strict;
 use crate::tolerance::{self, Class};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -149,11 +151,7 @@ enum Line {
     Bad(String),
 }
 
-fn parse_line(raw: &str, package: &str, case: Option<&Case>) -> (String, Line) {
-    let v: Value = match serde_json::from_str(raw) {
-        Ok(v) => v,
-        Err(e) => return ("?".into(), Line::Bad(format!("not JSON: {e}"))),
-    };
+fn parse_line(v: Value, package: &str, case: Option<&Case>) -> (String, Line) {
     let Some(obj) = v.as_object() else {
         return ("?".into(), Line::Bad("not an object".into()));
     };
@@ -163,6 +161,9 @@ fn parse_line(raw: &str, package: &str, case: Option<&Case>) -> (String, Line) {
         .unwrap_or("?")
         .to_string();
     let bad = |m: String| (id.clone(), Line::Bad(m));
+    if let Err(e) = schemas::check_driver_line(&v) {
+        return bad(format!("not a valid driver output line: {e}"));
+    }
     let has = |k: &str| obj.contains_key(k);
     let (second, allowed): (&str, &[&str]) = if has("envelope") {
         ("envelope", &["case", "package", "adapter", "envelope"])
@@ -220,18 +221,36 @@ fn parse_line(raw: &str, package: &str, case: Option<&Case>) -> (String, Line) {
 pub fn judge(cases: &[Case], goldens_dir: &Path, package: &str, lines: &str) -> Report {
     let by_id: BTreeMap<&str, &Case> = cases.iter().map(|c| (c.id.as_str(), c)).collect();
     let mut parsed: BTreeMap<String, Vec<Line>> = BTreeMap::new();
-    for raw in lines.lines().filter(|l| !l.trim().is_empty()) {
-        let id_guess = serde_json::from_str::<Value>(raw)
-            .ok()
-            .and_then(|v| v["case"].as_str().map(String::from));
+    let mut unparseable: Vec<(usize, String)> = Vec::new();
+    for (n, raw) in lines
+        .lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty())
+    {
+        // A lenient parse finds the case; the strict one then rejects duplicate keys.
+        let lenient: Value = match serde_json::from_str(raw) {
+            Ok(v) => v,
+            Err(e) => {
+                unparseable.push((n + 1, format!("not JSON: {e}")));
+                continue;
+            }
+        };
+        let id_guess = lenient["case"].as_str().map(String::from);
         let case = id_guess.as_deref().and_then(|i| by_id.get(i).copied());
-        let (id, line) = parse_line(raw, package, case);
+        let (id, line) = match strict::parse(raw) {
+            Ok(v) => parse_line(v, package, case),
+            Err(e) => (id_guess.unwrap_or_else(|| "?".into()), Line::Bad(e)),
+        };
         parsed.entry(id).or_default().push(line);
     }
+    let missing = match unparseable.first() {
+        Some((n, e)) => format!("no driver output line (line {n} of the output: {e})"),
+        None => "no driver output line".to_string(),
+    };
     let mut outcomes = Vec::new();
     for case in cases {
         let o = match parsed.get(&case.id).map(Vec::as_slice) {
-            None | Some([]) => Outcome::Fail("no driver output line".into()),
+            None | Some([]) => Outcome::Fail(missing.clone()),
             Some([_, _, ..]) => Outcome::Fail("more than one driver output line".into()),
             Some([Line::Bad(m)]) => Outcome::Fail(m.clone()),
             Some([Line::Skip(o)]) => o.clone(),
@@ -241,6 +260,9 @@ pub fn judge(cases: &[Case], goldens_dir: &Path, package: &str, lines: &str) -> 
             },
         };
         outcomes.push((case.id.clone(), o));
+    }
+    for (n, e) in &unparseable {
+        outcomes.push((format!("line {n}"), Outcome::Fail(e.clone())));
     }
     let known: BTreeSet<&str> = by_id.keys().copied().collect();
     for id in parsed.keys().filter(|i| !known.contains(i.as_str())) {

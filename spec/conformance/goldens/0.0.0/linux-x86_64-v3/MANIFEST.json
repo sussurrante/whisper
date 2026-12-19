@@ -2,7 +2,7 @@
   "core_version": "0.0.0",
   "engine_commit": "96ec4d9823e9d0211944172da35f9f29134af990",
   "target": "linux-x86_64-v3",
-  "released": false,
+  "released": true,
   "models": {
     "base": "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"
   },
@@ -12,5 +12,13 @@
     "short_50ms.wav": "aa66a0dbee4a8baf39e5f80b438208dfb3a94a8cba2c409d1a2ead89963b78fc",
     "silence_5s.wav": "262d1f34f300560a4c82ba8127ddea9e1d72946f187fdbd3e8f70ee096077aec",
     "zero_length.wav": "ba584a378b11d9e9c98736fd8c256fe1453a84ee4139416d24b07acff424f0fb"
+  },
+  "goldens": {
+    "en_clean": "5299fe72e138522be1a6a281f2dae823b710660bb51c563ee855831a62670ede",
+    "en_clean_lang_en": "f756bce69cd93df41af729522bc2d171314dcd46aaf0ef9d8f11611334fce528",
+    "short_50ms": "f17534f33be27783507fbacc3653e19b2e851cf41bb95b059d4e8c45b47766bf",
+    "short_50ms_lang_de": "93284a277c1d200024a2864f41673c024dea0f58ea7271973969c96705e298ad",
+    "silence_5s": "99c8738eaea53e25d9b45967516b395e00c42c643589403ded089dc8717cbf62",
+    "zero_length": "cff007a725bbce688d27745c49ca1b610df102889d7f63326a385c749a162539"
   }
 }

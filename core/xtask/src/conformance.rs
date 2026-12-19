@@ -64,7 +64,7 @@ fn driver(root: &Path, extra: &[&str]) -> Command {
     c
 }
 
-pub fn core(bless: bool, seal: bool) -> Result<(), String> {
+pub fn core(bless: bool, check: bool, seal: bool) -> Result<(), String> {
     let root = crate::root::find_root()?;
     let out = root.join("target/conformance/core.jsonl");
     let out_s = out.display().to_string();
@@ -85,6 +85,9 @@ pub fn core(bless: bool, seal: bool) -> Result<(), String> {
     if bless {
         args.push("--bless");
     }
+    if check {
+        args.push("--check");
+    }
     run(driver(&root, &args))?;
     let dir = run(driver(&root, &["--print-goldens-dir"]))?;
     let goldens = PathBuf::from(String::from_utf8_lossy(&dir.stdout).trim());
@@ -96,5 +99,71 @@ pub fn core(bless: bool, seal: bool) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!("{} case(s) failed", report.failures()))
+    }
+}
+
+/// A core version whose manifest says `released: true` on the base commit is immutable: no
+/// file under its goldens directory may differ from the base, in the working tree. Sealing a
+/// version (flipping `released` in this change) is allowed, because it was not sealed on the
+/// base.
+pub fn sealed(base: Option<String>) -> Result<(), String> {
+    let root = crate::root::find_root()?;
+    let git = |args: &[&str]| -> Result<String, String> {
+        let o = Command::new("git")
+            .current_dir(&root)
+            .args(args)
+            .output()
+            .map_err(|e| format!("git: {e}"))?;
+        if o.status.success() {
+            Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+        } else {
+            Err(format!(
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&o.stderr).trim()
+            ))
+        }
+    };
+    let base = match base {
+        Some(b) => b,
+        None => git(&["merge-base", "HEAD", "origin/main"])?
+            .trim()
+            .to_string(),
+    };
+    let tree = git(&[
+        "ls-tree",
+        "-r",
+        "--name-only",
+        &base,
+        "--",
+        "spec/conformance/goldens",
+    ])?;
+    let mut problems = Vec::new();
+    let mut sealed_dirs = 0;
+    for path in tree.lines().filter(|p| p.ends_with("/MANIFEST.json")) {
+        let manifest: serde_json::Value =
+            serde_json::from_str(&git(&["show", &format!("{base}:{path}")])?)
+                .map_err(|e| format!("{base}:{path}: {e}"))?;
+        if manifest["released"] != true {
+            continue;
+        }
+        sealed_dirs += 1;
+        let dir = path.trim_end_matches("MANIFEST.json");
+        let changed = git(&["diff", "--name-status", &base, "--", dir])?;
+        let untracked = git(&["ls-files", "--others", "--exclude-standard", "--", dir])?;
+        for line in changed.lines().chain(untracked.lines().map(|l| l.trim())) {
+            problems.push(format!("{dir}: {line}"));
+        }
+    }
+    if problems.is_empty() {
+        println!(
+            "sealed goldens unchanged ({sealed_dirs} sealed director{})",
+            if sealed_dirs == 1 { "y" } else { "ies" }
+        );
+        Ok(())
+    } else {
+        Err(format!(
+            "goldens of a released core version changed since {base} (they are immutable):\n  {}",
+            problems.join("\n  ")
+        ))
     }
 }

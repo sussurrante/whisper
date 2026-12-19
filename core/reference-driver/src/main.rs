@@ -5,7 +5,11 @@
 //! is also the only tool that writes goldens (`--bless`), so no golden is ever hand-edited.
 //!
 //! reference_driver --cases <dir> --fixtures <dir> --registry <registry.json>
-//!                  --goldens-root <dir> --out <file.jsonl> [--bless] [--seal] [--print-goldens-dir]
+//!                  --goldens-root <dir> --out <file.jsonl> [--bless | --seal | --check] [--print-goldens-dir]
+//!
+//! `--check` regenerates the goldens in memory and compares them byte for byte with the
+//! committed ones, writing nothing: it works on a sealed core version too, because a core
+//! patch must reproduce the sealed goldens exactly.
 //!
 //! Goldens go to `<goldens-root>/<core-version>/<target>/<case-id>.json` (the Transcript
 //! exactly as the core wrote it, one trailing newline) beside a `MANIFEST.json`.
@@ -32,6 +36,7 @@ struct Args {
     out: Option<PathBuf>,
     bless: bool,
     seal: bool,
+    check: bool,
     print_goldens_dir: bool,
 }
 
@@ -52,6 +57,7 @@ fn parse_args() -> Result<Args, String> {
             "--out" => a.out = Some(val()?),
             "--bless" => a.bless = true,
             "--seal" => a.seal = true,
+            "--check" => a.check = true,
             "--print-goldens-dir" => a.print_goldens_dir = true,
             other => return Err(format!("unknown argument '{other}'")),
         }
@@ -67,12 +73,17 @@ fn cache_root() -> PathBuf {
     }
 }
 
-fn sha256(path: &Path) -> Result<String, String> {
-    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(Sha256::digest(bytes)
+fn sha256_bytes(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
         .iter()
         .map(|b| format!("{b:02x}"))
-        .collect())
+        .collect()
+}
+
+fn sha256(path: &Path) -> Result<String, String> {
+    Ok(sha256_bytes(
+        &fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?,
+    ))
 }
 
 /// Registry ID -> (file in the model cache, SHA-256 from the registry).
@@ -113,13 +124,17 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
     let manifest_path = dir.join("MANIFEST.json");
-    let released = fs::read_to_string(&manifest_path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-        .is_some_and(|m| m["released"] == true);
+    let existing = read_manifest(&dir)?;
+    let released = existing.as_ref().is_some_and(|m| m["released"] == true);
     if (args.bless || args.seal) && released {
         return Err(format!(
             "core {CORE_VERSION} is released: its goldens for {TARGET} are immutable ({})",
+            dir.display()
+        ));
+    }
+    if (args.seal || args.check) && existing.is_none() {
+        return Err(format!(
+            "no goldens for core {CORE_VERSION} on {TARGET} at {}",
             dir.display()
         ));
     }
@@ -130,11 +145,7 @@ fn run() -> Result<(), String> {
     .map_err(|e| e.to_string())?;
 
     if args.seal {
-        let mut m: Value = serde_json::from_str(
-            &fs::read_to_string(&manifest_path)
-                .map_err(|e| format!("{}: {e}", manifest_path.display()))?,
-        )
-        .map_err(|e| e.to_string())?;
+        let mut m = existing.expect("checked above");
         m["released"] = Value::Bool(true);
         return write_json(&manifest_path, &m);
     }
@@ -169,16 +180,11 @@ fn run() -> Result<(), String> {
         fs::write(out, &lines).map_err(|e| format!("{}: {e}", out.display()))?;
     }
 
-    if args.bless {
-        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        for entry in fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
-            if entry.path().extension().is_some_and(|e| e == "json") {
-                fs::remove_file(entry.path()).map_err(|e| e.to_string())?;
-            }
-        }
-        for (id, bytes) in &goldens {
-            fs::write(dir.join(format!("{id}.json")), bytes).map_err(|e| e.to_string())?;
-        }
+    if args.bless || args.check {
+        let files: Vec<(String, Vec<u8>)> = goldens
+            .iter()
+            .map(|(id, b)| (format!("{id}.json"), b.clone().into_bytes()))
+            .collect();
         let manifest = json!({
             "core_version": CORE_VERSION,
             "engine_commit": ENGINE_COMMIT,
@@ -186,10 +192,96 @@ fn run() -> Result<(), String> {
             "released": false,
             "models": used_models,
             "fixtures": used_fixtures,
+            "goldens": files.iter().map(|(n, b)| (n.trim_end_matches(".json").to_string(), Value::String(sha256_bytes(b)))).collect::<Map<String, Value>>(),
         });
+        if args.check {
+            return compare_with_disk(&dir, &files, &manifest, &existing.expect("checked above"));
+        }
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        for entry in fs::read_dir(&dir).map_err(|e| e.to_string())?.flatten() {
+            if entry.path().extension().is_some_and(|e| e == "json") {
+                fs::remove_file(entry.path()).map_err(|e| e.to_string())?;
+            }
+        }
+        for (name, bytes) in &files {
+            fs::write(dir.join(name), bytes).map_err(|e| e.to_string())?;
+        }
         write_json(&manifest_path, &manifest)?;
     }
     Ok(())
+}
+
+/// The goldens directory, as `Some(manifest)`; `None` when there is nothing there yet. An
+/// existing, non-empty directory whose manifest is missing, unparseable or invalid is an
+/// error: sealing must never fail open.
+fn read_manifest(dir: &Path) -> Result<Option<Value>, String> {
+    let Ok(mut entries) = fs::read_dir(dir) else {
+        return Ok(None);
+    };
+    if entries.next().is_none() {
+        return Ok(None);
+    }
+    let path = dir.join("MANIFEST.json");
+    let text = fs::read_to_string(&path).map_err(|e| {
+        format!(
+            "{} exists but its MANIFEST.json is unreadable ({e}): {}",
+            dir.display(),
+            path.display()
+        )
+    })?;
+    let m: Value = serde_json::from_str(&text)
+        .map_err(|e| format!("{} is not valid JSON: {e}", path.display()))?;
+    conformance::schemas::check_manifest(&m).map_err(|e| {
+        format!(
+            "{} is not a valid goldens MANIFEST.json: {e}",
+            path.display()
+        )
+    })?;
+    Ok(Some(m))
+}
+
+/// Every difference between the regenerated goldens and the committed ones. The manifest is
+/// compared on everything but `released`, which the release (not the driver) decides.
+fn compare_with_disk(
+    dir: &Path,
+    files: &[(String, Vec<u8>)],
+    manifest: &Value,
+    committed: &Value,
+) -> Result<(), String> {
+    let mut problems = Vec::new();
+    for (name, bytes) in files {
+        match fs::read(dir.join(name)) {
+            Err(_) => problems.push(format!("{name}: missing from {}", dir.display())),
+            Ok(on_disk) if on_disk != *bytes => {
+                problems.push(format!("{name}: differs from the regenerated golden"))
+            }
+            Ok(_) => {}
+        }
+    }
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
+        let n = entry.file_name().to_string_lossy().into_owned();
+        if n.ends_with(".json") && n != "MANIFEST.json" && !files.iter().any(|(f, _)| *f == n) {
+            problems.push(format!("{n}: a golden no case expects"));
+        }
+    }
+    let strip = |m: &Value| {
+        let mut m = m.clone();
+        m.as_object_mut().map(|o| o.remove("released"));
+        m
+    };
+    if strip(manifest) != strip(committed) {
+        problems.push(
+            "MANIFEST.json: differs from the regenerated manifest (ignoring `released`)".into(),
+        );
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the committed goldens are not reproduced:\n  {}",
+            problems.join("\n  ")
+        ))
+    }
 }
 
 fn write_json(path: &Path, v: &Value) -> Result<(), String> {
@@ -272,6 +364,13 @@ fn run_case(
         .to_string();
     if !models.contains_key(&model_id) {
         let (path, sha) = registry_model(registry, &model_id)?;
+        let actual = sha256(&path)?;
+        if actual != sha {
+            return Err(format!(
+                "model '{model_id}' at {} has SHA-256 {actual}, but the registry says {sha}",
+                path.display()
+            ));
+        }
         let model = Model::load(&path).map_err(|e| {
             format!(
                 "loading '{model_id}' from {}: {e} (cargo xtask core fetch)",

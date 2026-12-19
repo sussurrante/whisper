@@ -1,0 +1,13 @@
+{
+  "core_version": "0.1.0",
+  "engine_commit": "96ec4d9823e9d0211944172da35f9f29134af990",
+  "target": "linux-x86_64-v3",
+  "released": false,
+  "models": {
+    "base": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "fixtures": {
+    "jfk.wav": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "goldens": {}
+}

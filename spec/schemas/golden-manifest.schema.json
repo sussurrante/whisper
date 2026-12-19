@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sussurrante.github.io/whisper/spec/schemas/golden-manifest.schema.json",
+  "title": "Goldens manifest",
+  "description": "MANIFEST.json beside the goldens of one Native core version and target (spec/conformance/goldens/<core-version>/<target>/). Written only by the core reference driver. `released` becomes true when the core version is released, after which the directory is immutable; `goldens` holds the SHA-256 of each golden file, so a sealed directory can be verified.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["core_version", "engine_commit", "target", "released", "models", "fixtures", "goldens"],
+  "properties": {
+    "core_version": { "type": "string", "minLength": 1 },
+    "engine_commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
+    "target": { "type": "string", "minLength": 1 },
+    "released": { "type": "boolean" },
+    "models": {
+      "description": "Model ID to the SHA-256 of the model file the reference driver loaded (equal to the registry's).",
+      "$ref": "#/$defs/hashes"
+    },
+    "fixtures": {
+      "description": "Fixture file name to its SHA-256.",
+      "$ref": "#/$defs/hashes"
+    },
+    "goldens": {
+      "description": "Case id to the SHA-256 of its golden file's bytes.",
+      "$ref": "#/$defs/hashes"
+    }
+  },
+  "$defs": {
+    "hashes": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+    }
+  }
+}
