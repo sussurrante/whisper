@@ -82,7 +82,8 @@ fn the_schema_rejects_a_default_with_a_slash() {
 
 #[test]
 fn the_schema_rejects_malformed_checksums_sizes_and_revisions() {
-    let cases: Vec<(&str, Box<dyn Fn(&mut Value)>)> = vec![
+    type Change = Box<dyn Fn(&mut Value)>;
+    let cases: Vec<(&str, Change)> = vec![
         (
             "sha1-length digest",
             Box::new(|m| m["sha256"] = json!("a".repeat(40))),
