@@ -1,0 +1,11 @@
+== off
+{"parent_first":"3fbef7b5b5cc","ok":true,"threads_after":1}
+{"child_done":true,"same_as_parent":true,"ms":1595}
+{"child_completed":true,"waited_ms":1701,"exit":0}
+== libomp
+{"parent_first":"3fbef7b5b5cc","ok":true,"threads_after":4}
+{"child_done":true,"same_as_parent":true,"ms":1555}
+{"child_completed":true,"waited_ms":1601,"exit":0}
+== gomp
+{"parent_first":"3fbef7b5b5cc","ok":true,"threads_after":4}
+{"child_completed":false,"waited_ms":40042,"exit":"killed after timeout"}

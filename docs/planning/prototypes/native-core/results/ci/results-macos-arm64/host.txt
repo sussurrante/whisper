@@ -1,0 +1,9 @@
+Apple M2 Pro (Virtual)
+5
+ProductName:		macOS
+ProductVersion:		15.8.3
+BuildVersion:		24H241
+Apple clang version 17.0.0 (clang-1700.0.13.5)
+cmake version 4.5.1
+rustc 1.100.1 (20ddd0171 2026-11-25)
+build_seconds=38

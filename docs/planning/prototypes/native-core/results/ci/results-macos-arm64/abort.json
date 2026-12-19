@@ -1,0 +1,3 @@
+
+Deprecated: Calling FFI::new() statically is deprecated in /Users/runner/work/whisper-determinism-scratch/whisper-determinism-scratch/php/harness.php on line 22
+{"ok":false,"error":{"code":"aborted","message":"aborted (whisper_full rc=-3)"}}

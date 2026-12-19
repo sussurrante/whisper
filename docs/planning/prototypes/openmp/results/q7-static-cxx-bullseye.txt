@@ -1,0 +1,14 @@
+--- manylinux dyn on bullseye:
+{"load_ms":100}
+{"progress":0}
+{"progress":100}
+ffi result == ubuntu OMP-off
+cli result == ubuntu OMP-off
+{"child_completed":true,"waited_ms":1701,"exit":0}
+--- manylinux static on bullseye:
+{"load_ms":89}
+{"progress":0}
+{"progress":100}
+ffi result == ubuntu OMP-off
+cli result == ubuntu OMP-off
+{"child_completed":true,"waited_ms":1501,"exit":0}

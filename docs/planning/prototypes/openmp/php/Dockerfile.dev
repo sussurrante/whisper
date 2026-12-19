@@ -1,0 +1,2 @@
+FROM wsp-omp-php
+RUN apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc libomp5-18 libomp-18-dev >/dev/null && rm -rf /var/lib/apt/lists/*

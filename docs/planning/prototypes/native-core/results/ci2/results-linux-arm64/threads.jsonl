@@ -1,0 +1,4 @@
+{"threads": 1, "infer_ms": 16650, "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."}
+{"threads": 2, "infer_ms": 8514, "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."}
+{"threads": 4, "infer_ms": 32588, "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."}
+{"threads": 8, "infer_ms": 67435, "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."}

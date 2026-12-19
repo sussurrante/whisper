@@ -1,0 +1,10 @@
+# static libomp 20.1.8 cdylib + a second OpenMP runtime in the same php process (KMP_DUPLICATE_LIB_OK unset), base/en_clean/t4
+libomp(static, 20) + libother_gomp.so (libgomp.so.1), other used before transcribe : ok, hash 3fbef7b5b5cc, other_sum ok
+libomp(static, 20) + libother_gomp.so, other used after transcribe                  : ok
+libomp(static, 20) + libother_llvmomp.so (Ubuntu libomp.so.5 = LLVM 18), before     : ok
+libomp(static, 20) + libother_llvmomp.so (LLVM 18), after                            : ok
+libomp(static, 20) + libomp20.so (shared LLVM 20.1.8 libomp.so), before             : ok
+libomp(static, 20) + libomp20.so (shared LLVM 20.1.8), after                         : ok
+two copies of the libomp-static cdylib (copy renamed) in one process, unset          : copy1 transcribes ok; loading/using copy2 ->
+    OMP: Error #15: Initializing libomp.a, but found libomp.a already initialized.   (process dies, docker exit 139)
+two copies, KMP_DUPLICATE_LIB_OK=TRUE                                                : both ok, identical hash, 7 threads (4+3 workers)

@@ -1,0 +1,14 @@
+== en_clean.wav
+{'result': 'error', 'total_ms': 4351.4, 'first_poll_ms': 4351.1, 'vmhwm_kb': 237752, 'vmrss_kb': 237728} {'code': 'aborted', 'message': 'aborted (whisper_full rc=-3)'}
+== en_long_3m.wav
+{'result': 'error', 'total_ms': 4781.0, 'first_poll_ms': 4780.5, 'vmhwm_kb': 253700, 'vmrss_kb': 242920} {'code': 'aborted', 'message': 'aborted (whisper_full rc=-3)'}
+== en_30m_16k.wav
+{'result': 'error', 'total_ms': 8297.3, 'first_poll_ms': 8291.2, 'vmhwm_kb': 477512, 'vmrss_kb': 293624} {'code': 'aborted', 'message': 'aborted (whisper_full rc=-3)'}
+== en_60m_16k.wav
+{'result': 'error', 'total_ms': 11063.2, 'first_poll_ms': 11050.9, 'vmhwm_kb': 758784, 'vmrss_kb': 349892} {'code': 'aborted', 'message': 'aborted (whisper_full rc=-3)'}
+== en_clean_44k_stereo.mp3
+{'result': 'error', 'total_ms': 4806.9, 'first_poll_ms': 4806.8, 'vmhwm_kb': 238244, 'vmrss_kb': 238004} {'code': 'aborted', 'message': 'aborted (whisper_full rc=-3)'}
+== en_3m_44k_stereo.mp3
+{'result': 'error', 'total_ms': 3206.3, 'first_poll_ms': 3205.2, 'vmhwm_kb': 254076, 'vmrss_kb': 243344} {'code': 'aborted', 'message': 'aborted (whisper_full rc=-3)'}
+== en_60m_44k_stereo.mp3
+{'result': 'error', 'total_ms': 12650.4, 'first_poll_ms': 12620.7, 'vmhwm_kb': 1038784, 'vmrss_kb': 350316} {'code': 'aborted', 'message': 'aborted (whisper_full rc=-3)'}

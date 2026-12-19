@@ -1,0 +1,12 @@
+{"model":"ggml-base.bin","load":{"load_ms":92},"process_wall_ms":107}
+{"model":"ggml-base.bin","load":{"load_ms":90},"process_wall_ms":107}
+{"model":"ggml-base.bin","load":{"load_ms":89},"process_wall_ms":103}
+{"model":"ggml-base.bin","load":{"load_ms":90},"process_wall_ms":104}
+{"model":"ggml-base.bin","load":{"load_ms":85},"process_wall_ms":103}
+{"model":"ggml-large-v3-turbo.bin","load":{"load_ms":781},"process_wall_ms":882}
+{"model":"ggml-large-v3-turbo.bin","load":{"load_ms":768},"process_wall_ms":848}
+{"model":"ggml-large-v3-turbo.bin","load":{"load_ms":684},"process_wall_ms":767}
+{"model":"ggml-large-v3-turbo.bin","load":{"load_ms":673},"process_wall_ms":761}
+{"model":"ggml-large-v3-turbo.bin","load":{"load_ms":690},"process_wall_ms":773}
+{"model":"ggml-base.bin","cli_transcribe_wall_s":1.52,"max_rss_kb":242280}
+{"model":"ggml-large-v3-turbo.bin","cli_transcribe_wall_s":33.14,"max_rss_kb":1778704}

@@ -1,0 +1,1 @@
+{"server":"swoole","sapi":"cli","ffi_loaded":false,"ffi_enable":false,"image":"phpswoole/swoole:php8.3"}

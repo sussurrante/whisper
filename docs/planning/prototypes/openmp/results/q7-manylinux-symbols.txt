@@ -1,0 +1,24 @@
+== dyn/libwsp_native.so size=5698592
+[libdl.so.2] [libstdc++.so.6] [libm.so.6] [libpthread.so.0] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+  GLIBC max: GLIBC_2.28
+  GLIBCXX max: GLIBCXX_3.4.22
+  CXXABI max: CXXABI_1.3.9
+  GCC max: GCC_4.2.0
+== dyn/wsp size=5732888
+[libdl.so.2] [libstdc++.so.6] [libm.so.6] [libpthread.so.0] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+  GLIBC max: GLIBC_2.28
+  GLIBCXX max: GLIBCXX_3.4.22
+  CXXABI max: CXXABI_1.3.9
+  GCC max: GCC_4.2.0
+== static/libwsp_native.so size=6459120
+[libdl.so.2] [libm.so.6] [libpthread.so.0] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+  GLIBC max: GLIBC_2.28
+  GLIBCXX max: 
+  CXXABI max: 
+  GCC max: GCC_4.2.0
+== static/wsp size=6492424
+[libdl.so.2] [libm.so.6] [libpthread.so.0] [libgcc_s.so.1] [libc.so.6] [ld-linux-x86-64.so.2] 
+  GLIBC max: GLIBC_2.28
+  GLIBCXX max: 
+  CXXABI max: 
+  GCC max: GCC_4.2.0

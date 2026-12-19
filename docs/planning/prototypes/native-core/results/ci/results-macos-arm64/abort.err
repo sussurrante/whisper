@@ -1,0 +1,4 @@
+{"sapi":"cli","php":"8.6.0","ffi_enable":"preload"}
+PHP Deprecated:  Calling FFI::new() statically is deprecated in /Users/runner/work/whisper-determinism-scratch/whisper-determinism-scratch/php/harness.php on line 22
+{"php_abort_polls":1,"ms":752}
+{"after_abort_ok":true}

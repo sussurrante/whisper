@@ -1,0 +1,107 @@
++ git config --global safe.directory '*'
++ export PATH=/opt/python/cp312-cp312/bin:/opt/clang/bin:/opt/rh/gcc-toolset-14/root/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
++ PATH=/opt/python/cp312-cp312/bin:/opt/clang/bin:/opt/rh/gcc-toolset-14/root/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
++ pip install -q cmake
++ curl -sSf https://sh.rustup.rs
++ sh -s -- -y --profile minimal
++ . /root/.cargo/env
+++ case ":${PATH}:" in
+++ export PATH=/root/.cargo/bin:/opt/python/cp312-cp312/bin:/opt/clang/bin:/opt/rh/gcc-toolset-14/root/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+++ PATH=/root/.cargo/bin:/opt/python/cp312-cp312/bin:/opt/clang/bin:/opt/rh/gcc-toolset-14/root/usr/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
++ gcc --version
++ head -1
+gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-11)
++ cmake --version
++ head -1
+cmake version 4.5.1
++ rustc -V
+rustc 1.100.1 (20ddd0171 2026-11-25)
++ ldd --version
++ head -1
+ldd (GNU libc) 2.28
++ W=/tmp/w
++ mkdir -p /tmp/w
++ B=/tmp/w/libomp-build
++ cmake -G 'Unix Makefiles' -S /p/openmp/llvm-src/runtimes -B /tmp/w/libomp-build -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_RUNTIMES=openmp -DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++ -DLIBOMP_ENABLE_SHARED=OFF -DCLANG_VERSION_MAJOR=20 '-DCMAKE_C_FLAGS=-fPIC -I/tmp/w/libomp-build/lib/clang/20/include' '-DCMAKE_CXX_FLAGS=-fPIC -I/tmp/w/libomp-build/lib/clang/20/include' -DLLVM_INCLUDE_TESTS=OFF -DOPENMP_ENABLE_LIBOMPTARGET=OFF -DOPENMP_ENABLE_OMPT_TOOLS=OFF -DLIBOMP_OMPT_SUPPORT=OFF -DLIBOMP_OMPD_SUPPORT=OFF -DCMAKE_INSTALL_PREFIX=/tmp/w/libomp-install
+CMake Warning (deprecated) at /p/openmp/llvm-src/cmake/Modules/CMakePolicy.cmake:6 (cmake_policy):
+  The OLD behavior for policy CMP0116 will be removed from a future version
+  of CMake.
+
+  The cmake-policies(7) manual explains that the OLD behaviors of all
+  policies are deprecated and that a policy should be set to OLD only under
+  specific short-term circumstances.  Projects should be ported to the NEW
+  behavior and not rely on setting a policy to OLD.
+Call Stack (most recent call first):
+  CMakeLists.txt:18 (include)
+This warning is for project developers.  Use -Wno-author or -Wno-deprecated
+to suppress it.
+
+CMake Warning (policy) at /p/openmp/llvm-src/llvm/cmake/modules/HandleLLVMOptions.cmake:905 (CHECK_C_SOURCE_COMPILES):
+  Policy CMP0219 is not set: Macro invocations preserve backslashes in
+  arguments.  Run "cmake --help-policy CMP0219" for policy details.  Use the
+  cmake_policy command to set the policy and suppress this warning.
+
+  Command "CHECK_C_SOURCE_COMPILES" called with arguments containing
+  backslashes.
+
+  Since the policy is not set, backslashes in the arguments:
+
+   "// \\\n//\nint main(void) {return 0;}"
+
+  will be interpreted as escape sequences for compatibility.
+
+  Set the policy to NEW to instead pass
+
+   "// \\\\\\n//\\nint main(void) {return 0;}"
+
+  so that argument parsing will preserve the original values.
+Call Stack (most recent call first):
+  CMakeLists.txt:175 (include)
+This warning is for project developers.  Use -Wno-author or -Wno-policy to
+suppress it.
+
+CMake Warning at /p/openmp/llvm-src/openmp/cmake/OpenMPTesting.cmake:68 (message):
+  The check targets will not be available!
+Call Stack (most recent call first):
+  /p/openmp/llvm-src/openmp/CMakeLists.txt:96 (include)
+
+
++ make -C /tmp/w/libomp-build -j16
++ tail -2
+make[1]: Leaving directory '/tmp/w/libomp-build'
+make: Leaving directory '/tmp/w/libomp-build'
++ make -C /tmp/w/libomp-build install
++ cd /p/openmp
++ OUT=/p/openmp/manylinux-out
++ mkdir -p /p/openmp/manylinux-out
++ WSP_OPENMP=libomp
++ WSP_LIBOMP_DIR=/tmp/w/libomp-install/lib
++ CARGO_TARGET_DIR=/tmp/w/t-dyn
++ cargo build --release
++ tail -2
+   Compiling wsp-ffi v0.0.0 (/p/openmp/crates/ffi)
+    Finished `release` profile [optimized] target(s) in 52.16s
++ mkdir -p /p/openmp/manylinux-out/dyn /p/openmp/manylinux-out/static
++ cp /tmp/w/t-dyn/release/libwsp_native.so /tmp/w/t-dyn/release/wsp /p/openmp/manylinux-out/dyn/
++ RUSTFLAGS='-C link-arg=-static-libgcc'
++ WSP_STATIC_CXX=1
++ WSP_OPENMP=libomp
++ WSP_LIBOMP_DIR=/tmp/w/libomp-install/lib
++ CARGO_TARGET_DIR=/tmp/w/t-static
++ cargo build --release
++ tail -12
+   Compiling symphonia-bundle-mp3 v0.5.5
+   Compiling symphonia-format-ogg v0.5.5
+   Compiling symphonia-codec-vorbis v0.5.5
+   Compiling symphonia-bundle-flac v0.5.5
+   Compiling serde_derive v1.0.230
+   Compiling symphonia v0.5.4
+   Compiling realfft v3.5.1
+   Compiling rubato v0.16.2
+   Compiling wsp-core v0.0.0 (/p/openmp/crates/core)
+   Compiling wsp-ffi v0.0.0 (/p/openmp/crates/ffi)
+   Compiling wsp-cli v0.0.0 (/p/openmp/crates/cli)
+    Finished `release` profile [optimized] target(s) in 39.26s
++ cp /tmp/w/t-static/release/libwsp_native.so /tmp/w/t-static/release/wsp /p/openmp/manylinux-out/static/
++ chmod -R a+rwX /p/openmp/manylinux-out
+finished

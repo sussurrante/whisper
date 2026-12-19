@@ -1,0 +1,40 @@
+== mode=none handler=kill alarm=3s
+START 1797686472.929
+Killed
+EXIT=137 end=1797686518.797599833
+== mode=cdata handler=log alarm=3s
+START 1797686519.5842
+HANDLER ran at +4.001 s (after 0 abort polls)
+FFI call returned at +44.505 s; polls=737; result={"ok":true,"result":{"text":"Man of five and thirty looked dreamily at the horse
+handler ran at +4.001 s
+EXIT=0 end=1797686564.143225829
+== mode=cdata handler=kill alarm=3s
+START 1797686565.0044
+Killed
+EXIT=137 end=1797686569.672816964
+== mode=throw handler=log alarm=3s
+START 1797686570.4916
+HANDLER ran at +4.204 s (after 0 abort polls)
+PHP Warning:  Uncaught RuntimeException: boom from abort cb in /p/runtime/alarm.php:23
+Stack trace:
+#0 /p/runtime/alarm.php(38): {closure}()
+#1 /p/runtime/alarm.php(38): FFI->wsp_transcribe_path()
+#2 {main}
+  thrown in /p/runtime/alarm.php on line 23
+PHP Fatal error:  Throwing from FFI callbacks is not allowed in /p/runtime/alarm.php on line 38
+EXIT=255 end=1797686578.409231375
+== mode=throw-progress handler=log alarm=3s
+START 1797686579.0836
+HANDLER ran at +4.342 s (after 0 abort polls)
+PHP Warning:  Uncaught RuntimeException: boom from progress cb in /p/runtime/alarm.php:27
+Stack trace:
+#0 /p/runtime/alarm.php(38): {closure}()
+#1 /p/runtime/alarm.php(38): FFI->wsp_transcribe_path()
+#2 {main}
+  thrown in /p/runtime/alarm.php on line 27
+PHP Fatal error:  Throwing from FFI callbacks is not allowed in /p/runtime/alarm.php on line 38
+EXIT=255 end=1797686583.468530732
+== mode=cdata handler=kill alarm=3s
+START 1797686584.0135
+Killed
+EXIT=137 end=1797686588.493039510

@@ -1,0 +1,13 @@
+
+Deprecated: Calling FFI::new() statically is deprecated in /Users/runner/work/whisper-determinism-scratch/whisper-determinism-scratch/php/harness.php on line 22
+{"i":0,"rss_kb":185808,"php_mem":538912,"php_mem_real":2097152,"cb_calls":0}
+{"i":20,"rss_kb":203120,"php_mem":540448,"php_mem_real":2097152,"cb_calls":0}
+{"i":40,"rss_kb":205904,"php_mem":540608,"php_mem_real":2097152,"cb_calls":0}
+{"i":60,"rss_kb":205904,"php_mem":540608,"php_mem_real":2097152,"cb_calls":0}
+{"i":80,"rss_kb":209312,"php_mem":540608,"php_mem_real":2097152,"cb_calls":0}
+{"i":100,"rss_kb":209664,"php_mem":540608,"php_mem_real":2097152,"cb_calls":0}
+{"i":120,"rss_kb":212240,"php_mem":540608,"php_mem_real":2097152,"cb_calls":0}
+{"i":140,"rss_kb":212304,"php_mem":540608,"php_mem_real":2097152,"cb_calls":0}
+{"i":160,"rss_kb":212336,"php_mem":540608,"php_mem_real":2097152,"cb_calls":0}
+{"i":180,"rss_kb":212336,"php_mem":540608,"php_mem_real":2097152,"cb_calls":0}
+{"i":199,"rss_kb":212336,"php_mem":540608,"php_mem_real":2097152,"cb_calls":0}

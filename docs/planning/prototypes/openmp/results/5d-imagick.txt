@@ -1,0 +1,18 @@
+== off
+{"imagick_before":{"ms":1061,"sig":"b73820a60503","threads_after_op":4},"threads":4}
+{"transcribe1":"3fbef7b5b5cc","ok":true,"threads":4}
+{"imagick_after":{"ms":1001,"sig":"b73820a60503","threads_after_op":4},"same_sig":true}
+{"transcribe2":"3fbef7b5b5cc","ok":true}
+{"imagick_after2":{"ms":1082,"sig":"b73820a60503","threads_after_op":4},"same_sig":true}
+== libomp
+{"imagick_before":{"ms":1140,"sig":"b73820a60503","threads_after_op":4},"threads":4}
+{"transcribe1":"3fbef7b5b5cc","ok":true,"threads":7}
+{"imagick_after":{"ms":1133,"sig":"b73820a60503","threads_after_op":7},"same_sig":true}
+{"transcribe2":"3fbef7b5b5cc","ok":true}
+{"imagick_after2":{"ms":1154,"sig":"b73820a60503","threads_after_op":7},"same_sig":true}
+== gomp
+{"imagick_before":{"ms":1189,"sig":"b73820a60503","threads_after_op":4},"threads":4}
+{"transcribe1":"3fbef7b5b5cc","ok":true,"threads":4}
+{"imagick_after":{"ms":1188,"sig":"b73820a60503","threads_after_op":4},"same_sig":true}
+{"transcribe2":"3fbef7b5b5cc","ok":true}
+{"imagick_after2":{"ms":1129,"sig":"b73820a60503","threads_after_op":4},"same_sig":true}

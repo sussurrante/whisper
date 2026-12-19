@@ -1,0 +1,8 @@
+0
+{"php_progress_calls":2,"php_abort_calls":33,"diag":{"threads":4,"samples":176000,"decode_ms":0,"infer_ms":1713,"progress_calls":2,"abort_calls":33,"offthread_progress":0,"offthread_abort":0,"aborted"
+{"parent_first":"3fbef7b5b5cc","ok":true,"threads_after":4}
+{"child_completed":false,"waited_ms":15020,"exit":"killed after timeout"}
+-- control: unpatched gomp cdylib in nogomp image
+PHP Fatal error:  Uncaught FFI\Exception: Failed loading 'target-gomp/release/libwsp_native.so' (libgomp.so.1: cannot open shared object file: No such file or directory) in /p/openmp/php/omp_checks.php:9
+Stack trace:
+#0 /p/openmp/php/omp_checks.php(9): FFI::cdef()

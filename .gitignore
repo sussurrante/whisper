@@ -1,0 +1,33 @@
+# Models and audio are downloaded and cached by SHA-256, never committed.
+*.bin
+*.gguf
+*.wav
+*.mp3
+*.flac
+*.ogg
+*.m4a
+
+# Build output
+target/
+target-*/
+build/
+build-*/
+*.so
+*.dylib
+*.a
+*.o
+*.core
+
+# Prototypes keep sources, scripts and result logs only.
+docs/planning/prototypes/**/whisper.cpp/
+docs/planning/prototypes/**/vendor/
+docs/planning/prototypes/**/models*/
+docs/planning/prototypes/**/fixtures/
+docs/planning/prototypes/**/media/
+docs/planning/prototypes/**/llvm-src/
+docs/planning/prototypes/**/libomp-install/
+docs/planning/prototypes/**/manylinux-out/
+
+.DS_Store
+.idea/
+.vscode/

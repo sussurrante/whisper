@@ -1,0 +1,6 @@
+off libwsp_native.so unstripped=5153696 stripped=4562584
+off wsp unstripped=5187056 stripped=4584808
+libomp libwsp_native.so unstripped=5699760 stripped=5033696
+libomp wsp unstripped=5732760 stripped=5055736
+gomp libwsp_native.so unstripped=5151944 stripped=4561112
+gomp wsp unstripped=5185304 stripped=4583336

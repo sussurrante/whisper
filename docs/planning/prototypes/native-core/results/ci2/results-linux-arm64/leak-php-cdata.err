@@ -1,0 +1,2 @@
+{"sapi":"cli","php":"8.3.6","ffi_enable":"preload"}
+slot type: void(*)()

@@ -1,0 +1,25 @@
+---
+status: accepted (2026-12-19, ticket 12)
+---
+
+# Conformance is declarative cases, checked by one shared comparator against per-target goldens the Native core produces
+
+Every language package goes through one Native core, and results are byte-identical within a target (tickets 08 and 13). So the conformance suite doesn't have to judge similarity across languages: it has to catch a package that marshals options, feeds audio, maps results, reports errors or manages models wrongly. The specification is RFC 2119 prose plus JSON Schemas plus declarative JSON conformance cases, all normative, with no code generation.
+
+Each language package has a thin conformance driver. It runs the cases through the package's public API and writes the envelopes it gets as JSONL, without judging them. One comparator, a small Rust tool in the monorepo, judges every driver's output against goldens. The goldens are produced on each target by a core reference driver, a Rust driver over the core library crate linked against the release-candidate static archive, which exposes every optional surface (the CLI can't take an abort callback); they are stored per Native core version and target, and immutable once that core version is released. Comparison is exact on parsed JSON values (key order, string bytes, numbers as f64), so float formatting differences between languages never fail a case falsely. Tolerance classes (`same-words`, `wer:<x>`) are used only where bytes legitimately move: inputs through the external decoder, the drift report between core versions, and the sanity diff for a new target.
+
+## Considered options
+
+- **Port the comparison logic into each language's test suite:** no cross-language tool in PHP CI, but the pass/fail rules drift, which is exactly what the suite exists to prevent.
+- **Generate per-language test code from the cases:** the cost of code generation for little gain over a data-driven driver.
+- **Tolerance-based comparison across languages (08's table):** needed only for independent implementations. With a shared core it would hide real marshalling bugs.
+- **Byte-compare the raw JSON a package re-serialises:** fails falsely on float formatting (`1e-5` vs `1.0e-5`) once results pass through PHP or Rust types.
+
+## Consequences
+
+- Every package's CI needs the Rust-built comparator, and the fake mirror used for model-management cases, built once per run and passed to the jobs.
+- A core minor (output bytes change) can't be released without a drift report, judged by the tolerance classes and signed off by the maintainer. A core patch must reproduce the previous goldens byte for byte.
+- Properties of how the core is built (language pre-detection = plain auto, OpenMP on = off, streamed = whole-buffer, test-loading every format and quantisation) are the Native core's own tests, not conformance cases.
+- Spec 1.0 has three optional surfaces (the samples input, the abort hook and core install), declared in each package's conformance manifest; the core reference driver runs every one on every target. Engine cases therefore use 16 kHz mono WAV, so every package runs them, and samples cases are compared exactly against their WAV sibling. Rust declares no core install, because `build.rs` delivers the core.
+- Error categories that can't be triggered for real (`core_crashed`, `platform_unsupported`, `cpu_unsupported`, `core_version_mismatch`, `adapter_unavailable`, `insufficient_disk_space`) are tested in each package's own suite. `spec/errors.json` marks each category as either conformance or package-tested.
+- Option and field names at the API surface aren't checked by conformance, because drivers translate them. Each package's README maps its names to the wire names.

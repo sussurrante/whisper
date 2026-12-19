@@ -1,0 +1,12 @@
+libomp alarm=2s: handler_at 2628 latency_ms 628 returned_at 2630 aborted
+libomp alarm=4s: handler_at 4002 latency_ms 2 returned_at 4002 aborted
+libomp alarm=5s: handler_at 5148 latency_ms 148 returned_at 5149 aborted
+libomp alarm=6s: handler_at 6303 latency_ms 303 returned_at 6304 aborted
+gomp alarm=2s: handler_at 2586 latency_ms 586 returned_at 2588 aborted
+gomp alarm=4s: handler_at 4126 latency_ms 126 returned_at 4128 aborted
+gomp alarm=5s: handler_at 5460 latency_ms 460 returned_at 5460 aborted
+gomp alarm=6s: handler_at 6002 latency_ms 2 returned_at 6004 aborted
+off alarm=2s: handler_at 2004 latency_ms 4 returned_at 2005 aborted
+off alarm=4s: handler_at 4209 latency_ms 209 returned_at 4210 aborted
+off alarm=5s: handler_at 5005 latency_ms 5 returned_at 5005 aborted
+off alarm=6s: handler_at 6001 latency_ms 1 returned_at 6002 aborted

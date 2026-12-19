@@ -1,0 +1,112 @@
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 1, "rep": 0, "wall": 3.523, "user": 3.342, "sys": 0.18, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 1, "rep": 1, "wall": 3.429, "user": 3.258, "sys": 0.17, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 1, "rep": 2, "wall": 3.782, "user": 3.601, "sys": 0.18, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 2, "rep": 0, "wall": 1.833, "user": 3.078, "sys": 0.204, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 2, "rep": 1, "wall": 1.894, "user": 3.076, "sys": 0.203, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 2, "rep": 2, "wall": 1.9, "user": 3.049, "sys": 0.205, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 4, "rep": 0, "wall": 1.734, "user": 2.97, "sys": 0.198, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 4, "rep": 1, "wall": 1.743, "user": 2.962, "sys": 0.211, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 4, "rep": 2, "wall": 1.943, "user": 3.186, "sys": 0.232, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 8, "rep": 0, "wall": 1.948, "user": 3.111, "sys": 0.288, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 8, "rep": 1, "wall": 2.028, "user": 3.137, "sys": 0.286, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 8, "rep": 2, "wall": 1.939, "user": 3.132, "sys": 0.3, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 16, "rep": 0, "wall": 1.985, "user": 3.088, "sys": 0.453, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 16, "rep": 1, "wall": 2.049, "user": 3.258, "sys": 0.407, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp", "threads": 16, "rep": 2, "wall": 2.138, "user": 3.197, "sys": 0.399, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 1, "rep": 0, "wall": 3.576, "user": 3.399, "sys": 0.175, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 1, "rep": 1, "wall": 3.581, "user": 3.409, "sys": 0.169, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 1, "rep": 2, "wall": 3.466, "user": 3.295, "sys": 0.17, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 2, "rep": 0, "wall": 2.091, "user": 3.508, "sys": 0.197, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 2, "rep": 1, "wall": 2.097, "user": 3.373, "sys": 0.203, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 2, "rep": 2, "wall": 2.072, "user": 3.203, "sys": 0.197, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 4, "rep": 0, "wall": 1.924, "user": 3.091, "sys": 0.208, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 4, "rep": 1, "wall": 1.828, "user": 3.019, "sys": 0.194, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 4, "rep": 2, "wall": 1.841, "user": 2.987, "sys": 0.213, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 8, "rep": 0, "wall": 2.509, "user": 3.678, "sys": 0.325, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 8, "rep": 1, "wall": 2.098, "user": 3.204, "sys": 0.277, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 8, "rep": 2, "wall": 1.944, "user": 3.02, "sys": 0.264, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 16, "rep": 0, "wall": 2.12, "user": 3.181, "sys": 0.4, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 16, "rep": 1, "wall": 2.139, "user": 3.183, "sys": 0.428, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "omp-passive", "threads": 16, "rep": 2, "wall": 2.048, "user": 3.21, "sys": 0.443, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 1, "rep": 0, "wall": 3.519, "user": 3.354, "sys": 0.163, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 1, "rep": 1, "wall": 3.503, "user": 3.317, "sys": 0.184, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 1, "rep": 2, "wall": 3.455, "user": 3.285, "sys": 0.168, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 2, "rep": 0, "wall": 2.139, "user": 3.687, "sys": 0.202, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 2, "rep": 1, "wall": 2.775, "user": 4.452, "sys": 0.182, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 2, "rep": 2, "wall": 2.125, "user": 3.687, "sys": 0.205, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 4, "rep": 0, "wall": 26.972, "user": 53.17, "sys": 0.247, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 4, "rep": 1, "wall": 27.352, "user": 53.873, "sys": 0.241, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 4, "rep": 2, "wall": 27.463, "user": 53.966, "sys": 0.243, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 8, "rep": 0, "wall": 73.707, "user": 146.748, "sys": 0.231, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 8, "rep": 1, "wall": 74.183, "user": 147.616, "sys": 0.243, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 8, "rep": 2, "wall": 73.622, "user": 146.583, "sys": 0.231, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 16, "rep": 0, "wall": 169.331, "user": 337.976, "sys": 0.231, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 16, "rep": 1, "wall": 173.785, "user": 346.829, "sys": 0.264, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3", "build": "noomp", "threads": 16, "rep": 2, "wall": 175.065, "user": 349.304, "sys": 0.266, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 1, "rep": 0, "wall": 48.342, "user": 48.052, "sys": 0.261, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 1, "rep": 1, "wall": 53.05, "user": 52.756, "sys": 0.265, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 1, "rep": 2, "wall": 50.601, "user": 49.848, "sys": 0.253, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 2, "rep": 0, "wall": 30.096, "user": 51.652, "sys": 0.774, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 2, "rep": 1, "wall": 38.084, "user": 49.494, "sys": 0.867, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 2, "rep": 2, "wall": 41.417, "user": 53.255, "sys": 0.897, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 4, "rep": 0, "wall": 40.407, "user": 55.036, "sys": 1.846, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 4, "rep": 1, "wall": 31.612, "user": 51.554, "sys": 1.784, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 4, "rep": 2, "wall": 39.445, "user": 62.873, "sys": 2.332, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 8, "rep": 0, "wall": 39.203, "user": 60.314, "sys": 5.639, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 8, "rep": 1, "wall": 30.126, "user": 49.816, "sys": 4.647, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 8, "rep": 2, "wall": 26.703, "user": 45.555, "sys": 3.982, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 16, "rep": 0, "wall": 33.012, "user": 49.643, "sys": 8.629, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 16, "rep": 1, "wall": 33.034, "user": 50.048, "sys": 8.65, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp", "threads": 16, "rep": 2, "wall": 30.206, "user": 46.711, "sys": 7.812, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "3m", "cores": "1,3", "build": "omp-passive", "threads": 2, "rep": 0, "wall": 23.52, "user": 42.848, "sys": 0.645, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 4, "rep": 0, "wall": 0.681, "user": 1.455, "sys": 0.151, "rcs": [-15], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 4, "rep": 1, "wall": 1.323, "user": 3.94, "sys": 0.235, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 4, "rep": 2, "wall": 1.32, "user": 4.041, "sys": 0.22, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 8, "rep": 0, "wall": 1.226, "user": 3.619, "sys": 0.333, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 8, "rep": 1, "wall": 1.261, "user": 3.709, "sys": 0.31, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 8, "rep": 2, "wall": 1.287, "user": 3.74, "sys": 0.339, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 16, "rep": 0, "wall": 1.355, "user": 3.8, "sys": 0.469, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 16, "rep": 1, "wall": 1.354, "user": 3.758, "sys": 0.47, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 16, "rep": 2, "wall": 1.341, "user": 3.782, "sys": 0.46, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 4, "rep": 0, "wall": 1.186, "user": 3.699, "sys": 0.193, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 4, "rep": 1, "wall": 1.408, "user": 4.114, "sys": 0.223, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 4, "rep": 2, "wall": 1.294, "user": 4.03, "sys": 0.216, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 8, "rep": 0, "wall": 1.21, "user": 3.631, "sys": 0.298, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 8, "rep": 1, "wall": 1.24, "user": 3.742, "sys": 0.288, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 8, "rep": 2, "wall": 1.227, "user": 3.744, "sys": 0.272, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 16, "rep": 0, "wall": 1.345, "user": 3.787, "sys": 0.436, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 16, "rep": 1, "wall": 1.334, "user": 3.774, "sys": 0.467, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 16, "rep": 2, "wall": 1.338, "user": 3.775, "sys": 0.459, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 4, "rep": 0, "wall": 1.154, "user": 3.794, "sys": 0.181, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 4, "rep": 1, "wall": 1.696, "user": 5.45, "sys": 0.192, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 8, "rep": 0, "wall": 28.16, "user": 111.542, "sys": 0.182, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 8, "rep": 1, "wall": 28.151, "user": 111.683, "sys": 0.176, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 16, "rep": 0, "wall": 82.421, "user": 328.241, "sys": 0.204, "rcs": [0], "timed_out": false}
+{"exp": "sweep", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 16, "rep": 1, "wall": 80.683, "user": 321.288, "sys": 0.198, "rcs": [0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 4, "procs": 4, "rep": 0, "wall": 4.472, "user": 15.523, "sys": 0.86, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 4, "procs": 4, "rep": 1, "wall": 4.38, "user": 15.115, "sys": 0.875, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 4, "procs": 4, "rep": 2, "wall": 4.321, "user": 15.182, "sys": 0.866, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 1, "procs": 4, "rep": 0, "wall": 4.443, "user": 16.046, "sys": 0.606, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 1, "procs": 4, "rep": 1, "wall": 4.081, "user": 14.542, "sys": 0.602, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 1, "procs": 4, "rep": 2, "wall": 4.3, "user": 14.576, "sys": 0.615, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 4, "procs": 1, "rep": 0, "wall": 1.589, "user": 3.929, "sys": 0.195, "rcs": [0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 4, "procs": 1, "rep": 1, "wall": 1.389, "user": 3.52, "sys": 0.194, "rcs": [0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp", "threads": 4, "procs": 1, "rep": 2, "wall": 1.407, "user": 3.768, "sys": 0.201, "rcs": [0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 4, "procs": 4, "rep": 0, "wall": 4.128, "user": 14.894, "sys": 0.938, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 4, "procs": 4, "rep": 1, "wall": 4.838, "user": 17.155, "sys": 1.032, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 4, "procs": 4, "rep": 2, "wall": 4.627, "user": 16.636, "sys": 1.007, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 1, "procs": 4, "rep": 0, "wall": 4.758, "user": 17.389, "sys": 0.661, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 1, "procs": 4, "rep": 1, "wall": 4.639, "user": 17.107, "sys": 0.659, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 1, "procs": 4, "rep": 2, "wall": 4.357, "user": 15.86, "sys": 0.655, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 4, "procs": 1, "rep": 0, "wall": 1.534, "user": 3.842, "sys": 0.238, "rcs": [0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 4, "procs": 1, "rep": 1, "wall": 1.483, "user": 4.076, "sys": 0.214, "rcs": [0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "omp-passive", "threads": 4, "procs": 1, "rep": 2, "wall": 1.453, "user": 4.101, "sys": 0.221, "rcs": [0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 4, "procs": 4, "rep": 0, "wall": 63.297, "user": 252.116, "sys": 0.663, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 4, "procs": 4, "rep": 1, "wall": 66.548, "user": 265.438, "sys": 0.584, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 4, "procs": 4, "rep": 2, "wall": 67.831, "user": 270.494, "sys": 0.576, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 1, "procs": 4, "rep": 0, "wall": 3.949, "user": 14.436, "sys": 0.563, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 1, "procs": 4, "rep": 1, "wall": 3.738, "user": 13.628, "sys": 0.578, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 1, "procs": 4, "rep": 2, "wall": 3.719, "user": 13.533, "sys": 0.59, "rcs": [0, 0, 0, 0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 4, "procs": 1, "rep": 0, "wall": 1.936, "user": 6.127, "sys": 0.155, "rcs": [0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 4, "procs": 1, "rep": 1, "wall": 1.07, "user": 3.553, "sys": 0.164, "rcs": [0], "timed_out": false}
+{"exp": "workers", "clip": "11s", "cores": "1,3,6,8", "build": "noomp", "threads": 4, "procs": 1, "rep": 2, "wall": 1.1, "user": 3.663, "sys": 0.149, "rcs": [0], "timed_out": false}

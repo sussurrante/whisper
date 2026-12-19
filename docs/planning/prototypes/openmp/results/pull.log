@@ -1,0 +1,2 @@
+quay.io/pypa/manylinux_2_28_x86_64:latest
+docker.io/library/php:8.3-cli-bullseye

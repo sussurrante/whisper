@@ -1,0 +1,65 @@
+name: native-core
+on:
+  push:
+    branches: [native-core]
+  workflow_dispatch:
+jobs:
+  spike:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04,     label: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, label: linux-arm64 }
+          # macos-arm64 passed in run 50472333344
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: CPU and toolchain
+        run: |
+          mkdir -p results/${{ matrix.label }}
+          { if [ "$RUNNER_OS" = macOS ]; then sysctl -n machdep.cpu.brand_string hw.ncpu; sw_vers; else lscpu | head -20; ldd --version | head -1; fi
+            cc --version | head -1; cmake --version | head -1; rustc --version; } | tee results/${{ matrix.label }}/host.txt
+      - name: whisper.cpp v1.9.6
+        run: |
+          git clone -q --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp
+          git -C whisper.cpp rev-parse HEAD
+      - name: PHP with ext-ffi
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install php >/dev/null 2>&1 || brew upgrade php >/dev/null 2>&1 || true
+            echo "PHPBIN=$(brew --prefix)/bin/php" >> "$GITHUB_ENV"
+          else
+            command -v php >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq php8.3-cli >/dev/null; }
+            echo "PHPBIN=$(command -v php)" >> "$GITHUB_ENV"
+          fi
+      - name: Build
+        run: |
+          set -eux
+          start=$(date +%s)
+          cargo build --release --locked
+          cargo build --release --locked --example rustlib
+          echo "build_seconds=$(( $(date +%s) - start ))" >> results/${{ matrix.label }}/host.txt
+      - name: Models
+        run: |
+          set -euo pipefail
+          C=5359861c739e955e79d9a303bcbc70fb988958b1
+          mkdir -p models
+          while read -r name sha; do
+            curl -sfL -o "models/ggml-$name.bin" "https://huggingface.co/ggerganov/whisper.cpp/resolve/$C/ggml-$name.bin"
+            echo "$sha  models/ggml-$name.bin" | shasum -a 256 -c -
+          done <<'LIST'
+          tiny be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21
+          base 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
+          large-v3-turbo 1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69
+          LIST
+      - name: Checks
+        env:
+          LEAK_OPTS: '{"threads":2}'
+        run: ci/run-checks.sh ${{ matrix.label }} "$PHPBIN"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.label }}
+          path: results/${{ matrix.label }}

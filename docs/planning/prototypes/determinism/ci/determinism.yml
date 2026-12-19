@@ -1,0 +1,55 @@
+name: determinism
+on:
+  workflow_dispatch:
+    inputs:
+      matrix:
+        default: '[{"os":"macos-15","label":"mac"},{"os":"ubuntu-24.04-arm","label":"linarm"},{"os":"ubuntu-24.04","label":"linx86"}]'
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: CPU info
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then sysctl -n machdep.cpu.brand_string hw.ncpu; sysctl hw.optional | grep -E 'arm.FEAT_(DotProd|I8MM|BF16|FP16)' || true;
+          else lscpu; fi | tee cpuinfo.txt
+          cc --version | head -1 | tee -a cpuinfo.txt
+      - run: git clone -q --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp
+      - run: ./fetch-models.sh
+      - name: Build
+        run: |
+          set -eux
+          common="-DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF"
+          case "${{ matrix.label }}" in
+            mac)
+              cmake -S whisper.cpp -B b-cpu $common -DGGML_METAL=OFF -DGGML_BLAS=OFF
+              cmake -S whisper.cpp -B b-accel $common -DGGML_METAL=OFF -DGGML_BLAS=ON
+              cmake --build b-cpu -j --target whisper-cli; cmake --build b-accel -j --target whisper-cli
+              echo 'WD_BUILDS={"mac-cpu":["b-cpu/bin",[]],"mac-accel-light":["b-accel/bin",[]]}' >> "$GITHUB_ENV" ;;
+            linarm)
+              cmake -S whisper.cpp -B b-native $common -DGGML_NATIVE=ON
+              cmake --build b-native -j --target whisper-cli
+              if cmake -S whisper.cpp -B b-release $common -DGGML_NATIVE=OFF -DGGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON && cmake --build b-release -j; then
+                echo 'WD_BUILDS={"linarm-native":["b-native/bin",[]],"linarm-release":["b-release/bin",[]]}' >> "$GITHUB_ENV"
+              else
+                echo 'WD_BUILDS={"linarm-native":["b-native/bin",[]]}' >> "$GITHUB_ENV"
+              fi ;;
+            linx86)
+              mkdir -p hostbin && tar -C hostbin -xzf prebuilt/linux-x86-release.tgz
+              cmake -S whisper.cpp -B b-native $common -DGGML_NATIVE=ON
+              cmake --build b-native -j --target whisper-cli
+              echo 'WD_BUILDS={"linx86-hostbin":["hostbin/bin",[]],"linx86-native-light":["b-native/bin",[]]}' >> "$GITHUB_ENV" ;;
+          esac
+      - run: python3 run.py ci --jobs 1
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ matrix.label }}
+          path: |
+            results/
+            cpuinfo.txt

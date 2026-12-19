@@ -1,0 +1,12 @@
+[package]
+name = "wsp-ffi"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "wsp_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+wsp-core = { path = "../core" }

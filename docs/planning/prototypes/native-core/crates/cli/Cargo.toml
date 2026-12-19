@@ -1,0 +1,12 @@
+[package]
+name = "wsp-cli"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "wsp"
+path = "src/main.rs"
+
+[dependencies]
+wsp-core = { path = "../core" }

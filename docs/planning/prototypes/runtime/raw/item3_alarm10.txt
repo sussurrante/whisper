@@ -1,0 +1,8 @@
+== cdata log alarm=10
+START 1797686689.8623
+HANDLER ran at +12.965 s (after 112 abort polls)
+EXIT=0 end=1797686735.260216322
+== cdata kill alarm=10
+START 1797686736.1071
+Killed
+EXIT=137 end=1797686748.830137223

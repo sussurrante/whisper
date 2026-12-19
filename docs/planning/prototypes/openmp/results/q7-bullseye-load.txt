@@ -1,0 +1,11 @@
+ldd (Debian GLIBC 2.31-13+deb11u13) 2.31
+ii  libstdc++6:amd64 10.2.1-6     amd64        GNU Standard C++ Library v3
+8.3.24 preload
+--- ubuntu-GCC13 libomp build (control):
+  thrown in /p/openmp/php/harness.php on line 14
+--- manylinux dyn:
+{"core_version":"0.0.0-spike","system_info":"WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | OPENMP = 1 | REPACK = 1 |","target":"x86_64-linux","whisper_version":"1
+{"core_version":"0.0.0-spike","system_info":"WHISPER : VITISAI = 0 | COREML = 0 
+--- manylinux static:
+{"core_version":"0.0.0-spike","system_info":"WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | OPENMP = 1 | REPACK = 1 |","target":"x86_64-linux","whisper_version":"1
+{"core_version":"0.0.0-spike","system_info":"WHISPER : VITISAI = 0 | COREML = 0 

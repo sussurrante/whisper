@@ -1,0 +1,107 @@
+whisper_init_from_file_with_params_no_state: loading model from 'models/ggml-base-q5_1.bin'
+whisper_init_with_params_no_state: use gpu    = 1
+whisper_init_with_params_no_state: flash attn = 1
+whisper_init_with_params_no_state: gpu_device = 0
+whisper_init_with_params_no_state: dtw        = 0
+whisper_init_with_params_no_state: devices    = 1
+whisper_init_with_params_no_state: backends   = 1
+whisper_model_load: loading model
+whisper_model_load: n_vocab       = 51865
+whisper_model_load: n_audio_ctx   = 1500
+whisper_model_load: n_audio_state = 512
+whisper_model_load: n_audio_head  = 8
+whisper_model_load: n_audio_layer = 6
+whisper_model_load: n_text_ctx    = 448
+whisper_model_load: n_text_state  = 512
+whisper_model_load: n_text_head   = 8
+whisper_model_load: n_text_layer  = 6
+whisper_model_load: n_mels        = 80
+whisper_model_load: ftype         = 9
+whisper_model_load: qntvr         = 1
+whisper_model_load: type          = 2 (base)
+whisper_model_load: adding 1608 extra tokens
+whisper_model_load: n_langs       = 99
+whisper_model_load:          CPU total size =    59.12 MB
+whisper_model_load: model size    =   59.12 MB
+whisper_backend_init_gpu: device 0: CPU (type: 0)
+whisper_backend_init_gpu: no GPU found
+whisper_init_state: kv self size  =    6.29 MB
+whisper_init_state: kv cross size =   18.87 MB
+whisper_init_state: kv pad  size  =    3.15 MB
+whisper_init_state: compute buffer (conv)   =   16.28 MB
+whisper_init_state: compute buffer (encode) =   23.09 MB
+whisper_init_state: compute buffer (cross)  =    4.66 MB
+whisper_init_state: compute buffer (decode) =   96.37 MB
+read_audio_data: reading audio data from 'fixtures/it_30s.wav' ...
+read_audio_data: trying to decode with miniaudio
+
+system_info: n_threads = 4 / 22 | WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | OPENMP = 1 | REPACK = 1 | 
+
+main: processing 'fixtures/it_30s.wav' (480000 samples, 30.0 sec), 4 threads, 1 processors, 1 beams + best of 5, lang = auto, task = transcribe, timestamps = 1 ...
+
+whisper_full_with_state: auto-detected language: it (p = 0.973519)
+output_json: saving output to '/tmp/claude-1000/s/159452690797/scratchpad/reuse/base-q5_1-0-it_30s.json'
+read_audio_data: reading audio data from 'fixtures/en_long_3m.wav' ...
+read_audio_data: trying to decode with miniaudio
+
+system_info: n_threads = 4 / 22 | WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | OPENMP = 1 | REPACK = 1 | 
+
+main: processing 'fixtures/en_long_3m.wav' (2880000 samples, 180.0 sec), 4 threads, 1 processors, 1 beams + best of 5, lang = auto, task = transcribe, timestamps = 1 ...
+
+whisper_full_with_state: auto-detected language: en (p = 0.999917)
+output_json: saving output to '/tmp/claude-1000/s/159452690797/scratchpad/reuse/base-q5_1-1-en_long_3m.json'
+read_audio_data: reading audio data from 'fixtures/music_20s.wav' ...
+read_audio_data: trying to decode with miniaudio
+
+system_info: n_threads = 4 / 22 | WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | OPENMP = 1 | REPACK = 1 | 
+
+main: processing 'fixtures/music_20s.wav' (320000 samples, 20.0 sec), 4 threads, 1 processors, 1 beams + best of 5, lang = auto, task = transcribe, timestamps = 1 ...
+
+whisper_full_with_state: auto-detected language: en (p = 0.332456)
+output_json: saving output to '/tmp/claude-1000/s/159452690797/scratchpad/reuse/base-q5_1-2-music_20s.json'
+read_audio_data: reading audio data from 'fixtures/it_30s.wav' ...
+read_audio_data: trying to decode with miniaudio
+
+system_info: n_threads = 4 / 22 | WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | OPENMP = 1 | REPACK = 1 | 
+
+main: processing 'fixtures/it_30s.wav' (480000 samples, 30.0 sec), 4 threads, 1 processors, 1 beams + best of 5, lang = auto, task = transcribe, timestamps = 1 ...
+
+whisper_full_with_state: auto-detected language: it (p = 0.973519)
+output_json: saving output to '/tmp/claude-1000/s/159452690797/scratchpad/reuse/base-q5_1-3-it_30s.json'
+read_audio_data: reading audio data from 'fixtures/en_long_3m.wav' ...
+read_audio_data: trying to decode with miniaudio
+
+system_info: n_threads = 4 / 22 | WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | OPENMP = 1 | REPACK = 1 | 
+
+main: processing 'fixtures/en_long_3m.wav' (2880000 samples, 180.0 sec), 4 threads, 1 processors, 1 beams + best of 5, lang = auto, task = transcribe, timestamps = 1 ...
+
+whisper_full_with_state: auto-detected language: en (p = 0.999917)
+output_json: saving output to '/tmp/claude-1000/s/159452690797/scratchpad/reuse/base-q5_1-4-en_long_3m.json'
+read_audio_data: reading audio data from 'fixtures/music_20s.wav' ...
+read_audio_data: trying to decode with miniaudio
+
+system_info: n_threads = 4 / 22 | WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | OPENMP = 1 | REPACK = 1 | 
+
+main: processing 'fixtures/music_20s.wav' (320000 samples, 20.0 sec), 4 threads, 1 processors, 1 beams + best of 5, lang = auto, task = transcribe, timestamps = 1 ...
+
+whisper_full_with_state: auto-detected language: en (p = 0.332456)
+output_json: saving output to '/tmp/claude-1000/s/159452690797/scratchpad/reuse/base-q5_1-5-music_20s.json'
+read_audio_data: reading audio data from 'fixtures/it_30s.wav' ...
+read_audio_data: trying to decode with miniaudio
+
+system_info: n_threads = 4 / 22 | WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | OPENMP = 1 | REPACK = 1 | 
+
+main: processing 'fixtures/it_30s.wav' (480000 samples, 30.0 sec), 4 threads, 1 processors, 1 beams + best of 5, lang = auto, task = transcribe, timestamps = 1 ...
+
+whisper_full_with_state: auto-detected language: it (p = 0.973519)
+output_json: saving output to '/tmp/claude-1000/s/159452690797/scratchpad/reuse/base-q5_1-6-it_30s.json'
+
+whisper_print_timings:     load time =    48.04 ms
+whisper_print_timings:     fallbacks =   2 p /   0 h
+whisper_print_timings:      mel time =   517.51 ms
+whisper_print_timings:   sample time =  1012.95 ms /     1 runs (  1012.95 ms per run)
+whisper_print_timings:   encode time = 29842.38 ms /    29 runs (  1029.05 ms per run)
+whisper_print_timings:   decode time =  9595.52 ms /  1940 runs (     4.95 ms per run)
+whisper_print_timings:   batchd time =   207.71 ms /    76 runs (     2.73 ms per run)
+whisper_print_timings:   prompt time =  3442.80 ms /  2470 runs (     1.39 ms per run)
+whisper_print_timings:    total time = 45321.35 ms

@@ -1,0 +1,5 @@
+START 1797686422.9067
+HANDLER ran at +43.452 s (after 0 abort polls)
+FFI call returned at +43.452 s; polls=0; result={"ok":true,"result":{"text":"Man of five and thirty looked dreamily at the horse
+handler ran at +43.452 s
+EXIT=0 end=1797686466.414221336

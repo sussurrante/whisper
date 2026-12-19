@@ -1,0 +1,22 @@
+== ggml-base.bin
+whisper_init_with_params_no_state: flash attn = 1
+whisper_model_load: n_mels        = 80
+whisper_model_load: model size    =  147.37 MB
+whisper_init_state: kv self size  =    6.29 MB
+whisper_init_state: kv cross size =   18.87 MB
+whisper_init_state: kv pad  size  =    3.15 MB
+whisper_init_state: compute buffer (conv)   =   16.28 MB
+whisper_init_state: compute buffer (encode) =   23.09 MB
+whisper_init_state: compute buffer (cross)  =    4.66 MB
+whisper_init_state: compute buffer (decode) =   96.37 MB
+== ggml-large-v3-turbo.bin
+whisper_init_with_params_no_state: flash attn = 1
+whisper_model_load: n_mels        = 128
+whisper_model_load: model size    = 1623.92 MB
+whisper_init_state: kv self size  =   10.49 MB
+whisper_init_state: kv cross size =   31.46 MB
+whisper_init_state: kv pad  size  =    7.86 MB
+whisper_init_state: compute buffer (conv)   =   36.15 MB
+whisper_init_state: compute buffer (encode) =   55.35 MB
+whisper_init_state: compute buffer (cross)  =    9.27 MB
+whisper_init_state: compute buffer (decode) =   99.12 MB

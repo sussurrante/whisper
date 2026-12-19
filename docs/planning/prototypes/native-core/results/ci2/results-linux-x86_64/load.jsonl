@@ -1,0 +1,6 @@
+{"model":"ggml-base.bin","load":{"load_ms":125}}
+{"model":"ggml-base.bin","load":{"load_ms":126}}
+{"model":"ggml-base.bin","load":{"load_ms":123}}
+{"model":"ggml-large-v3-turbo.bin","load":{"load_ms":901}}
+{"model":"ggml-large-v3-turbo.bin","load":{"load_ms":912}}
+{"model":"ggml-large-v3-turbo.bin","load":{"load_ms":899}}

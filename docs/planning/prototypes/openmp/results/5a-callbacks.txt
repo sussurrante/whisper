@@ -1,0 +1,6 @@
+== off
+{"php_progress_calls":2,"php_abort_calls":33,"diag":{"threads":4,"samples":176000,"decode_ms":0,"infer_ms":1640,"progress_calls":2,"abort_calls":33,"offthread_progress":0,"offthread_abort":0,"aborted":false}}
+== libomp
+{"php_progress_calls":2,"php_abort_calls":33,"diag":{"threads":4,"samples":176000,"decode_ms":0,"infer_ms":1399,"progress_calls":2,"abort_calls":33,"offthread_progress":0,"offthread_abort":0,"aborted":false}}
+== gomp
+{"php_progress_calls":2,"php_abort_calls":33,"diag":{"threads":4,"samples":176000,"decode_ms":0,"infer_ms":1408,"progress_calls":2,"abort_calls":33,"offthread_progress":0,"offthread_abort":0,"aborted":false}}

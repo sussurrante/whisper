@@ -1,0 +1,4 @@
+GOMP/omp/kmp dynamic bindings from libwsp_native.so:
+0
+GOMP bindings from Magick:
+         7:	binding file /lib/x86_64-linux-gnu/libMagickCore-6.Q16.so.7 [0] to /lib/x86_64-linux-gnu/libgomp.so.1 [0]: normal symbol `GOMP_parallel' [GOMP_4.0]

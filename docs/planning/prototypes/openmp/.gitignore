@@ -1,0 +1,15 @@
+target/
+models/
+models-extra/
+vendor/
+whisper.cpp
+results/local-*/leak-*.err
+llvm-src/
+target-*/
+build-*/
+libomp-install/
+manylinux-out/
+q5/*.so
+q5/*.o
+q8/avx
+q8/dl

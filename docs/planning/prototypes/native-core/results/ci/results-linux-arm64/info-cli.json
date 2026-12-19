@@ -1,0 +1,1 @@
+{"core_version":"0.0.0-spike","system_info":"WHISPER : VITISAI = 0 | COREML = 0 | OPENVINO = 0 | CPU : NEON = 1 | ARM_FMA = 1 | FP16_VA = 1 | DOTPROD = 1 | REPACK = 1 |","target":"aarch64-linux","whisper_version":"1.9.6"}

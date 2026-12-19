@@ -1,0 +1,7 @@
+Apple M2 Pro (Virtual)
+5
+hw.optional.arm.FEAT_DotProd: 1
+hw.optional.arm.FEAT_BF16: 1
+hw.optional.arm.FEAT_I8MM: 1
+hw.optional.arm.FEAT_FP16: 1
+Apple clang version 17.0.0 (clang-1700.0.13.5)

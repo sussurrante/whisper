@@ -1,0 +1,6 @@
+target/
+models/
+models-extra/
+vendor/
+whisper.cpp
+results/local-*/leak-*.err
