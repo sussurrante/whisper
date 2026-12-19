@@ -31,6 +31,7 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | `rust/` | User-facing Rust crate (placeholder) |
 | `go/` | Go module, deferred (placeholder) |
 | `bench/` | Benchmark harness |
+| `governance/` | Staged org and repo governance files, with the maintainer's manual steps |
 | `docs/` | ADRs, support matrix, upstream gap register, planning record |
 
 ## Everyday tasks

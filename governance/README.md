@@ -1,0 +1,27 @@
+# Governance drafts (#50)
+
+Everything here is staged in the monorepo; nothing has been created or changed on GitHub. Check it with `python3 -I governance/check.py` (needs PyYAML); CI runs that plus actionlint (`.github/workflows/governance.yml`).
+
+| Path | Goes to | Notes |
+|---|---|---|
+| `dot-github/` | root of the new `sussurrante/.github` repo | `SECURITY.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 3.0), `ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md` |
+| `split-repos/.github/workflows/close-prs.yml` | source of truth for the split repos' auto-close | already copied to `php/.github/workflows/` and `laravel/.github/workflows/`, so the split carries it (see below) |
+| `../.github/workflows/split.yml` | stays in the monorepo | subtree split to the split repos; no-op until set up |
+| `../.github/dependabot.yml` | stays in the monorepo | monthly, grouped; Symphonia and rubato get their own PRs |
+
+The org's default issue forms apply to a repo only if it has no `ISSUE_TEMPLATE/` of its own. The monorepo has none, so it picks these up once `sussurrante/.github` is public.
+
+## Maintainer checklist
+
+- [ ] Create `sussurrante/.github` (public) and copy the contents of `dot-github/` to its root.
+- [ ] Choose the code-of-conduct alias (a project address, never a personal one), make the mailbox work, and replace the `TODO(maintainer)` in `CODE_OF_CONDUCT.md`. Then drop the `TODO(maintainer)` assertion from `governance/check.py`, which requires the marker today.
+- [ ] Create `sussurrante/whisper-php` and `sussurrante/whisper-laravel` (public, empty, no README).
+- [ ] On both: disable Issues. Also turn Discussions off on the org and the monorepo.
+- [ ] Create a fine-grained PAT (or a GitHub App token) limited to those two repos with Contents: read and write and Workflows: read and write (the split carries `.github/workflows/close-prs.yml`). Save it as the monorepo's Actions secret `SPLIT_PUSH_TOKEN`.
+- [ ] Re-run the **Split** workflow (Actions, Run workflow) and check both split repos' `main`.
+- [ ] Open a test PR on a split repo and check that `Close PRs` closes it with the pointer. Delete the branch afterwards.
+- [ ] Private vulnerability reporting is already on (2026-12-19); confirm the link in `SECURITY.md` resolves once the monorepo is public.
+
+## Why the workflow is copied into `php/` and `laravel/`
+
+The split repos mirror `php/` and `laravel/` exactly, and the split push is not forced. A workflow committed only on a split repo would make the next push non-fast-forward. So the workflow lives in the subtrees and the split ships it. `check.py` fails if a copy drifts from `split-repos/`.

@@ -1,0 +1,68 @@
+# Publishes php/ and laravel/ to the read-only split repos (Packagist reads those).
+# Drafted in #50. A no-op until the maintainer has created the split repos and set the
+# SPLIT_PUSH_TOKEN secret: see governance/README.md. Branch pushes only: tags belong to the release ticket.
+name: Split
+
+on:
+  push:
+    branches: [main]
+    paths: ['php/**', 'laravel/**', '.github/workflows/split.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: split
+  cancel-in-progress: false
+
+jobs:
+  split:
+    # Never on forks. No PR trigger exists, so the secret is unreachable from PR code.
+    if: github.repository == 'sussurrante/whisper'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { prefix: php, repo: sussurrante/whisper-php }
+          - { prefix: laravel, repo: sussurrante/whisper-laravel }
+    env:
+      SPLIT_PUSH_TOKEN: ${{ secrets.SPLIT_PUSH_TOKEN }}
+      SPLIT_REPO: ${{ matrix.repo }}
+    steps:
+      - name: Check the split is set up
+        id: guard
+        run: |
+          if [ -z "$SPLIT_PUSH_TOKEN" ]; then
+            echo "::notice::SPLIT_PUSH_TOKEN is not set: skipping the split."
+            echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SPLIT_PUSH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          # Probe the remote. Exit 0: has refs. Exit 2: exists but empty (the first push goes there). Anything else: absent or no access.
+          rc=0
+          git -c "http.extraheader=$auth" ls-remote --exit-code "https://github.com/${SPLIT_REPO}.git" HEAD >/dev/null 2>&1 || rc=$?
+          if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::${SPLIT_REPO} does not exist or the token cannot reach it: skipping."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.guard.outputs.ready == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Split ${{ matrix.prefix }}/ and push to ${{ matrix.repo }}
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          PREFIX: ${{ matrix.prefix }}
+        run: |
+          sha=$(git subtree split --prefix="$PREFIX" HEAD)
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$SPLIT_PUSH_TOKEN" | base64 -w0)"
+          echo "::add-mask::$auth"
+          # The split is deterministic, so this is a fast-forward. No --force: a rejected push means someone edited the split repo.
+          git -c "http.extraheader=$auth" push "https://github.com/${SPLIT_REPO}.git" "${sha}:refs/heads/main"

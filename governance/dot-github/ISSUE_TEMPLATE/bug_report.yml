@@ -1,0 +1,43 @@
+name: Bug report
+description: Something doesn't work as the specification or the docs say.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please run `doctor` first (`whisper:doctor` in Laravel, or the `doctor` command of the CLI) and paste its output below. Vulnerabilities go through the private report link on the issue chooser, not here.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: "`doctor` output"
+      description: Paste the complete output.
+      render: shell
+    validations:
+      required: true
+  - type: dropdown
+    id: target
+    attributes:
+      label: Target
+      description: The target the Native core is installed for (it is in the `doctor` output).
+      options:
+        - Linux x86-64
+        - Linux arm64
+        - macOS arm64
+        - Other / not sure (explain below)
+    validations:
+      required: true
+  - type: input
+    id: package_versions
+    attributes:
+      label: Package versions
+      description: The language package, the Laravel provider if you use it, and the Native core version.
+      placeholder: "whisper 1.0.0, whisper-laravel 1.0.0, core 1.0.0"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the smallest code or command that reproduces it, and the model and options you used.
+    validations:
+      required: true

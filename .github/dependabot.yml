@@ -1,0 +1,44 @@
+# Monthly and grouped (#27 Q9). Nothing here auto-merges: every bump is a PR the maintainer reviews.
+# Crates on the core's output path (Symphonia, rubato) are excluded from the groups, so each gets its
+# own PR; a bump that changes output bytes is a core minor with a drift report (#27 Q9).
+# whisper.cpp is pinned by source commit, not by Cargo, so Dependabot never sees it.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: monthly
+    labels: [dependencies, rust]
+    groups:
+      cargo-routine:
+        patterns: ['*']
+        exclude-patterns:
+          - 'symphonia*'
+          - rubato
+
+  - package-ecosystem: composer
+    directory: /php
+    schedule:
+      interval: monthly
+    labels: [dependencies, php]
+    groups:
+      composer-php:
+        patterns: ['*']
+
+  - package-ecosystem: composer
+    directory: /laravel
+    schedule:
+      interval: monthly
+    labels: [dependencies, php]
+    groups:
+      composer-laravel:
+        patterns: ['*']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    labels: [dependencies, ci]
+    groups:
+      actions:
+        patterns: ['*']
