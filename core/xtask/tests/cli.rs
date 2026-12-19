@@ -49,3 +49,23 @@ fn mirror_is_a_stub_that_fails_loudly() {
     assert!(!out.status.success());
     assert!(text(&out.stderr).contains("not implemented"));
 }
+
+#[test]
+fn conformance_rejects_an_unknown_package() {
+    let out = xtask(&["conformance", "cobol"]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn cargo_xtask_works_from_any_directory_in_the_repo() {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for dir in ["", "core", "php", "laravel", "docs"] {
+        let out = Command::new(env!("CARGO"))
+            .args(["xtask", "--help"])
+            .current_dir(repo.join(dir))
+            .output()
+            .expect("run cargo xtask");
+        assert!(out.status.success(), "from `{dir}`: {}", text(&out.stderr));
+        assert!(text(&out.stdout).contains("conformance"));
+    }
+}

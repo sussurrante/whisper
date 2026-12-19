@@ -18,7 +18,7 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 4. **Glossary terms first.** Use `CONTEXT.md`'s words in code, docs, commits and issues.
 5. **No posting to third-party trackers or repos.** Draft the text into a file; the maintainer posts it.
 6. **No tags and no publishing.** No git tags, no crates.io, Packagist or GitHub release publishing.
-7. **Every workaround gets a row** in the upstream gap register ([`docs/upstream-gaps.md`](docs/upstream-gaps.md)).
+7. **Every workaround gets a row** in the upstream gap register ([`docs/upstream.md`](docs/upstream.md)).
 
 ## Monorepo map
 

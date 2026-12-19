@@ -24,7 +24,7 @@ One monorepo ([ADR 0006](docs/adr/0006-native-core-delivery.md)):
 | `bench/` | The benchmark harness ([#22](https://github.com/sussurrante/whisper/issues/22)) |
 | `go/` | The Go module, deferred (read-only split to `sussurrante/whisper-go`, module path `github.com/sussurrante/whisper-go`) |
 
-`rust/` and `go/` are placeholders until their own tickets. Everyday tasks run through `cargo xtask` (see [`AGENTS.md`](AGENTS.md)).
+The Composer package names (`sussurrante/whisper`, `sussurrante/whisper-laravel`) are provisional until the release work names them ([#21](https://github.com/sussurrante/whisper/issues/21)). `rust/` and `go/` are placeholders until their own tickets. Everyday tasks run through `cargo xtask` (see [`AGENTS.md`](AGENTS.md)).
 
 ## Licence
 

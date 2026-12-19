@@ -1,3 +1,3 @@
 # `cargo xtask <subcommand>` works from anywhere in the repo.
 [alias]
-xtask = "run --quiet --manifest-path core/Cargo.toml --package xtask --"
+xtask = "run --quiet --package xtask --"

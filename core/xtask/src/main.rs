@@ -2,7 +2,7 @@
 //!
 //! Every subcommand is a stub for now; later tickets fill them in.
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use std::process::ExitCode;
 
 #[derive(Parser)]
@@ -24,11 +24,21 @@ enum Command {
     },
     /// Run the conformance cases against one language package
     Conformance {
-        /// The package under test: php, laravel, rust or go
-        package: String,
+        /// The package under test
+        #[arg(value_enum)]
+        package: Package,
     },
     /// Serve the fake mirror used by model-management and install cases
     Mirror,
+}
+
+/// A language package, or the Laravel provider.
+#[derive(Clone, Copy, ValueEnum)]
+enum Package {
+    Php,
+    Laravel,
+    Rust,
+    Go,
 }
 
 #[derive(Subcommand)]
@@ -42,7 +52,13 @@ fn main() -> ExitCode {
         Command::Core {
             task: CoreTask::Build,
         } => "core build".to_string(),
-        Command::Conformance { package } => format!("conformance {package}"),
+        Command::Conformance { package } => format!(
+            "conformance {}",
+            package
+                .to_possible_value()
+                .expect("no skipped variants")
+                .get_name()
+        ),
         Command::Mirror => "mirror".to_string(),
     };
     eprintln!("xtask {what}: not implemented yet");

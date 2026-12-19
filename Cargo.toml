@@ -1,11 +1,11 @@
 [workspace]
 resolver = "2"
 members = [
-    "whisper-sys",
-    "whisper-core",
-    "whisper-cdylib",
-    "whisper-cli",
-    "xtask",
+    "core/whisper-sys",
+    "core/whisper-core",
+    "core/whisper-cdylib",
+    "core/whisper-cli",
+    "core/xtask",
 ]
 
 [workspace.package]
