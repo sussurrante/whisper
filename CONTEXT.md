@@ -148,6 +148,14 @@ _Avoid_: result, response (a `laravel/ai` term), output
 The run-dependent facts reported alongside a transcript, such as timings, the effective thread count, the adapter and warnings; never compared by the conformance suite.
 _Avoid_: diag (outside the wire format), metadata, stats
 
+**Package overhead**:
+The time a language package and its adapter add to a transcription: the caller's wall time minus the time the Native core reports for itself in Diagnostics.
+_Avoid_: language overhead (reads as the cost of detecting the language), binding overhead, wrapper cost
+
+**First transcription**:
+A transcription that has to load its model first, so its time includes the load; contrasted with a transcription on a Loaded model.
+_Avoid_: cold start, cold run, warm/cold (alone)
+
 **Error category**:
 The specification's stable name for one kind of failure, the same in every language package, belonging to one of six groups: usage, audio, model, model management, Native core, and run outcome.
 _Avoid_: error code (alone), error type, exception (a language-level expression of it)
