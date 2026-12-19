@@ -99,7 +99,11 @@ impl Model {
         self.transcribe_with(path, options_json, "{}", None, call)
     }
 
-    /// As `transcribe_file`, with run parameters: `run_json` is the wire form
+    /// The one transcription entry point: every other (`transcribe_file`, and the buffer and
+    /// samples inputs the audio ticket adds) is a thin wrapper that calls it. #35 generalises
+    /// `path` to an audio input; the rest stays as it is.
+    ///
+    /// With run parameters: `run_json` is the wire form
     /// (`run.schema.json`: `timeout_ms`, `external_decoder`) and `abort` the host's abort
     /// hook, which the core polls at the engine's checkpoints on the calling thread.
     pub fn transcribe_with(
@@ -203,7 +207,19 @@ impl Model {
                 .or_else(|| (!self.multilingual).then(|| "en".to_string()));
             assemble(&[], duration_ms, language, None)
         } else {
-            let mut ctx = self.ctx.lock().unwrap_or_else(|e| e.into_inner());
+            // Another run may hold the model: wait for it, still polling, so a queued caller's
+            // Timeout and abort hook are honoured while it waits.
+            let mut ctx = loop {
+                match self.ctx.try_lock() {
+                    Ok(g) => break g,
+                    Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
+                    Err(std::sync::TryLockError::WouldBlock) => {
+                        poller.check()?;
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                }
+            };
+            poller.check()?;
             let (language, probability) = match opts.language.clone() {
                 Some(l) => (l, None),
                 None if !self.multilingual => ("en".to_string(), None),

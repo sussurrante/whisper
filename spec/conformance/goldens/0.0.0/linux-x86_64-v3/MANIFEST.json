@@ -14,7 +14,7 @@
     "zero_length.wav": "ba584a378b11d9e9c98736fd8c256fe1453a84ee4139416d24b07acff424f0fb"
   },
   "goldens": {
-    "annotation_only_dropped": "0bc87b34b4da083de33d6e8f4bffb6c109713f42d2cfdd5866d7b3d5b75c112d",
+    "annotation_dropped_silence_lang_en": "0bc87b34b4da083de33d6e8f4bffb6c109713f42d2cfdd5866d7b3d5b75c112d",
     "en_clean": "5299fe72e138522be1a6a281f2dae823b710660bb51c563ee855831a62670ede",
     "en_clean_lang_en": "f756bce69cd93df41af729522bc2d171314dcd46aaf0ef9d8f11611334fce528",
     "short_50ms": "f17534f33be27783507fbacc3653e19b2e851cf41bb95b059d4e8c45b47766bf",

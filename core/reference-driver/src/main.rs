@@ -388,13 +388,10 @@ fn run_case(
         started: Instant::now(),
     };
     let options_json = serde_json::to_string(&Value::Object(options)).map_err(|e| e.to_string())?;
-    // The abort hook is the one run parameter with no wire form. A case that expects
-    // `aborted` gets a hook that asks to stop at its first poll (conformance.md); every
+    // The abort hook is the one run parameter with no wire form. A case that requires
+    // `surface:abort` gets a hook that asks to stop at its first poll (conformance.md); every
     // other case gets none.
-    let aborts = case
-        .expect
-        .as_ref()
-        .is_some_and(|e| e.get("error").and_then(Value::as_str) == Some("aborted"));
+    let aborts = case.requires.iter().any(|t| t == "surface:abort");
     let stop_at_first_poll = || true;
     let hook: Option<&dyn Fn() -> bool> = aborts.then_some(&stop_at_first_poll);
     Ok(Ran::Envelope(models[&model_id].transcribe_with(

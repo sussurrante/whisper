@@ -123,10 +123,13 @@ fn the_abort_hook_is_polled_in_the_engine_on_the_calling_thread_and_ends_the_run
     let caller = std::thread::current().id();
     let polls = Cell::new(0);
     let off_thread = Cell::new(false);
+    // The first two polls are the core's own (before and after decoding); the abort lands
+    // on the 4th, which can only come from inside `whisper_full`.
+    const STOP_AT: u32 = 4;
     let hook = || {
         polls.set(polls.get() + 1);
         off_thread.set(off_thread.get() || std::thread::current().id() != caller);
-        true
+        polls.get() >= STOP_AT
     };
     // A forced language skips pre-detection, so every poll comes from `whisper_full`.
     let env = model.transcribe_with(
@@ -137,7 +140,11 @@ fn the_abort_hook_is_polled_in_the_engine_on_the_calling_thread_and_ends_the_run
         call(),
     );
     assert_eq!(code(&env), "aborted");
-    assert!(polls.get() >= 1);
+    assert_eq!(
+        polls.get(),
+        STOP_AT,
+        "the run must stop at the poll that said stop"
+    );
     assert!(
         !off_thread.get(),
         "ADR 0002: callbacks fire on the calling thread"
@@ -195,6 +202,8 @@ fn run_parameters_are_validated_before_the_audio_is_touched() {
         r#"{"timeout_ms":1.5}"#,
         r#"{"timeout_ms":"1"}"#,
         r#"{"surprise":1}"#,
+        r#"{"external_decoder":""}"#,
+        r#"{"external_decoder":5}"#,
         "[]",
     ] {
         let env = model.transcribe_with(
@@ -234,4 +243,30 @@ fn the_engines_blank_audio_annotation_on_silence_is_dropped_and_counted() {
     assert_eq!(v["result"]["segments"], serde_json::json!([]));
     assert_eq!(v["result"]["text"], "");
     assert_eq!(v["diag"]["filtered_segments"], 1);
+}
+
+#[test]
+#[ignore = "needs the base model and the fixture: cargo xtask core fetch"]
+fn a_caller_queued_behind_another_run_still_honours_its_timeout() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let model = std::sync::Arc::new(Model::load(&base_model()).unwrap());
+    let long_done = std::sync::Arc::new(AtomicBool::new(false));
+    let (m, done) = (model.clone(), long_done.clone());
+    let long = std::thread::spawn(move || {
+        // One thread on 11 s of speech: seconds, holding the model throughout.
+        m.transcribe_file(&jfk_wav(), r#"{"threads":1}"#, call());
+        done.store(true, Ordering::SeqCst);
+    });
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let t = Instant::now();
+    let env = model.transcribe_with(&silence(), "{}", r#"{"timeout_ms":300}"#, None, call());
+    let waited = t.elapsed();
+    let finished_first = long_done.load(Ordering::SeqCst);
+    long.join().unwrap();
+    assert_eq!(code(&env), "timeout");
+    assert!(
+        !finished_first,
+        "the long run ended first; the test proves nothing"
+    );
+    assert!(waited.as_millis() < 1500, "queued caller waited {waited:?}");
 }

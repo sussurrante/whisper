@@ -3,7 +3,7 @@
 //! The Timeout is the caller's wall clock over the whole call (CONTEXT.md), counted from
 //! the call's start. It and the host's abort hook share one poll: the core checks it where
 //! the engine lets it (before and after decoding and language detection, and at the
-//! engine's own checkpoints), and the first check that finds the deadline passed or the
+//! engine's own checkpoints), and the first check that finds the Timeout expired or the
 //! hook answering true ends the run. A timeout is its own outcome, distinct from `aborted`.
 use crate::error::Error;
 use serde::Deserialize;
@@ -35,8 +35,11 @@ impl RunParams {
             return Err(bad("timeout_ms must be at least 1".into()));
         }
         if let Some(d) = &r.external_decoder {
-            if !(d.is_null() || d == &serde_json::Value::Bool(false) || d.is_string()) {
-                return Err(bad("external_decoder must be a path, false or null".into()));
+            let path = d.as_str().is_some_and(|p| !p.is_empty());
+            if !(d.is_null() || d == &serde_json::Value::Bool(false) || path) {
+                return Err(bad(
+                    "external_decoder must be a non-empty path, false or null".into(),
+                ));
             }
         }
         Ok(r)
@@ -52,7 +55,7 @@ enum Stop {
 
 /// What ended the run, if anything. Not `Sync`: it lives on the calling thread.
 pub struct Poller<'a> {
-    deadline: Option<Instant>,
+    expires_at: Option<Instant>,
     hook: Option<&'a dyn Fn() -> bool>,
     stop: Cell<Option<Stop>>,
 }
@@ -64,7 +67,7 @@ impl<'a> Poller<'a> {
         hook: Option<&'a dyn Fn() -> bool>,
     ) -> Self {
         Poller {
-            deadline: timeout_ms.and_then(|ms| start.checked_add(Duration::from_millis(ms))),
+            expires_at: timeout_ms.and_then(|ms| start.checked_add(Duration::from_millis(ms))),
             hook,
             stop: Cell::new(None),
         }
@@ -83,7 +86,7 @@ impl<'a> Poller<'a> {
                 Err(_) => return self.stop_with(Stop::HookPanicked),
             }
         }
-        if self.deadline.is_some_and(|d| Instant::now() >= d) {
+        if self.expires_at.is_some_and(|d| Instant::now() >= d) {
             return self.stop_with(Stop::Timeout);
         }
         false

@@ -17,6 +17,16 @@ use std::time::Instant;
 use support::*;
 use sussurrante_whisper_core::{Adapter, Call, Model};
 
+/// The cdylib's loaded-model counter is process-wide, so two tests holding a model in this
+/// process would warn `multiple_loaded_models` into each other's Diagnostics: serialise them.
+static ONE_MODEL_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn one_model_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    ONE_MODEL_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+}
+
 const OPTIONS: &str = r#"{"threads":4}"#;
 
 /// Build a workspace package and return the artifact cargo reports for `target`: the
@@ -218,6 +228,7 @@ fn the_cdylib_load_failure_is_a_failure_envelope() {
 #[test]
 #[ignore = "needs the base model and the fixture: cargo xtask core fetch"]
 fn library_cli_and_cdylib_give_byte_identical_results() {
+    let _one = one_model_at_a_time();
     let (model_path, wav) = (base_model(), jfk_wav());
 
     let library = {
@@ -330,17 +341,21 @@ fn the_cli_takes_run_parameters_and_a_timeout_is_a_failure_envelope() {
     assert_eq!(error_code(&stdout(&o)), "timeout");
 }
 
+/// The 4th poll stops: the first two are the core's own, so the stop lands in the engine.
+const STOP_AT: u32 = 4;
+
 extern "C" fn stop_now(user_data: *mut c_void) -> i32 {
-    // user_data is a (thread id, poll count) the test owns.
+    // user_data is a (thread id, poll count, polled off-thread) the test owns.
     let state = unsafe { &mut *(user_data as *mut (std::thread::ThreadId, u32, bool)) };
     state.1 += 1;
     state.2 |= std::thread::current().id() != state.0;
-    1
+    (state.1 >= STOP_AT) as i32
 }
 
 #[test]
 #[ignore = "needs the base model: cargo xtask core fetch"]
 fn the_cdylib_takes_run_parameters_and_an_abort_callback() {
+    let _one = one_model_at_a_time();
     let lib = Cdylib::open();
     let (model_path, wav) = (base_model(), silence_wav("ffi-run"));
     type Run = unsafe extern "C" fn(
@@ -385,7 +400,8 @@ fn the_cdylib_takes_run_parameters_and_an_abort_callback() {
             (&mut state as *mut (std::thread::ThreadId, u32, bool)).cast(),
         ));
         assert_eq!(error_code(&env), "aborted");
-        assert!(state.1 >= 1 && !state.2, "{state:?}");
+        assert_eq!(state.1, STOP_AT, "{state:?}");
+        assert!(!state.2, "polled off the calling thread: {state:?}");
 
         // Bad run parameters are invalid_options; NULL run and callback mean none.
         let env = lib.take(run(

@@ -52,12 +52,16 @@ Package overhead is the host's wall time minus `core_ms`. `warnings` is a list o
 
 Two run-outcome categories end a transcription that was otherwise going well ([ADR 0009](../docs/adr/0009-laravel-provider-timeout-and-failover-semantics.md), [#16](https://github.com/sussurrante/whisper/issues/16) Q7, Q12, Q13):
 
-- `timeout`: the **Timeout** (`run.timeout_ms`) expired. It is the caller's wall clock over the whole call, counted from the moment the Native core receives it (under the process adapter, from the CLI's `main`, so the model load counts).
+- `timeout`: the **Timeout** (`run.timeout_ms`) expired. It is the caller's wall clock over the whole call. The Native core counts it from the moment it receives the call (under the process adapter, from the CLI's `main`, so the model load counts).
 - `aborted`: the host's abort hook answered true. The hook is an optional surface (`abort`) with no wire form; the Native core's C ABI takes it as a function pointer and `user_data`. It fires only on the calling thread and MUST NOT throw or unwind. If both apply, the hook wins.
 
-The Native core polls both at the same places: before and after decoding, before and after language pre-detection, and at the engine's own checkpoints during inference (after each encoder pass and during decoding). Detection and a single encoder pass cannot be interrupted, so the stop is best effort: the run ends at the first poll after the deadline, and a transcription that finishes before any poll after the deadline succeeds. A stopped run leaves the Loaded model usable. A `timeout_ms` below 1, or one that is not an integer, is `invalid_options`.
+The Native core polls both at the same places: before and after decoding, while it waits for the Loaded model (a second call queued behind a running one), before and after language pre-detection, and at the engine's own checkpoints during inference (after each encoder pass and during decoding). **What cannot be interrupted today:** the model load, decoding and resampling (until the audio-input ticket polls inside that loop, as [#16](https://github.com/sussurrante/whisper/issues/16) Q7 asks), language detection, the whole-file mel, and a single encoder pass.
 
-A conformance driver that exposes the abort hook runs a case that expects `aborted` with a hook that answers true at its first poll, and every other case with no hook.
+So under the FFI adapter and the library adapter the Timeout is **best effort**: the run ends at the first poll after the Timeout expires, and one that finishes before any such poll succeeds. A hook that answers true at the very last poll discards a transcription that had in fact completed. Under the process adapter the host-side kill of the process group at the Timeout is the hard limit, and the core's own polling is a second, softer line. A stopped run leaves the Loaded model usable.
+
+**Hand-off.** A package passes the Native core the time that *remains* of the caller's Timeout as `timeout_ms`, so that work done on the host first (spooling a buffer to a file, a lazy model load) counts against it. The process adapter passes it with the CLI's `--run '{"timeout_ms":…}'` and also enforces the hard kill itself. A `timeout_ms` below 1, or one that is not an integer, is `invalid_options`, and so is an `external_decoder` that is an empty string or anything but a path, `false` or `null`.
+
+A conformance driver that exposes the abort hook runs a case that requires `surface:abort` with a hook that answers true at its first poll, and every other case with no hook.
 
 ## Envelope
 

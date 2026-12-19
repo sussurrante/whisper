@@ -78,7 +78,7 @@ _Avoid_: CPU level, march, microarchitecture
 
 **Support tier**:
 How far the project stands behind an environment in the support matrix: **supported** (built and checked by CI on every release), **unverified** (built and expected to work, not checked by CI) or **unsupported** (not built, or known not to work).
-_Avoid_: compatibility level, official/unofficial, best effort (reserved for the FFI timeout guarantee)
+_Avoid_: compatibility level, official/unofficial, best effort (reserved for the Timeout under the FFI and library adapters, where only the process adapter's kill is a hard limit)
 
 **Support matrix**:
 The one published table of environments (targets, language and framework versions, SAPIs and hosts) with the support tier of each; the single statement of what the project stands behind.

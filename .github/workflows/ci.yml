@@ -27,6 +27,16 @@ jobs:
         working-directory: core
         env:
           SUSSURRANTE_WHISPER_CHECK_ONLY: "1"
+      # cores.rs has a macOS-only path (performance cores): make sure it compiles (#36).
+      # It is only checked here; running it is the macOS target ticket's job.
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: |
+          for t in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo check --locked -p sussurrante-whisper-core --target "$t"
+          done
+        working-directory: core
+        env:
+          SUSSURRANTE_WHISPER_CHECK_ONLY: "1"
 
   php-format:
     runs-on: ubuntu-latest
