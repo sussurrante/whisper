@@ -2,11 +2,12 @@
 
 Local Whisper speech-to-text for PHP, Rust and Go, held to one shared behavioural specification, plus a `laravel/ai` transcription provider. No separate service to operate.
 
-**Status: planning.** There is no code yet. This repo holds the specification effort: the decision record, the glossary and the planning map. The build starts once the map is clear.
+**Status: planning complete; build not started.** There is no code yet. This repo holds the specification effort: the decision record, the glossary, the support matrix and the closed planning map. The build is a separate, later effort driven from this record.
 
 - [Planning map](https://github.com/sussurrante/whisper/issues?q=label%3Awayfinder%3Amap): open questions and decisions made so far, as GitHub issues.
 - [`CONTEXT.md`](CONTEXT.md): the glossary (the domain's ubiquitous language).
 - [`docs/adr/`](docs/adr/): architecture decision records.
+- [`docs/support-matrix.md`](docs/support-matrix.md): what v1 intends to support, by support tier.
 - [`docs/planning/`](docs/planning/): research findings and throwaway prototype sources that back the decisions.
 
 ## Planned layout

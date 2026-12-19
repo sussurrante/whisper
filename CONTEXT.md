@@ -44,9 +44,17 @@ _Avoid_: optional feature, capability, extension
 A named rule for comparing two Transcripts that may legitimately differ, such as across Native core versions or through the external decoder; within one target and core version, comparison is always exact.
 _Avoid_: fuzzy match, threshold (alone), similarity
 
+**Drift report**:
+The comparison, judged by tolerance classes and signed off by the maintainer, between a new Native core version's Transcripts and the previous one's, required for any core release that changes output bytes.
+_Avoid_: regression report, diff, golden update
+
 **Engine**:
 whisper.cpp, the native inference library that runs Whisper models. Only one engine is supported.
 _Avoid_: backend (reserved for compute backends such as CPU or Metal), runtime
+
+**Upstream gap**:
+A shortcoming in a project we depend on (the engine, `laravel/ai`) that we report upstream and, until it is fixed there, work around on our side; each one is listed in the upstream gap register with its workaround and the condition for removing it.
+_Avoid_: upstream bug (alone), patch, hack
 
 **Native core**:
 The project-owned native library, built from the pinned engine plus audio decoding and shipped prebuilt per platform, that every language package loads, directly or through its CLI executable.
@@ -71,6 +79,10 @@ _Avoid_: CPU level, march, microarchitecture
 **Support tier**:
 How far the project stands behind an environment in the support matrix: **supported** (built and checked by CI on every release), **unverified** (built and expected to work, not checked by CI) or **unsupported** (not built, or known not to work).
 _Avoid_: compatibility level, official/unofficial, best effort (reserved for the FFI timeout guarantee)
+
+**Support matrix**:
+The one published table of environments (targets, language and framework versions, SAPIs and hosts) with the support tier of each; the single statement of what the project stands behind.
+_Avoid_: compatibility table, requirements, platform list
 
 **Loaded model**:
 A model held in memory for reuse across transcriptions, running one transcription at a time.

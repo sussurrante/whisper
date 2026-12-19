@@ -1,0 +1,75 @@
+# Support matrix
+
+**Status: spec 1.0, intended support.** Nothing is built yet. This is what v1 commits to, consolidated from the decision record. The build effort keeps it current, and it becomes the published matrix when v1 ships. Package READMEs link here rather than repeating it.
+
+Every row has one **support tier** (see [`CONTEXT.md`](../CONTEXT.md)):
+
+- **Supported:** built and checked by CI on every release.
+- **Unverified:** built and expected to work, but not checked by CI.
+- **Unsupported:** not built, or known not to work.
+
+## Targets
+
+The Native core is built for three targets ([ADR 0005](adr/0005-v1-targets.md)). Results are byte-identical within a target and may differ across targets.
+
+| Target | ISA baseline (explicit features) | OS floor | Tier |
+|---|---|---|---|
+| Linux x86-64 | x86-64-v3 label: AVX, AVX2, FMA, F16C, BMI2 | glibc ≥ 2.28 (built in `manylinux_2_28`) | Supported |
+| Linux arm64 | `armv8.2-a+dotprod+fp16` | glibc ≥ 2.28 | Supported |
+| macOS arm64 | Apple Silicon, CPU only | macOS 11.0 | Supported |
+
+- **Linux distributions:** supported where CI runs: the Ubuntu runner, the official `php` images, and a smoke test of the bare CLI in `almalinux:8`. Other glibc ≥ 2.28 distributions are **unverified**.
+- **macOS versions:** supported on the CI version (`macos-14`). Other versions from 11.0 up are **unverified**.
+- **arm64 hosts:** Raspberry Pi 5, Graviton 2+, Ampere Altra/One, and Docker Desktop or Sail on Apple Silicon all meet the baseline.
+- **Hosts with no matching target, and CPUs below the baseline,** get a typed error before loading: `platform_unsupported` or `cpu_unsupported`. They never get a loader failure or a SIGILL.
+
+## Unsupported platforms
+
+Raspberry Pi 4/3, Graviton 1 and Cortex-A72/A53 boards; pre-AVX2 x86; VMs with a generic CPU model (set the CPU type to `host`); musl/Alpine; Windows; Intel Macs; GPU backends. Adding a lower baseline or a new platform is a later, additive effort (map: Out of scope).
+
+## PHP SDK and Laravel provider
+
+| Component | Constraint | CI |
+|---|---|---|
+| PHP | `^8.3` | 8.3–8.6 on Linux x86-64; the newest on Linux arm64 and macOS arm64 |
+| Laravel (`illuminate/*`) | `^12.18 \|\| ^13.0` | lowest and latest |
+| `laravel/ai` | `^1.0` | lowest and latest |
+
+### Environment and adapter
+
+`adapter: auto` picks the FFI adapter where it's usable, and the process adapter otherwise. The **timeout** is hard under the process adapter and best effort under FFI: the worst case overshoots by one encoder pass, stated per model in [`operations.md`](operations.md).
+
+| Environment | FFI adapter | Process adapter | Tier |
+|---|---|---|---|
+| CLI with ext-ffi (queue workers, Artisan): Ubuntu/Debian apt PHP, Sail, Homebrew | ✅ default under `auto` | ✅ | Supported (Ubuntu apt `php-cli`, Homebrew) |
+| Official `php` Docker images (no ext-ffi) | ❌ | ✅ default | Supported (`php:8.x-cli`, `php:8.x-fpm`) |
+| FPM / FrankenPHP, in-request | only with `ffi.enable=true` | ✅ default | Supported through the official FPM image |
+| Octane (Swoole, RoadRunner) | ✅ if ext-ffi is loaded | ✅ | Unverified |
+| Laravel Herd | presumably ✅ | ✅ | Unverified |
+| `proc_open` disabled | as above | ❌ | Unsupported unless the FFI adapter is usable |
+
+In-request use under FPM is meant for small models and short audio only. Queue workers are the primary place to run inference.
+
+## Rust crate
+
+| Component | Constraint | Tier |
+|---|---|---|
+| `sussurrante-whisper` | MSRV 1.89, on the three targets | Supported (CI on all three targets, plus a GCC 8 link in `almalinux:8`) |
+| `SUSSURRANTE_WHISPER_LIB_PATH` pointing at an archive built with the published build script | — | Unverified |
+
+Two static copies of libomp in one process abort with `OMP: Error #15`. The workaround is documented in the crate's README.
+
+## Go module (deferred)
+
+`github.com/sussurrante/whisper-go`, `go 1.26`, purego (beta, pinned) on the three targets. It isn't built in v1. Until it is, the root README points Go users to `ardanlabs/bucky`.
+
+## Audio
+
+| Input | Requirement | Tier |
+|---|---|---|
+| Built-in formats: WAV (PCM), MP3, FLAC, OGG/Vorbis | none | Supported |
+| M4A/AAC, Opus, audio from video | a user-installed ffmpeg (external decoder), auto-detected | Supported where CI installs ffmpeg; output compared under a tolerance class |
+
+## Models
+
+Every model in the model registry (the official whisper.cpp set, including quantized and `.en` models) is supported. A custom model is a path: it's loaded but never downloaded or verified.
