@@ -186,3 +186,23 @@ fn check_linux_binary_judges_a_real_binary_by_its_symbol_versions() {
         text(&low.stderr)
     );
 }
+
+#[test]
+fn conformance_core_can_run_a_prebuilt_driver() {
+    // CI builds the driver in the shipping toolchain's container and judges it on a host that
+    // has ffmpeg (#38): SUSSURRANTE_WHISPER_DRIVER replaces `cargo run` of the driver.
+    let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["conformance", "core", "--check"])
+        .env(
+            "SUSSURRANTE_WHISPER_DRIVER",
+            "/nonexistent/reference-driver",
+        )
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert!(
+        text(&out.stderr).contains("/nonexistent/reference-driver"),
+        "{}",
+        text(&out.stderr)
+    );
+}

@@ -57,19 +57,27 @@ fn scrub_openmp(c: &mut Command) {
     }
 }
 
+/// The driver's command line. `SUSSURRANTE_WHISPER_DRIVER` names a prebuilt driver binary to run
+/// instead of `cargo run` (CI builds it in the `manylinux_2_28` container, #38).
 fn driver(root: &Path, extra: &[&str]) -> Command {
-    let mut c = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    let prebuilt = std::env::var_os("SUSSURRANTE_WHISPER_DRIVER");
+    let mut c = match &prebuilt {
+        Some(bin) => Command::new(bin),
+        None => Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into())),
+    };
     scrub_openmp(&mut c);
-    c.current_dir(root)
-        .args([
+    c.current_dir(root);
+    if prebuilt.is_none() {
+        c.args([
             "run",
             "--locked",
             "--quiet",
             "-p",
             "sussurrante-whisper-reference-driver",
             "--",
-        ])
-        .arg("--cases")
+        ]);
+    }
+    c.arg("--cases")
         .arg(spec_dir(root).join("cases"))
         .arg("--fixtures")
         .arg(spec_dir(root).join("fixtures"))
@@ -86,7 +94,8 @@ pub fn core(bless: bool, check: bool, seal: bool) -> Result<(), String> {
     let out = root.join("target/conformance/core.jsonl");
     let out_s = out.display().to_string();
     let run = |mut c: Command| -> Result<std::process::Output, String> {
-        let o = c.output().map_err(|e| e.to_string())?;
+        let program = c.get_program().to_string_lossy().into_owned();
+        let o = c.output().map_err(|e| format!("{program}: {e}"))?;
         eprint!("{}", String::from_utf8_lossy(&o.stderr));
         o.status
             .success()

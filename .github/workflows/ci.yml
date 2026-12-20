@@ -97,7 +97,7 @@ jobs:
         include:
           - { target: linux-x86_64-v3, runner: ubuntu-24.04 }
           - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm }
-          - { target: macos-arm64, runner: macos-14 }
+          - { target: macos-arm64, runner: macos-15 }
     steps:
       - uses: actions/checkout@v4
       - name: CPU supports the ISA baseline
@@ -187,7 +187,7 @@ jobs:
 
   # The shipping Linux toolchain (ADR 0005): `manylinux_2_28`, glibc floor 2.28, on each Linux
   # architecture. The release binaries are built in the container, then checked: the floor by
-  # symbol versions, the bare CLI in `almalinux:8`, ADR 0004's release requirements through PHP,
+  # symbol versions, conformance with the container's reference driver, the bare CLI in `almalinux:8`, ADR 0004's release requirements through PHP,
   # and, under QEMU with a CPU model below the baseline, `cpu_unsupported` instead of SIGILL.
   linux-release:
     name: linux-release (${{ matrix.target }})
@@ -229,6 +229,19 @@ jobs:
             -v "${{ runner.temp }}/rustup":/root/.rustup \
             quay.io/pypa/manylinux_2_28_${{ matrix.arch }} bash /w/.github/scripts/linux-release.sh
           sudo chown -R "$USER" target-manylinux "$HOME/.cache/sussurrante-whisper" "${{ runner.temp }}/cargo" "${{ runner.temp }}/rustup"
+      # The goldens were blessed by the native job; the driver built in manylinux must reproduce
+      # them byte for byte (ffmpeg here, for the External decoder cases).
+      - name: Conformance with the manylinux-built reference driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -1 | grep -q 'version 6.1.1-3ubuntu5'
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ -d "spec/conformance/goldens/$v/${{ matrix.target }}" ]; then
+            SUSSURRANTE_WHISPER_DRIVER="$PWD/target-manylinux/release/reference-driver" cargo xtask conformance core --check
+          else
+            echo "no goldens for ${{ matrix.target }} yet: the native-core job blesses them"
+          fi
       - name: The bare CLI in almalinux:8 (glibc 2.28, nothing else installed)
         run: |
           C="$HOME/.cache/sussurrante-whisper"
@@ -268,7 +281,7 @@ jobs:
   # macOS arm64 (ADR 0005): CPU only, Accelerate off, deployment target 11.0; the release binaries
   # are stripped, then ad-hoc re-signed, then checked as they would ship.
   macos-release:
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4

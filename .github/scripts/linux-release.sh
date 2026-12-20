@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs inside the manylinux_2_28 container (ADR 0005): the shipping Linux toolchain. Builds the
-# release CLI and cdylib, enforces the glibc floor by symbol versions, and checks conformance
-# against the goldens another job blessed on a native runner (#38). Never run it on a dev machine.
+# release CLI and cdylib, enforces the glibc floor by symbol versions, and and builds the reference driver
+# that the host job runs against the goldens another job blessed on a native runner (#38). Never run it on a dev machine.
 set -euxo pipefail
 cd /w
 git config --global --add safe.directory '*'
@@ -17,9 +17,6 @@ cargo build --locked --release -p sussurrante-whisper-cli -p sussurrante-whisper
 r=/w/target-manylinux/release
 cargo xtask core check-linux-binary --glibc-floor 2.28 "$r/sussurrante-whisper" "$r/libsussurrante_whisper.so"
 cargo test --locked --release -p sussurrante-whisper-cli --test openmp --test cpu -- --include-ignored
-v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-if [ -d "spec/conformance/goldens/$v/$TARGET" ]; then
-  cargo xtask conformance core --check
-else
-  echo "no goldens for $TARGET yet: the native job blesses them"
-fi
+# The reference driver of the same toolchain: the host job judges it against the goldens, where
+# ffmpeg is installed (the container has none, and the External decoder cases need it).
+cargo build --locked --release -p sussurrante-whisper-reference-driver

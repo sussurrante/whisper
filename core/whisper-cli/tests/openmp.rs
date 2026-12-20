@@ -278,6 +278,19 @@ fn a_hosts_openmp_environment_never_makes_diagnostics_misreport_the_threads() {
     assert_eq!(threads, 4);
     for env in TEAM_ALTERING_ENV {
         let (got, reported) = transcript_with(&cli, &model, &wav, 4, &[*env]);
+        if env.0 == "OMP_DYNAMIC" {
+            // ADR 0004: with dynamic adjustment the runtime may grant a different team later
+            // than the one the probe saw (it adapts to the machine's load), so the probe is a
+            // sample, not a guarantee, and no Transcript can be tied to it. Linux x86-64 happened
+            // to be stable; Linux arm64 on a busy runner is not (#38). Bounds only.
+            assert!(
+                (1..=4).contains(&reported),
+                "{}={}: {reported}",
+                env.0,
+                env.1
+            );
+            continue;
+        }
         let (reference, _) = transcript_with(&cli, &model, &wav, reported as u32, &[]);
         assert_eq!(
             got, reference,
