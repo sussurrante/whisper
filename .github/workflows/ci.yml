@@ -228,7 +228,7 @@ jobs:
             -v "${{ runner.temp }}/cargo":/root/.cargo \
             -v "${{ runner.temp }}/rustup":/root/.rustup \
             quay.io/pypa/manylinux_2_28_${{ matrix.arch }} bash /w/.github/scripts/linux-release.sh
-          sudo chown -R "$USER" target-manylinux "$HOME/.cache/sussurrante-whisper" "${{ runner.temp }}/cargo" "${{ runner.temp }}/rustup"
+          sudo chown -R "$USER" . "$HOME/.cache/sussurrante-whisper" "${{ runner.temp }}/cargo" "${{ runner.temp }}/rustup"
       # The goldens were blessed by the native job; the driver built in manylinux must reproduce
       # them byte for byte (ffmpeg here, for the External decoder cases).
       - name: Conformance with the manylinux-built reference driver
