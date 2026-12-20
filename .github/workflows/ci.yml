@@ -204,11 +204,14 @@ jobs:
             target
           key: php-sdk-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.cpp') }}
           restore-keys: php-sdk-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-
-      # The external-decoder conformance cases run only where ffmpeg is installed (#35).
+      # The external-decoder conformance cases run only where ffmpeg is installed (#35), at the
+      # same version as the native-core job.
       - run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
           ffmpeg -version | head -1
+          # The encoded fixtures and the external-decoder verdicts are tied to this build.
+          ffmpeg -version | head -1 | grep -q 'version 6.1.1-3ubuntu5'
       - run: cargo xtask core fetch
       - run: cargo build --locked -p sussurrante-whisper-cdylib
       - run: composer install --no-interaction --prefer-dist
