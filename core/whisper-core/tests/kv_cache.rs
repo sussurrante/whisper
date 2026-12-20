@@ -1,6 +1,10 @@
 //! The self-attention KV cache under the beam-5 profile (ADR 0010, #37): the engine reports
 //! its size when it allocates, and the beam grows it on the first call. The figures for every
 //! model are measured by `examples/kv_cache.rs`; this test keeps the mechanism honest on `base`.
+// Linux only: the probe interposes `posix_memalign` in the test binary, which ggml calls on
+// Linux (macOS's two-level namespace does not route ggml's allocations through it, #38). The
+// figures are the engine's own and do not depend on the target.
+#![cfg(target_os = "linux")]
 #[path = "support/alloc_probe.rs"]
 mod alloc_probe;
 mod support;

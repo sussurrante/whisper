@@ -144,7 +144,11 @@ fn failures_are_typed_envelopes_and_option_errors_come_first() {
     // With the External decoder off, bytes that are no audio are unsupported; with it on (the
     // default, where ffmpeg is installed) they are the decoder's failure (#35).
     let env = model.transcribe_with(
-        AudioInput::File(Path::new("/etc/hostname")),
+        // Any file that is no audio, and exists on every target.
+        AudioInput::File(Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/Cargo.toml"
+        ))),
         "{}",
         r#"{"external_decoder":false}"#,
         None,
