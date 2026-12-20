@@ -19,7 +19,8 @@ for f in "$cli" "$lib"; do
   bad=$(otool -L "$f" | tail -n +2 | awk '{print $1}' | grep -v -E '^(/usr/lib/[A-Za-z0-9_.+-]+\.dylib|@rpath/libsussurrante_whisper\.dylib)$' || true)
   [ -z "$bad" ] || { echo "$f links unexpected libraries: $bad"; exit 1; }
   otool -L "$f" | grep -E 'libomp|Accelerate' && { echo "$f links libomp or Accelerate"; exit 1; }
-  # No OpenMP symbol is exported or imported (ADR 0004).
-  if nm -g "$f" | grep -E ' (_?omp_|_?kmp_|___kmp|_?GOMP_|_?ompt_)'; then echo "$f exposes OpenMP symbols"; exit 1; fi
+  # No OpenMP symbol is exported (the export trie) or imported (undefined) (ADR 0004).
+  if { dyld_info -exports "$f"; nm -u "$f"; } | grep -E '(^|[ \t])_*(omp_|kmp_|kmpc_|GOMP_|ompt_)'; then echo "$f exposes OpenMP symbols"; exit 1; fi
+  echo "exports of $f:"; dyld_info -exports "$f" | tail -n +3
 done
 "$cli" info

@@ -42,24 +42,31 @@ fn is_openmp_symbol(name: &str) -> bool {
         || n.starts_with("ompt_")
 }
 
+/// What a host could bind to: the symbols a binary exports or imports. Linux: the dynamic symbol
+/// table (`nm -D`, defined and undefined). macOS: the export trie (`dyld_info -exports`; an
+/// executable's own symbol table also lists its hidden globals) and the undefined symbols.
+fn exposed_symbols(path: &Path) -> Vec<String> {
+    let lines = |s: String| -> Vec<String> {
+        s.lines()
+            .filter_map(|l| l.split_whitespace().last())
+            .map(String::from)
+            .collect()
+    };
+    if cfg!(target_os = "macos") {
+        let mut v = lines(tool("dyld_info", &["-exports"], path));
+        v.extend(lines(tool("nm", &["-u"], path)));
+        v
+    } else {
+        lines(tool("nm", &["-D"], path))
+    }
+}
+
 #[test]
 fn no_openmp_symbol_is_exported_or_imported() {
     for (what, path) in artefacts() {
-        // The dynamic symbol table, defined and undefined: what a host could bind to.
-        // (`-g`: macOS's `nm` has no `-D`; its external symbols are the dynamic ones.)
-        let nm = tool(
-            "nm",
-            if cfg!(target_os = "macos") {
-                &["-g"]
-            } else {
-                &["-D"]
-            },
-            &path,
-        );
-        let bad: Vec<&str> = nm
-            .lines()
-            .filter_map(|l| l.split_whitespace().last())
-            .filter(|s| is_openmp_symbol(s))
+        let bad: Vec<String> = exposed_symbols(&path)
+            .into_iter()
+            .filter(|s| is_openmp_symbol(s.trim_start_matches('_')))
             .collect();
         assert!(bad.is_empty(), "{what} exposes OpenMP symbols: {bad:?}");
     }
