@@ -242,6 +242,19 @@ jobs:
           else
             echo "no goldens for ${{ matrix.target }} yet: the native-core job blesses them"
           fi
+      # Informational (#38): the same binary on glibc 2.28 and on the runner's glibc. The first
+      # attempt to judge a debug driver inside the manylinux container (glibc 2.28) found five
+      # goldens differing, which the release driver judged on the host did not. Does the libm
+      # of the system the binary runs on move the Transcript? Not a gate: it prints the answer.
+      - name: Same reference driver, glibc 2.28 against the runner's glibc
+        continue-on-error: true
+        run: |
+          C="$HOME/.cache/sussurrante-whisper"
+          D=target-manylinux/release/reference_driver
+          A="--cases spec/conformance/cases --fixtures spec/conformance/fixtures --registry spec/registry.json --goldens-root spec/conformance/goldens"
+          $D $A --out host.jsonl
+          docker run --rm -v "$PWD":/w -w /w -v "$C":/root/.cache/sussurrante-whisper:ro -e HOME=/root almalinux:8 $D $A --out /w/alma.jsonl
+          python3 .github/scripts/compare-glibc-runs.py host.jsonl alma.jsonl | tee glibc-compare.txt
       - name: The bare CLI in almalinux:8 (glibc 2.28, nothing else installed)
         run: |
           C="$HOME/.cache/sussurrante-whisper"
