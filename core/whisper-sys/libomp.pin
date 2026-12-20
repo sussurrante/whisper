@@ -1,0 +1,10 @@
+# The OpenMP runtime: LLVM's libomp, built from this release's source tarballs (ADR 0004).
+# Read by build.rs, which verifies the SHA-256s before it extracts and builds, and by
+# `cargo xtask core fetch`, which downloads the tarballs into the cache. Bumping it is a
+# runtime upgrade: re-run the OpenMP tests and the conformance check.
+version = 20.1.8
+# openmp-<version>.src.tar.xz and cmake-<version>.src.tar.xz from the llvmorg-<version>
+# release at https://github.com/llvm/llvm-project/releases (the digests match the ones the
+# release page publishes).
+openmp_sha256 = b21c04ee9cbe56e200c5d83823765a443ee6389bbc3f64154c96e94016e6cee9
+cmake_sha256 = 3319203cfd1172bbac50f06fa68e318af84dcb5d65353310c0586354069d6634

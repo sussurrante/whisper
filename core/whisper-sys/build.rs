@@ -10,11 +10,13 @@ use std::{env, fs};
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=engine.pin");
+    println!("cargo:rerun-if-changed=libomp.pin");
     println!("cargo:rerun-if-changed=shim/shim.cpp");
     for v in [
         "SUSSURRANTE_WHISPER_CACHE_DIR",
         "SUSSURRANTE_WHISPER_ENGINE_DIR",
         "SUSSURRANTE_WHISPER_CHECK_ONLY",
+        "SUSSURRANTE_WHISPER_OPENMP",
         "HOME",
     ] {
         println!("cargo:rerun-if-env-changed={v}");
@@ -43,6 +45,13 @@ fn main() {
         "this slice builds the Linux x86-64 target only (#32); got {os}/{arch}"
     );
 
+    let openmp = openmp_enabled();
+    let libomp = if openmp {
+        Some(build_libomp(&pin_value(&pin_text("libomp.pin"), "version")))
+    } else {
+        None
+    };
+
     let src = engine_dir(&commit);
     assert_pinned(&src, &commit);
     assert_header(&src, &pin_value(&pin, "header_sha256"));
@@ -63,8 +72,9 @@ fn main() {
         .define("GGML_NATIVE", "OFF")
         .define("GGML_BACKEND_DL", "OFF")
         .define("GGML_CPU_ALL_VARIANTS", "OFF")
-        // Off for this slice; ticket B09 turns OpenMP on (ADR 0004).
-        .define("GGML_OPENMP", "OFF")
+        // ggml is compiled with the host compiler's OpenMP (calls into the GOMP ABI), then
+        // linked against LLVM's libomp, which provides those entry points (ADR 0004).
+        .define("GGML_OPENMP", if openmp { "ON" } else { "OFF" })
         .define("GGML_METAL", "OFF")
         .define("GGML_BLAS", "OFF")
         .define("GGML_ACCELERATE", "OFF")
@@ -103,8 +113,11 @@ fn main() {
         }
     }
 
-    cc::Build::new()
-        .cpp(true)
+    let mut shim = cc::Build::new();
+    if openmp {
+        shim.define("WSP_OPENMP", "1");
+    }
+    shim.cpp(true)
         .std("c++17")
         .file("shim/shim.cpp")
         .include(src.join("include"))
@@ -112,11 +125,159 @@ fn main() {
         .opt_level(2)
         .compile("wsp_shim");
 
-    for l in ["whisper", "ggml", "ggml-cpu", "ggml-base"] {
-        println!("cargo:rustc-link-lib=static={l}");
+    // One archive: whisper.cpp, ggml and (with OpenMP) libomp's objects, so nothing about the
+    // runtime is left to the link line and its order.
+    let parts: Vec<PathBuf> = ["whisper", "ggml", "ggml-cpu", "ggml-base"]
+        .iter()
+        .map(|l| find_lib(&dst, l))
+        .collect();
+    let omp = libomp.as_ref().map(|dir| find_lib(dir, "omp"));
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    merge_archives(&parts, omp.as_deref(), &out.join("libwsp_engine.a"));
+    println!("cargo:rustc-link-search=native={}", out.display());
+    println!("cargo:rustc-link-lib=static=wsp_engine");
+    let mut system = vec!["stdc++", "m", "pthread"];
+    if openmp {
+        // libomp loads optional tools and reads the affinity through these; both are in glibc.
+        system.push("dl");
     }
-    for l in ["stdc++", "m", "pthread"] {
+    for l in system {
         println!("cargo:rustc-link-lib=dylib={l}");
+    }
+}
+
+fn openmp_enabled() -> bool {
+    match env::var("SUSSURRANTE_WHISPER_OPENMP").as_deref() {
+        Ok("off") => false,
+        Ok("on") | Err(_) => true,
+        Ok(other) => panic!("SUSSURRANTE_WHISPER_OPENMP is `on` or `off`, not `{other}`"),
+    }
+}
+
+fn pin_text(name: &str) -> String {
+    fs::read_to_string(name).unwrap_or_else(|e| panic!("{name}: {e}"))
+}
+
+fn cache_root() -> PathBuf {
+    match env::var_os("SUSSURRANTE_WHISPER_CACHE_DIR") {
+        Some(c) => PathBuf::from(c),
+        None => {
+            PathBuf::from(env::var_os("HOME").expect("HOME")).join(".cache/sussurrante-whisper")
+        }
+    }
+}
+
+fn sha256_hex(path: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let bytes = fs::read(path)
+        .unwrap_or_else(|e| panic!("{}: {e}: run `cargo xtask core fetch`", path.display()));
+    Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// Build LLVM's libomp as a static, position-independent archive from the pinned release
+/// tarballs, with the host compiler (no clang needed). Returns the install prefix.
+/// The tarballs are verified against `libomp.pin` here, on every build, and extracted into
+/// the build directory: a standalone build wants the release's `cmake` modules beside `openmp`.
+fn build_libomp(version: &str) -> PathBuf {
+    let pin = pin_text("libomp.pin");
+    let dir = cache_root().join("libomp").join(version);
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("libomp-src");
+    let _ = fs::remove_dir_all(&out);
+    fs::create_dir_all(&out).unwrap();
+    for (name, key) in [("openmp", "openmp_sha256"), ("cmake", "cmake_sha256")] {
+        let tarball = dir.join(format!("{name}-{version}.src.tar.xz"));
+        println!("cargo:rerun-if-changed={}", tarball.display());
+        assert_eq!(
+            sha256_hex(&tarball),
+            pin_value(&pin, key),
+            "{} does not match libomp.pin",
+            tarball.display()
+        );
+        let ok = Command::new("tar")
+            .arg("-xJf")
+            .arg(&tarball)
+            .arg("-C")
+            .arg(&out)
+            .status()
+            .expect("tar (with xz) is needed to unpack libomp")
+            .success();
+        assert!(ok, "could not unpack {}", tarball.display());
+    }
+    fs::rename(out.join(format!("cmake-{version}.src")), out.join("cmake"))
+        .expect("the cmake tarball");
+    let src = out.join(format!("openmp-{version}.src"));
+
+    let mut cfg = cmake::Config::new(&src);
+    cfg.out_dir(PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("libomp-build"))
+        .profile("Release")
+        .define("LIBOMP_ENABLE_SHARED", "OFF")
+        .define("CMAKE_POSITION_INDEPENDENT_CODE", "ON")
+        .define("OPENMP_STANDALONE_BUILD", "ON")
+        .define("OPENMP_ENABLE_LIBOMPTARGET", "OFF")
+        .define("OPENMP_ENABLE_OMPT_TOOLS", "OFF")
+        .define("LIBOMP_OMPT_SUPPORT", "OFF")
+        .define("LIBOMP_OMPD_SUPPORT", "OFF")
+        .define("LIBOMP_INSTALL_ALIASES", "OFF");
+    cfg.build()
+}
+
+fn find_lib(prefix: &Path, name: &str) -> PathBuf {
+    ["lib", "lib64"]
+        .iter()
+        .map(|d| prefix.join(d).join(format!("lib{name}.a")))
+        .find(|p| p.exists())
+        .unwrap_or_else(|| panic!("lib{name}.a not found under {}", prefix.display()))
+}
+
+/// Members of a static archive, by name.
+fn members(archive: &Path) -> Vec<String> {
+    let o = Command::new("ar")
+        .arg("t")
+        .arg(archive)
+        .output()
+        .expect("ar t");
+    assert!(o.status.success(), "ar t {}", archive.display());
+    String::from_utf8_lossy(&o.stdout)
+        .lines()
+        .map(String::from)
+        .collect()
+}
+
+/// Merge static archives into one with an `ar` MRI script. `foreign` is merged in last and
+/// none of its member names may already be in the archive: a same-named member would be
+/// legal, but a merge is not meant to shadow anything (whisper.cpp's own archives repeat
+/// some names, e.g. `quants.c.o` for two architectures, which is not our concern).
+fn merge_archives(parts: &[PathBuf], foreign: Option<&Path>, to: &Path) {
+    use std::io::Write;
+    let _ = fs::remove_file(to);
+    let mut script = format!("create {}\n", to.display());
+    for p in parts.iter().map(PathBuf::as_path).chain(foreign) {
+        script.push_str(&format!("addlib {}\n", p.display()));
+    }
+    script.push_str("save\nend\n");
+    let mut ar = Command::new("ar")
+        .arg("-M")
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .expect("ar");
+    ar.stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    assert!(ar.wait().unwrap().success(), "ar could not merge {parts:?}");
+    if let Some(f) = foreign {
+        let ours: std::collections::HashSet<String> =
+            parts.iter().flat_map(|p| members(p)).collect();
+        for n in members(f) {
+            assert!(
+                !ours.contains(&n),
+                "libomp's member {n} shadows one of whisper.cpp's"
+            );
+        }
     }
 }
 

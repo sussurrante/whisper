@@ -161,6 +161,9 @@ enum CoreTask {
         /// Only verify what is already in the cache; download nothing
         #[arg(long)]
         check: bool,
+        /// Also fetch this registry model (repeatable); `base` is always fetched
+        #[arg(long = "model")]
+        models: Vec<String>,
     },
 }
 
@@ -179,9 +182,9 @@ fn main() -> ExitCode {
         Command::Registry { task } => return run_registry(task),
         Command::Spec { task } => return run_spec(task),
         Command::Core {
-            task: CoreTask::Fetch { check },
+            task: CoreTask::Fetch { check, models },
         } => {
-            let result = root::find_root().and_then(|r| fetch::run(&r, check));
+            let result = root::find_root().and_then(|r| fetch::run(&r, check, &models));
             return match result {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {

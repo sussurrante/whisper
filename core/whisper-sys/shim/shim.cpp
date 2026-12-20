@@ -9,7 +9,10 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <atomic>
 #include <exception>
+#include <mutex>
+#include <string>
 #include "whisper.h"
 
 extern "C" {
@@ -26,8 +29,58 @@ static_assert(offsetof(struct whisper_full_params, vad_params) == 280, "whisper_
 #error "the Native core targets 64-bit hosts only; the struct-size assertions are written for LP64"
 #endif
 
+#ifdef WSP_OPENMP
+/* LLVM libomp's own settings API (declared here: GCC's omp.h, which ggml sees, has no kmp_*). */
+void kmp_set_defaults(const char * settings);
+int omp_get_max_threads(void);
+#endif
+
+/* Configure our OpenMP runtime before its first parallel region. libomp is statically
+ * inside this library, so this touches no one else's runtime, and unlike setenv() it is
+ * safe to call while a host's other threads are running. A negative blocktime leaves
+ * libomp's own default (200 ms of spinning after a parallel region, or the host's
+ * KMP_BLOCKTIME). Either way the runtime is initialised here, at engine start-up, so its
+ * settings (KMP_*, OMP_*) are read once, on this call, and not on whichever thread happens
+ * to run the first parallel region. Without OpenMP in the build this does nothing. */
+void wsp_shim_openmp_init(int blocktime_ms) {
+#ifdef WSP_OPENMP
+    if (blocktime_ms >= 0) {
+        char settings[48];
+        snprintf(settings, sizeof settings, "KMP_BLOCKTIME=%d", blocktime_ms);
+        kmp_set_defaults(settings);
+    } else {
+        (void) omp_get_max_threads();
+    }
+#else
+    (void) blocktime_ms;
+#endif
+}
+
+/* The engine's logs are silenced. The KV cache lines are the one thing measurement wants
+ * from them: `wsp_shim_capture_kv_logs(1)` keeps those lines (and only those) for
+ * `wsp_shim_take_kv_logs`. Off by default; for the core's tests and examples. */
+static std::mutex g_kv_mutex;
+static std::string g_kv_log;
+static std::atomic<bool> g_kv_capture(false);
+
 static void silent_log(enum ggml_log_level level, const char * text, void * ud) {
-    (void) level; (void) text; (void) ud;
+    (void) level; (void) ud;
+    if (g_kv_capture.load() && text && (strstr(text, "kv ") || strstr(text, "recreating KV cache"))) {
+        std::lock_guard<std::mutex> lock(g_kv_mutex);
+        if (g_kv_log.size() < 65536) g_kv_log += text;
+    }
+}
+
+void wsp_shim_capture_kv_logs(int on) {
+    g_kv_capture.store(on != 0);
+}
+
+size_t wsp_shim_take_kv_logs(char * out, size_t cap) {
+    std::lock_guard<std::mutex> lock(g_kv_mutex);
+    size_t n = g_kv_log.size() < cap ? g_kv_log.size() : cap;
+    memcpy(out, g_kv_log.data(), n);
+    g_kv_log.clear();
+    return n;
 }
 
 void wsp_shim_silence_logs(void) {

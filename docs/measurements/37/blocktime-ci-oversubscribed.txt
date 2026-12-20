@@ -1,0 +1,8 @@
+round 0: blocktime 0 8792 ms, 200 ms 9059 ms
+round 1: blocktime 0 8792 ms, 200 ms 9230 ms
+round 2: blocktime 0 8774 ms, 200 ms 6150 ms
+round 3: blocktime 0 9007 ms, 200 ms 6896 ms
+round 4: blocktime 0 9066 ms, 200 ms 8210 ms
+blocktime 0:       median 8986 ms (min 6866, max 11540) over 40 calls
+libomp 200 ms:     median 8212 ms (min 2674, max 17775) over 40 calls
+slowdown of blocktime 0: +9.4 % (median of calls), +10.4 % (median of paired rounds); limit inf % (single process only)

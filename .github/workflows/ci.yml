@@ -110,6 +110,10 @@ jobs:
           key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
       - uses: actions/cache@v4
         with:
+          path: ~/.cache/sussurrante-whisper/libomp
+          key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@v4
+        with:
           path: |
             ~/.cache/sussurrante-whisper/models
             ~/.cache/sussurrante-whisper/fixtures
@@ -121,7 +125,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: native-core-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          key: native-core-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.cpp') }}
           restore-keys: native-core-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-
       # The External decoder (#35): the tests, the cases and the fixture check need ffmpeg.
       # ubuntu-24.04 packages 6.1.1, the version the encoded fixtures were made with.
@@ -140,6 +144,79 @@ jobs:
       # comparator. It writes nothing.
       - run: cargo xtask conformance fixtures --check
       - run: cargo xtask conformance core --check
+
+  # OpenMP (#37, ADR 0004). The tests that need it run in `native-core` (the linkage and
+  # symbol checks, on versus off byte identity, the 200 jobs under beam 5). These two jobs
+  # measure, in release builds, and keep their output as artifacts:
+  # - blocktime 0 against libomp's default (ADR 0004's 5 % requirement). Measured, not gated:
+  #   the runners differ from one run to the next, and blocktime 0 sat on the limit (the core
+  #   left the default; see BLOCKTIME_MS in whisper-core/src/engine.rs);
+  # - the beam-5 KV caches per model (ADR 0010's consequences).
+  openmp-blocktime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sussurrante-whisper/engine
+          key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sussurrante-whisper/libomp
+          key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/models
+            ~/.cache/sussurrante-whisper/fixtures
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - run: cargo xtask core fetch
+      - run: lscpu | grep -E 'Model name|^CPU\(s\)'
+      - run: cargo build --locked --release -p sussurrante-whisper-core --example openmp_blocktime
+      # 10 alternating pairs of fresh processes, 3 timed calls each after a warm-up call.
+      - run: |
+          C="$HOME/.cache/sussurrante-whisper"
+          target/release/examples/openmp_blocktime --model "$C/models/ggml-base.bin" --audio "$C/fixtures/jfk.wav" \
+            --threads 4 --rounds 10 --runs 3 | tee blocktime.txt
+      # The case blocktime 0 is for: 4 processes x 4 threads on the 4 vCPUs.
+      - run: |
+          C="$HOME/.cache/sussurrante-whisper"
+          target/release/examples/openmp_blocktime --model "$C/models/ggml-base.bin" --audio "$C/fixtures/jfk.wav" \
+            --threads 4 --procs 4 --rounds 5 --runs 2 | tee blocktime-oversubscribed.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: openmp-blocktime
+          path: blocktime*.txt
+
+  kv-cache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        model: [tiny, base, small, medium, large-v3-turbo, large-v3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sussurrante-whisper/engine
+          key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sussurrante-whisper/libomp
+          key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
+      - run: cargo xtask core fetch --model ${{ matrix.model }}
+      - run: cargo build --locked --release -p sussurrante-whisper-core --example kv_cache
+      - run: |
+          C="$HOME/.cache/sussurrante-whisper"
+          M=$(python3 -c "import json;print([m['source']['file'] for m in json.load(open('spec/registry.json'))['models'] if m['id']=='${{ matrix.model }}'][0])")
+          target/release/examples/kv_cache --model "$C/models/$M" --audio "$C/fixtures/jfk.wav" | tee "kv-${{ matrix.model }}.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kv-cache-${{ matrix.model }}
+          path: kv-${{ matrix.model }}.json
 
   # The fake mirror (#41): built once per run and passed to the jobs that need it as the
   # `mirror` artifact (a standalone binary; `cargo xtask mirror` runs the same code). It needs
@@ -191,6 +268,10 @@ jobs:
           key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
       - uses: actions/cache@v4
         with:
+          path: ~/.cache/sussurrante-whisper/libomp
+          key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@v4
+        with:
           path: |
             ~/.cache/sussurrante-whisper/models
             ~/.cache/sussurrante-whisper/fixtures
@@ -202,7 +283,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: php-sdk-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          key: php-sdk-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.cpp') }}
           restore-keys: php-sdk-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-
       # The external-decoder conformance cases run only where ffmpeg is installed (#35), at the
       # same version as the native-core job.

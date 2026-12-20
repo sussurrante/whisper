@@ -31,6 +31,9 @@ extern "C" {
         n_threads: c_int,
         probability: *mut f32,
     ) -> c_int;
+    pub fn wsp_shim_capture_kv_logs(on: c_int);
+    pub fn wsp_shim_take_kv_logs(out: *mut c_char, cap: usize) -> usize;
+    pub fn wsp_shim_openmp_init(blocktime_ms: c_int);
     pub fn wsp_shim_profile_json(
         n_threads: c_int,
         language: *const c_char,

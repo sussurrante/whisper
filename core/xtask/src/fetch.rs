@@ -1,6 +1,7 @@
 //! `cargo xtask core fetch`: put what the Native core build needs into the cache, verified.
 //!
 //! - the engine (whisper.cpp) source at the commit pinned in `core/whisper-sys/engine.pin`;
+//! - LLVM's libomp source tarballs, by the SHA-256s in `core/whisper-sys/libomp.pin`;
 //! - the `base` model, its SHA-256 and source from `spec/registry.json`;
 //! - the fixture WAV (`jfk.wav`, from the engine's own `samples/`), by pinned SHA-256.
 //!
@@ -28,6 +29,14 @@ struct Pin {
     commit: String,
 }
 
+/// LLVM's libomp source (`core/whisper-sys/libomp.pin`): two release tarballs, kept as
+/// tarballs in `<cache>/libomp/<version>/`. `whisper-sys/build.rs` verifies them again and
+/// extracts them into its build directory, so nothing here can be tampered with in place.
+struct Libomp {
+    version: String,
+    tarballs: Vec<(String, String)>, // (file name, sha256)
+}
+
 struct Model {
     file: String,
     sha256: String,
@@ -52,6 +61,34 @@ fn read_pin(root: &Path) -> Result<Pin, String> {
         .map(|(_, v)| v.trim().to_string())
         .ok_or("engine.pin has no commit")?;
     Ok(Pin { commit })
+}
+
+fn read_libomp(root: &Path) -> Result<Libomp, String> {
+    let path = root.join("core/whisper-sys/libomp.pin");
+    let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let get = |key: &str| {
+        text.lines()
+            .filter(|l| !l.trim_start().starts_with('#'))
+            .filter_map(|l| l.split_once('='))
+            .find(|(k, _)| k.trim() == key)
+            .map(|(_, v)| v.trim().to_string())
+            .ok_or(format!("libomp.pin has no `{key}`"))
+    };
+    let version = get("version")?;
+    Ok(Libomp {
+        tarballs: vec![
+            (
+                format!("openmp-{version}.src.tar.xz"),
+                get("openmp_sha256")?,
+            ),
+            (format!("cmake-{version}.src.tar.xz"), get("cmake_sha256")?),
+        ],
+        version,
+    })
+}
+
+fn libomp_url(version: &str, file: &str) -> String {
+    format!("https://github.com/llvm/llvm-project/releases/download/llvmorg-{version}/{file}")
 }
 
 fn read_model(root: &Path, model_id: &str) -> Result<Model, String> {
@@ -142,8 +179,8 @@ fn verify_file(what: &str, path: &Path, sha256: &str) -> Result<(), String> {
 }
 
 /// Verify everything; one message per problem.
-fn problems(root: &Path, cache: &Path) -> Result<Vec<String>, String> {
-    let pin = read_pin(root)?;
+fn problems(root: &Path, cache: &Path, extra: &[String]) -> Result<Vec<String>, String> {
+    let (pin, libomp) = (read_pin(root)?, read_libomp(root)?);
     let mut found = Vec::new();
     let mut note = |r: Result<(), String>| {
         if let Err(e) = r {
@@ -154,7 +191,18 @@ fn problems(root: &Path, cache: &Path) -> Result<Vec<String>, String> {
         &cache.join("engine").join(&pin.commit),
         &pin.commit,
     ));
-    for id in MODEL_IDS {
+    for (file, sha) in &libomp.tarballs {
+        note(verify_file(
+            &format!("libomp {}", libomp.version),
+            &cache.join("libomp").join(&libomp.version).join(file),
+            sha,
+        ));
+    }
+    for id in MODEL_IDS
+        .iter()
+        .copied()
+        .chain(extra.iter().map(String::as_str))
+    {
         let model = read_model(root, id)?;
         note(verify_file(
             &format!("model {id}"),
@@ -170,15 +218,15 @@ fn problems(root: &Path, cache: &Path) -> Result<Vec<String>, String> {
     Ok(found)
 }
 
-pub fn run(root: &Path, check_only: bool) -> Result<(), String> {
+pub fn run(root: &Path, check_only: bool, extra: &[String]) -> Result<(), String> {
     let cache = cache_root()?;
     if !check_only {
-        fetch(root, &cache)?;
+        fetch(root, &cache, extra)?;
     }
-    let found = problems(root, &cache)?;
+    let found = problems(root, &cache, extra)?;
     if found.is_empty() {
         println!(
-            "xtask core fetch: engine, models {} and fixture {FIXTURE} verified under {}",
+            "xtask core fetch: engine, libomp, models {} and fixture {FIXTURE} verified under {}",
             MODEL_IDS.join(", "),
             cache.display()
         );
@@ -188,7 +236,42 @@ pub fn run(root: &Path, check_only: bool) -> Result<(), String> {
     }
 }
 
-fn fetch(root: &Path, cache: &Path) -> Result<(), String> {
+/// Download `url` to `path`, which gets its name only once its SHA-256 is verified.
+fn download(url: &str, path: &Path, sha256: &str, what: &str) -> Result<(), String> {
+    let part = path.with_extension("part");
+    fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+    let ok = Command::new("curl")
+        .args(CURL_ARGS)
+        .arg(&part)
+        .arg(url)
+        .status()
+        .map_err(|e| format!("curl: {e}"))?
+        .success();
+    if !ok {
+        return Err(format!("{what}: download failed ({url})"));
+    }
+    verify_file(what, &part, sha256).inspect_err(|_| {
+        let _ = fs::remove_file(&part);
+    })?;
+    fs::rename(&part, path).map_err(|e| e.to_string())
+}
+
+/// https only, also across redirects, the way the downloads are meant to be.
+const CURL_ARGS: [&str; 11] = [
+    "--proto",
+    "=https",
+    "--proto-redir",
+    "=https",
+    "--fail",
+    "--silent",
+    "--show-error",
+    "--location",
+    "--retry",
+    "3",
+    "--output",
+];
+
+fn fetch(root: &Path, cache: &Path, extra: &[String]) -> Result<(), String> {
     let pin = read_pin(root)?;
 
     let engine = cache.join("engine").join(&pin.commit);
@@ -210,34 +293,29 @@ fn fetch(root: &Path, cache: &Path) -> Result<(), String> {
         fs::rename(&tmp, &engine).map_err(|e| e.to_string())?;
     }
 
-    for id in MODEL_IDS {
+    let libomp = read_libomp(root)?;
+    for (file, sha) in &libomp.tarballs {
+        let path = cache.join("libomp").join(&libomp.version).join(file);
+        if verify_file("libomp", &path, sha).is_err() {
+            download(&libomp_url(&libomp.version, file), &path, sha, "libomp")?;
+        }
+    }
+
+    // `--model <id>`: other registry models, for the measurements that need them (#37).
+    for id in MODEL_IDS
+        .iter()
+        .copied()
+        .chain(extra.iter().map(String::as_str))
+    {
         let model = read_model(root, id)?;
         let model_path = cache.join("models").join(&model.file);
         if verify_file("model", &model_path, &model.sha256).is_err() {
-            let part = model_path.with_extension("bin.part");
-            fs::create_dir_all(model_path.parent().unwrap()).map_err(|e| e.to_string())?;
-            let ok = Command::new("curl")
-                .args([
-                    "--fail",
-                    "--silent",
-                    "--show-error",
-                    "--location",
-                    "--retry",
-                    "3",
-                    "--output",
-                ])
-                .arg(&part)
-                .arg(&model.url)
-                .status()
-                .map_err(|e| format!("curl: {e}"))?
-                .success();
-            if !ok {
-                return Err(format!("model {id}: download failed ({})", model.url));
-            }
-            verify_file(&format!("model {id}"), &part, &model.sha256).inspect_err(|_| {
-                let _ = fs::remove_file(&part);
-            })?;
-            fs::rename(&part, &model_path).map_err(|e| e.to_string())?;
+            download(
+                &model.url,
+                &model_path,
+                &model.sha256,
+                &format!("model {id}"),
+            )?;
         }
     }
 

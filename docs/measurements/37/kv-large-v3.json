@@ -1,0 +1,31 @@
+{
+  "allocations_mb_1mb_or_more": {
+    "first_call": [
+      587.20256
+    ],
+    "load": [
+      3094.35904,
+      83.88608,
+      251.65824,
+      7.86432,
+      34.56,
+      53.76,
+      7.68,
+      97.531392
+    ],
+    "second_call": []
+  },
+  "engine_log_mb": {
+    "kv_cross": 251.66,
+    "kv_pad": 7.86,
+    "kv_self_at_load": 83.89
+  },
+  "model": "ggml-large-v3.bin",
+  "rss_kb": {
+    "after_first_call": 4008328,
+    "after_second_call": 4010916,
+    "before_load": 5840,
+    "loaded": 3386976
+  },
+  "threads": "{\"threads\":4}"
+}

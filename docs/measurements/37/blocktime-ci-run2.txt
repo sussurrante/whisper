@@ -1,0 +1,13 @@
+round 0: blocktime 0 3008 ms, default 2853 ms
+round 1: blocktime 0 3024 ms, default 2830 ms
+round 2: blocktime 0 3015 ms, default 2867 ms
+round 3: blocktime 0 3009 ms, default 2880 ms
+round 4: blocktime 0 3003 ms, default 2847 ms
+round 5: blocktime 0 3019 ms, default 2893 ms
+round 6: blocktime 0 3001 ms, default 2893 ms
+round 7: blocktime 0 2998 ms, default 2866 ms
+round 8: blocktime 0 3006 ms, default 2878 ms
+round 9: blocktime 0 3020 ms, default 2867 ms
+blocktime 0:       median 3008 ms (min 2993, max 3062) over 30 calls
+libomp default:    median 2867 ms (min 2825, max 2914) over 30 calls
+slowdown of blocktime 0: +4.9 % (median of calls), +4.9 % (median of paired rounds); limit 5 %

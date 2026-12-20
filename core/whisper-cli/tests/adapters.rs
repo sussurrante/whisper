@@ -29,37 +29,6 @@ fn one_model_at_a_time() -> std::sync::MutexGuard<'static, ()> {
 
 const OPTIONS: &str = r#"{"threads":4}"#;
 
-/// Build a workspace package and return the artifact cargo reports for `target`: the
-/// executable, or with `shared` the shared library. (`CARGO_BIN_EXE_*` is not set for this
-/// package's tests on the toolchain in use, and the cdylib has no such variable anyway.)
-fn build_artifact(package: &str, target: &str, shared: bool) -> PathBuf {
-    let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    cmd.args(["build", "--locked", "-p", package, "--message-format=json"]);
-    if !cfg!(debug_assertions) {
-        cmd.arg("--release");
-    }
-    let o = cmd.output().unwrap();
-    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    String::from_utf8(o.stdout)
-        .unwrap()
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|m| m["reason"] == "compiler-artifact" && m["target"]["name"] == target)
-        .find_map(|m| {
-            if shared {
-                m["filenames"]
-                    .as_array()?
-                    .iter()
-                    .filter_map(|f| f.as_str())
-                    .find(|f| f.ends_with(".so"))
-                    .map(PathBuf::from)
-            } else {
-                m["executable"].as_str().map(PathBuf::from)
-            }
-        })
-        .unwrap_or_else(|| panic!("cargo reported no artifact for {target}"))
-}
-
 fn cli(args: &[&str]) -> Output {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     let bin =

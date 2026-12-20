@@ -1,3 +1,10 @@
 # `cargo xtask <subcommand>` works from anywhere in the repo.
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# Two statically linked copies of libomp in one process make the second one abort with
+# `OMP: Error #15` (ADR 0004, known risk). The CLI crate's adapter tests do that on purpose:
+# they dlopen the cdylib into a test process that already links the library. The tests set it
+# here, for `cargo test` only; a host never gets it from us (the SDK never sets it, ADR 0004).
+[env]
+KMP_DUPLICATE_LIB_OK = "TRUE"

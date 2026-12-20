@@ -76,9 +76,49 @@ impl Drop for Context {
     }
 }
 
+/// The OpenMP runtime's blocktime, in ms, that the core sets before the first parallel
+/// region; `-1` sets nothing and leaves libomp's default (200 ms of spinning after a parallel
+/// region, which an operator can still change with `KMP_BLOCKTIME`).
+///
+/// ADR 0004 wanted 0, so that an idle worker never spins when several processes share the
+/// cores. Its release requirement was that this costs a single process at most 5 %: measured
+/// on the CI runner (4 vCPUs) it cost 4.9 % and 5.3 % in two runs, so the default came back.
+/// Setting 0 is changing this constant; `examples/openmp_blocktime.rs` re-measures it.
+const BLOCKTIME_MS: i32 = -1;
+
+/// Only the blocktime benchmark moves it (`0`, or `-1` for libomp's own default), and only before the
+/// first engine call: the runtime is configured once per process.
+static BLOCKTIME_OVERRIDE: std::sync::atomic::AtomicI32 =
+    std::sync::atomic::AtomicI32::new(BLOCKTIME_MS);
+
+#[doc(hidden)]
+pub fn set_blocktime_for_benchmark(ms: i32) {
+    BLOCKTIME_OVERRIDE.store(ms, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Keep the engine's KV-cache log lines, for measurement (before the model is loaded: the
+/// engine reports its caches while it allocates them). Nothing else of the logs is kept.
+#[doc(hidden)]
+pub fn set_kv_log_capture(on: bool) {
+    init();
+    unsafe { sys::wsp_shim_capture_kv_logs(on.into()) }
+}
+
+/// The captured KV-cache lines since the last call.
+#[doc(hidden)]
+pub fn take_kv_log() -> String {
+    let mut buf = vec![0u8; 65536];
+    let n = unsafe { sys::wsp_shim_take_kv_logs(buf.as_mut_ptr().cast(), buf.len()) };
+    buf.truncate(n);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
 fn init() {
     static ONCE: Once = Once::new();
-    ONCE.call_once(|| unsafe { sys::wsp_shim_silence_logs() });
+    ONCE.call_once(|| unsafe {
+        sys::wsp_shim_silence_logs();
+        sys::wsp_shim_openmp_init(BLOCKTIME_OVERRIDE.load(std::sync::atomic::Ordering::SeqCst));
+    });
 }
 
 /// ggml model files start with the magic `0x67676d6c`, stored little-endian.
