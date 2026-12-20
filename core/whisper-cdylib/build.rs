@@ -10,4 +10,10 @@ fn main() {
         // (whisper.cpp, ggml, libomp, libstdc++) local to the library (ADR 0004).
         println!("cargo:rustc-cdylib-link-arg=-Wl,--exclude-libs,ALL");
     }
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        // Not the absolute path of the build directory: the id is what dlopen'ing hosts see.
+        println!(
+            "cargo:rustc-cdylib-link-arg=-Wl,-install_name,@rpath/libsussurrante_whisper.dylib"
+        );
+    }
 }
