@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-19, ticket 16). The runtime linkage was settled in ticket 17: static LLVM libomp on every target.
+status: accepted (2026-12-19, ticket 16). The runtime linkage was settled in ticket 17: static LLVM libomp on every target. Verified on all three targets in #38 (amendment at the end).
 ---
 
 # The Native core is built with OpenMP on, with a static LLVM libomp inside it
@@ -40,3 +40,21 @@ Evidence from the OpenMP spike ([prototypes/openmp/](../planning/prototypes/open
 - **The host's OpenMP environment (#37):** our embedded libomp reads `KMP_*` and `OMP_*` from the process environment at initialisation, like any libomp. Output-neutral settings (blocktime, wait policy) simply apply. `OMP_THREAD_LIMIT`, `KMP_ALL_THREADS` and `KMP_DEVICE_THREAD_LIMIT` cap the team, which changes the Transcript (it follows the team that ran: `language_probability` 0.958841 with one thread, 0.958845 with four on `jfk.wav`). They can't be overridden for the thread that initialises the runtime (they are fixed then, and `kmp_set_defaults` comes too late), so the core measures the team it gets (`engine::effective_threads`) and Diagnostics report that count, as the spec's "effective thread count" says. With `OMP_DYNAMIC=true` the runtime may grant a different team later, so the probe is a sample, not a guarantee. `KMP_SETTINGS`, `KMP_VERSION` and `OMP_DISPLAY_ENV` print to the host's stderr.
 - **Known risk:** two *static* copies of libomp in one process (ours plus another library that embeds its own) crash with `OMP: Error #15`. The documented workaround is `KMP_DUPLICATE_LIB_OK=TRUE`, which produced identical output in the spike. #37 hit it in the CLI crate's own adapter tests (the library and the cdylib in one process): only that test binary sets the variable, for its own process (a constructor that runs before `main`), and removes it from every process it starts. The SDK never sets it on its own. Two versions of our package can't meet in one process under Composer. libgomp (imagick) and shared `libomp.so` coexist with no error.
 - The default thread count stays `min(4, available cores)`. `threads × workers ≤ available cores` is still documented and checked by `whisper:doctor`, now as a throughput rule rather than a cliff.
+
+## Amendment (#38): the release requirements, per target
+
+Every target keeps OpenMP on; none fell back to OpenMP off. CI runs the checks on the release-profile binaries of each target (`linux-release`, `macos-release` jobs in `.github/workflows/ci.yml`):
+
+| Requirement | Linux x86-64 | Linux arm64 | macOS arm64 |
+|---|---|---|---|
+| Static libomp builds from the pinned LLVM 20.1.8 | gcc 14 in `manylinux_2_28` | gcc 14 in `manylinux_2_28` (aarch64) | Apple clang (Xcode 16.4), `-Xpreprocessor -fopenmp` (see `docs/upstream.md`) |
+| Byte-identical to OpenMP off (`base` and `tiny`, 4 fixtures, 1/2/4/8 threads) | `openmp_on_gives_byte_identical_transcripts_to_openmp_off` | same test | same test |
+| Callbacks on the calling thread | PHP FFI check + Rust cdylib test recording thread ids | same | same |
+| SIGALRM handled at the next abort poll | `core/tests/openmp_checks.php` | same | same |
+| A forked child completes with the parent's Transcript | same script | same | same (the child took about 20 s for a run of about 3 s in the parent: see below) |
+| No omp/kmp/GOMP symbol exported or imported; no libomp, libgomp, libatomic NEEDED | `nm -D`, `readelf -d` | same | the export trie (`dyld_info -exports`) and `nm -u`; `otool -L` |
+
+- **macOS fork.** The forked child completes and returns the parent's Transcript, but took about 20 s where the parent's run took about 3 s (one CI sample, `macos-15`); on Linux arm64 the child took the parent's time. ADR 0004 requires completion, which holds; the slowdown is recorded, not investigated. A PHP worker forks rarely and the child is not on the hot path.
+- **macOS blocktime.** libomp's own default blocktime on macOS arm64 is 0 ms (observed through `KMP_SETTINGS`), not 200 ms. The 5 % single-process measurement of #37 was on Linux x86-64 only and was not repeated on macOS, so the macOS default is whatever libomp does there.
+- **OMP_DYNAMIC.** With `OMP_DYNAMIC=true` the runtime adapts the team to the machine's load, so no Transcript can be tied to the probe. #37's test held on x86-64 by luck and failed on a busy Linux arm64 runner; it now checks bounds for that variable only.
+- **Static libstdc++ in every Linux build**, so a `libstdc++` is never NEEDED (the CLI and cdylib need only libc, libm, libgcc_s on Linux).
