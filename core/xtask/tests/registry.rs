@@ -388,8 +388,27 @@ fn drift_check_passes_when_every_copy_matches_spec() {
 }
 
 #[test]
-fn drift_check_passes_with_no_copies_yet() {
+fn drift_check_fails_when_a_declared_embed_is_missing() {
+    // The PHP package embeds the registry at php/resources/registry.json (#43): a package
+    // without its copy ships nothing to resolve a model ID from.
     let repo = scratch_repo(&[]);
+    let out = check(repo.path());
+    assert!(!out.status.success());
+    let err = text(&out.stderr);
+    assert!(err.contains("php/resources/registry.json"), "{err}");
+    assert!(err.contains("registry sync"), "{err}");
+}
+
+#[test]
+fn registry_sync_creates_a_declared_embed() {
+    let repo = scratch_repo(&[]);
+    let out = xtask(&["registry", "sync", "--root", repo.path().to_str().unwrap()]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let copy = repo.path().join("php/resources/registry.json");
+    assert_eq!(
+        fs::read(&copy).unwrap(),
+        fs::read(spec_dir().join("registry.json")).unwrap()
+    );
     assert!(check(repo.path()).status.success());
 }
 
@@ -410,7 +429,10 @@ fn drift_check_fails_on_a_modified_copy_and_names_it() {
 
 #[test]
 fn drift_check_finds_copies_anywhere_but_build_and_vendor_dirs() {
-    let repo = scratch_repo(&[("rust/whisper/registry.json", "")]);
+    let repo = scratch_repo(&[
+        ("php/resources/registry.json", ""),
+        ("rust/whisper/registry.json", ""),
+    ]);
     let stale = repo.path().join("rust/whisper/registry.json");
     fs::write(&stale, "{}").unwrap();
     assert!(
@@ -430,7 +452,7 @@ fn drift_check_finds_copies_anywhere_but_build_and_vendor_dirs() {
 
 #[test]
 fn drift_check_ignores_everything_under_spec() {
-    let repo = scratch_repo(&[]);
+    let repo = scratch_repo(&[("php/resources/registry.json", "")]);
     let fixture = repo.path().join("spec/conformance/fixtures/registry.json");
     fs::create_dir_all(fixture.parent().unwrap()).unwrap();
     fs::write(&fixture, "{}").unwrap();

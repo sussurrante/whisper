@@ -1,4 +1,5 @@
-//! `cache_before` and `cache_after` for model-management cases. Layout follows ADR 0003 and
+//! `cache_before` and `cache_after` for model-management cases (the `present` and `corrupt_present`
+//! keys are #43's). Layout follows ADR 0003 and
 //! #43: `<root>/models/<id>/<sha256>.bin`, staged as `<sha256>.bin.part` next to it. In a
 //! `cache_after` path `{sha256}` stands for the case model's registry hash, so a case survives a
 //! registry regeneration.
@@ -48,7 +49,15 @@ pub fn prepare(
 ) -> Result<(), String> {
     let obj = before.as_object().ok_or("cache_before must be an object")?;
     for k in obj.keys() {
-        if !["part_bytes", "stale_sha", "root_is_file"].contains(&k.as_str()) {
+        if ![
+            "part_bytes",
+            "stale_sha",
+            "root_is_file",
+            "present",
+            "corrupt_present",
+        ]
+        .contains(&k.as_str())
+        {
             return Err(format!("unknown cache_before key '{k}'"));
         }
     }
@@ -66,6 +75,19 @@ pub fn prepare(
         }
         std::fs::create_dir_all(&dir).map_err(io)?;
         std::fs::write(dir.join(format!("{}.bin.part", m.sha256)), &data[..n]).map_err(io)?;
+    }
+    // `present`: the complete real file under its final name. `corrupt_present`: the same size,
+    // its first byte flipped (a file only a full re-hash notices).
+    let present = obj.get("present").and_then(Value::as_bool) == Some(true);
+    let corrupt = obj.get("corrupt_present").and_then(Value::as_bool) == Some(true);
+    if present || corrupt {
+        let mut data =
+            std::fs::read(&m.source).map_err(|e| format!("{}: {e}", m.source.display()))?;
+        if corrupt && !data.is_empty() {
+            data[0] ^= 0xff;
+        }
+        std::fs::create_dir_all(&dir).map_err(io)?;
+        std::fs::write(dir.join(format!("{}.bin", m.sha256)), data).map_err(io)?;
     }
     if obj.get("stale_sha").and_then(Value::as_bool) == Some(true) {
         std::fs::create_dir_all(&dir).map_err(io)?;

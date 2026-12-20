@@ -454,3 +454,32 @@ fn the_external_decoder_environment_is_the_cases_to_ask_for() {
         }
     }
 }
+
+// ---- model-management cases (#43) ----
+
+#[test]
+fn a_model_management_case_is_an_environment_skip_for_the_core_driver_not_a_failure() {
+    // The library adapter has no fake mirror, and model management is a language package's
+    // (the Native core has none): a case of another op that requires `network:mirror` is the
+    // same reported skip as any unmet environment tag. One that doesn't is still loud.
+    let d = tempfile::tempdir().unwrap();
+    add_case(
+        d.path(),
+        "models",
+        r#"{"id":"dl","spec":"x","since":"1.0","op":"download","options":{"model":"tiny"},"requires":["network:mirror"],"expect":{"ok":true}}"#,
+    );
+    let o = run(d.path(), &[], "out.jsonl");
+    assert!(o.status.success(), "{}", text(&o));
+    let all = lines(d.path(), "out.jsonl");
+    assert_eq!(line(&all, "dl")["skipped"], "environment");
+    assert!(line(&all, "dl").get("envelope").is_none());
+
+    add_case(
+        d.path(),
+        "models",
+        r#"{"id":"bare","spec":"x","since":"1.0","op":"list","expect":{"ok":true}}"#,
+    );
+    let o = run(d.path(), &[], "out2.jsonl");
+    assert!(!o.status.success());
+    assert!(text(&o).contains("op 'list'"), "{}", text(&o));
+}

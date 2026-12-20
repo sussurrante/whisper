@@ -216,9 +216,33 @@ fn parse_line(v: Value, package: &str, case: Option<&Case>) -> (String, Line) {
     }
 }
 
+/// What a model-management case is judged on besides the envelope: the cache the driver left
+/// (`cache_after`), the requests the fake mirror logged (`requests`). Only the tooling that ran
+/// the driver and the mirror has it; the driver never reports it.
+pub struct Evidence {
+    /// The registry the model cache was prepared from, for `{sha256}` in `cache_after`.
+    pub registry: std::path::PathBuf,
+    /// One cache root per case: `<cache_roots>/<case id>`.
+    pub cache_roots: std::path::PathBuf,
+    /// The mirror's whole request log (entries carry their `case`).
+    pub mirror_log: Vec<Value>,
+}
+
 /// Judge the driver's JSONL `lines` for `package` against `cases` and the goldens in
-/// `goldens_dir` (`<case-id>.json`, each the Transcript).
+/// `goldens_dir` (`<case-id>.json`, each the Transcript). A case that asks for a cache layout or
+/// request expectations without `Evidence` fails.
 pub fn judge(cases: &[Case], goldens_dir: &Path, package: &str, lines: &str) -> Report {
+    judge_with(cases, goldens_dir, package, lines, None)
+}
+
+/// [`judge`] with the evidence of a run against the fake mirror.
+pub fn judge_with(
+    cases: &[Case],
+    goldens_dir: &Path,
+    package: &str,
+    lines: &str,
+    evidence: Option<&Evidence>,
+) -> Report {
     let by_id: BTreeMap<&str, &Case> = cases.iter().map(|c| (c.id.as_str(), c)).collect();
     let mut parsed: BTreeMap<String, Vec<Line>> = BTreeMap::new();
     let mut unparseable: Vec<(usize, String)> = Vec::new();
@@ -254,10 +278,12 @@ pub fn judge(cases: &[Case], goldens_dir: &Path, package: &str, lines: &str) -> 
             Some([_, _, ..]) => Outcome::Fail("more than one driver output line".into()),
             Some([Line::Bad(m)]) => Outcome::Fail(m.clone()),
             Some([Line::Skip(o)]) => o.clone(),
-            Some([Line::Envelope(env)]) => match verdict(case, env, goldens_dir, &by_id, &parsed) {
-                Ok(()) => Outcome::Pass,
-                Err(m) => Outcome::Fail(m),
-            },
+            Some([Line::Envelope(env)]) => {
+                match verdict(case, env, goldens_dir, &by_id, &parsed, evidence) {
+                    Ok(()) => Outcome::Pass,
+                    Err(m) => Outcome::Fail(m),
+                }
+            }
         };
         outcomes.push((case.id.clone(), o));
     }
@@ -292,6 +318,96 @@ fn success_transcript(env: &Value) -> Result<&Value, String> {
 }
 
 fn verdict(
+    case: &Case,
+    env: &Value,
+    goldens_dir: &Path,
+    by_id: &BTreeMap<&str, &Case>,
+    parsed: &BTreeMap<String, Vec<Line>>,
+    evidence: Option<&Evidence>,
+) -> Result<(), String> {
+    if case.op != "transcribe" {
+        // An operation: the envelope's outcome (when the case has one), then the evidence.
+        if case.expect.is_some() {
+            outcome(case, env, goldens_dir, by_id, parsed)?;
+        }
+        return operation_evidence(case, env, evidence);
+    }
+    outcome(case, env, goldens_dir, by_id, parsed)
+}
+
+/// `cache_after`, `requests` and a list's `includes` of an operation case.
+fn operation_evidence(case: &Case, env: &Value, evidence: Option<&Evidence>) -> Result<(), String> {
+    let raw = &case.raw;
+    let wants = raw.get("cache_after").is_some() || raw.get("requests").is_some();
+    let Some(ev) = evidence else {
+        return if wants {
+            Err("the case asserts a cache layout or requests, but the judge was given no evidence (run it through `cargo xtask conformance <package>`)".into())
+        } else {
+            Ok(())
+        };
+    };
+    if let Some(after) = raw.get("cache_after") {
+        let model = raw["options"]["model"].as_str();
+        let sha = match model {
+            Some(m) => crate::mirror::cache::sha256_of(&ev.registry, m)?,
+            None => String::new(),
+        };
+        let problems = crate::mirror::cache::check(&ev.cache_roots.join(&case.id), after, &sha);
+        if !problems.is_empty() {
+            return Err(format!("cache_after: {}", problems.join("; ")));
+        }
+    }
+    if let Some(expected) = raw.get("requests").and_then(Value::as_array) {
+        let got: Vec<&Value> = ev
+            .mirror_log
+            .iter()
+            .filter(|e| e["case"].as_str() == Some(case.id.as_str()))
+            .collect();
+        let show = |v: &Value| {
+            format!(
+                "{} {}",
+                v["range"].as_str().unwrap_or("(no range)"),
+                v["status"]
+            )
+        };
+        if got.len() != expected.len() {
+            return Err(format!(
+                "requests: the mirror saw {} for this case ({}), expected {}",
+                got.len(),
+                got.iter().map(|v| show(v)).collect::<Vec<_>>().join(", "),
+                expected.len()
+            ));
+        }
+        for (n, (e, g)) in expected.iter().zip(&got).enumerate() {
+            let range_ok = e["range"] == g["range"];
+            let status_ok = e["status"] == g["status"];
+            let auth_ok = e.get("auth").is_none_or(|a| a == &g["auth"]);
+            if !(range_ok && status_ok && auth_ok) {
+                return Err(format!(
+                    "request {n}: the mirror saw {} (auth {}), expected {} (auth {})",
+                    show(g),
+                    g["auth"],
+                    show(e),
+                    e.get("auth").map(|a| a.to_string()).unwrap_or("any".into())
+                ));
+            }
+        }
+    }
+    if let Some(includes) = raw["expect"].get("includes").and_then(Value::as_array) {
+        let models = env["result"]["models"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        for want in includes {
+            if !models.contains(want) {
+                return Err(format!("the list result has no entry {want}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn outcome(
     case: &Case,
     env: &Value,
     goldens_dir: &Path,

@@ -30,7 +30,12 @@ fn an_empty_cache_is_missing_everything() {
     let o = check(&cache);
     assert!(!o.status.success());
     let e = stderr(&o);
-    for what in ["engine", "model base", "fixture jfk.wav"] {
+    for what in [
+        "engine",
+        "model base",
+        "model silero-v6.2.0",
+        "fixture jfk.wav",
+    ] {
         assert!(e.contains(what), "{what} not reported:\n{e}");
     }
 }

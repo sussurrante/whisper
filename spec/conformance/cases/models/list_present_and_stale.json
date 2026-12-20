@@ -1,0 +1,29 @@
+{
+  "id": "list_present_and_stale",
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "op": "list",
+  "options": {
+    "model": "silero-v6.2.0"
+  },
+  "requires": [
+    "network:mirror"
+  ],
+  "cache_before": {
+    "present": true,
+    "stale_sha": true
+  },
+  "expect": {
+    "ok": true,
+    "includes": [
+      {
+        "id": "silero-v6.2.0",
+        "state": "present"
+      },
+      {
+        "id": "silero-v6.2.0",
+        "state": "stale"
+      }
+    ]
+  }
+}

@@ -6,7 +6,8 @@
 //! in this process. `core --bless` is the only way a golden is written: the driver writes
 //! it, and the comparator then judges the fresh output against it.
 
-use conformance::judge::{judge, load_cases};
+use conformance::judge::{judge, judge_with, load_cases, Evidence};
+use conformance::mirror::{cache, Config, Mirror};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -204,6 +205,32 @@ pub fn php() -> Result<(), String> {
     }
 
     let out = root.join("target/conformance/php.jsonl");
+    let cases = load_cases(&spec_dir(&root).join("cases"))?;
+    let registry = root.join("spec/registry.json");
+
+    // The fake mirror, in this process, serving the model files `cargo xtask core fetch` cached.
+    // Each model-management case gets its own cache root, prepared from `cache_before` here with
+    // the one implementation (`mirror::cache::prepare`), and judged from `cache_after` afterwards;
+    // the driver is only told where the roots are.
+    let models_dir = crate::fetch::cache_root()?.join("models");
+    let roots = root.join("target/conformance/php-cache-roots");
+    let _ = fs::remove_dir_all(&roots);
+    fs::create_dir_all(&roots).map_err(|e| e.to_string())?;
+    for case in cases.iter().filter(|c| c.op != "transcribe") {
+        if let Some(before) = case.raw.get("cache_before") {
+            let model = case.raw["options"]["model"].as_str().unwrap_or_default();
+            cache::prepare(&roots.join(&case.id), before, &registry, &models_dir, model)
+                .map_err(|e| format!("case '{}': cache_before: {e}", case.id))?;
+        }
+    }
+    let mut config = Config::new(&registry, &models_dir);
+    config.cases_dir = Some(spec_dir(&root).join("cases"));
+    let mirror = Mirror::start(config)?;
+    let (have, total) = mirror.available();
+    if have < total {
+        eprintln!("mirror: serving {have} of {total} registry files; the rest answer 404 (cargo xtask core fetch)");
+    }
+
     let php = std::env::var_os("PHP").unwrap_or_else(|| "php".into());
     let status = Command::new(&php)
         .current_dir(&root)
@@ -213,8 +240,10 @@ pub fn php() -> Result<(), String> {
         .arg(spec_dir(&root).join("cases"))
         .arg("--fixtures")
         .arg(spec_dir(&root).join("fixtures"))
-        .arg("--registry")
-        .arg(root.join("spec/registry.json"))
+        .arg("--mirror")
+        .arg(format!("http://{}", mirror.addr()))
+        .arg("--cache-roots")
+        .arg(&roots)
         .arg("--out")
         .arg(&out)
         .status()
@@ -232,9 +261,13 @@ pub fn php() -> Result<(), String> {
         return Err("the reference driver could not name the goldens directory".into());
     }
     let goldens = PathBuf::from(String::from_utf8_lossy(&dir.stdout).trim());
-    let cases = load_cases(&spec_dir(&root).join("cases"))?;
     let lines = fs::read_to_string(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let report = judge(&cases, &goldens, "php", &lines);
+    let evidence = Evidence {
+        registry,
+        cache_roots: roots,
+        mirror_log: mirror.log(),
+    };
+    let report = judge_with(&cases, &goldens, "php", &lines, Some(&evidence));
     print!("{}", report.render());
     if report.failures() == 0 {
         Ok(())

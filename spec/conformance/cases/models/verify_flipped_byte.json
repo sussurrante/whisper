@@ -1,0 +1,21 @@
+{
+  "id": "verify_flipped_byte",
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "op": "verify",
+  "options": {
+    "model": "silero-v6.2.0"
+  },
+  "requires": [
+    "network:mirror"
+  ],
+  "cache_before": {
+    "corrupt_present": true
+  },
+  "cache_after": {
+    "models/silero-v6.2.0/{sha256}.bin": null
+  },
+  "expect": {
+    "error": "verification_failed"
+  }
+}

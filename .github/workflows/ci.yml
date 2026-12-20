@@ -157,8 +157,8 @@ jobs:
           path: target/release/mirror
           if-no-files-found: error
 
-  # A consumer of that artifact, standing in for a package job until #43 and #42 land: it
-  # downloads the binary, points a plain HTTP client at it and checks one fault end to end.
+  # A consumer of that artifact, besides the package jobs (the PHP SDK's model-management tests and
+  # cases, #43, run against the mirror too): it downloads the binary, points a plain HTTP client at it and checks one fault end to end.
   mirror-consumer:
     needs: mirror-build
     runs-on: ubuntu-latest
@@ -214,10 +214,13 @@ jobs:
           ffmpeg -version | head -1 | grep -q 'version 6.1.1-3ubuntu5'
       - run: cargo xtask core fetch
       - run: cargo build --locked -p sussurrante-whisper-cdylib
+      # The model-management tests (#43) download from the real fake mirror.
+      - run: cargo build --locked -p sussurrante-whisper-conformance --bin mirror
       - run: composer install --no-interaction --prefer-dist
         working-directory: php
       - run: composer test
         working-directory: php
         env:
           SUSSURRANTE_WHISPER_CORE_DIR: ${{ github.workspace }}/target/debug
+          SUSSURRANTE_WHISPER_MIRROR_BIN: ${{ github.workspace }}/target/debug/mirror
       - run: cargo xtask conformance php

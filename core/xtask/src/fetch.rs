@@ -15,7 +15,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const ENGINE_REMOTE: &str = "https://github.com/ggml-org/whisper.cpp";
-const MODEL_ID: &str = "base";
+/// `base` is what the engine tests load. `silero-v6.2.0` (885 kB) is the small real registry
+/// model the model-management cases and tests download through the fake mirror (#43): a cut,
+/// a resume or a `slow` transfer of `base` would take minutes.
+const MODEL_IDS: &[&str] = &["base", "silero-v6.2.0"];
 const FIXTURE: &str = "jfk.wav";
 /// `samples/jfk.wav` at the pinned engine commit (a JFK inaugural address excerpt; see the
 /// fixture note in docs/support-matrix.md's neighbours: public domain by inference).
@@ -31,7 +34,7 @@ struct Model {
     url: String,
 }
 
-fn cache_root() -> Result<PathBuf, String> {
+pub fn cache_root() -> Result<PathBuf, String> {
     if let Some(c) = std::env::var_os("SUSSURRANTE_WHISPER_CACHE_DIR") {
         return Ok(PathBuf::from(c));
     }
@@ -51,14 +54,14 @@ fn read_pin(root: &Path) -> Result<Pin, String> {
     Ok(Pin { commit })
 }
 
-fn read_model(root: &Path) -> Result<Model, String> {
+fn read_model(root: &Path, model_id: &str) -> Result<Model, String> {
     let path = root.join("spec/registry.json");
     let text = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let registry: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
     let m = registry["models"]
         .as_array()
-        .and_then(|ms| ms.iter().find(|m| m["id"] == MODEL_ID))
-        .ok_or("the registry has no `base` model")?;
+        .and_then(|ms| ms.iter().find(|m| m["id"] == model_id))
+        .ok_or_else(|| format!("the registry has no `{model_id}` model"))?;
     let field = |v: &Value| {
         v.as_str()
             .map(String::from)
@@ -140,7 +143,7 @@ fn verify_file(what: &str, path: &Path, sha256: &str) -> Result<(), String> {
 
 /// Verify everything; one message per problem.
 fn problems(root: &Path, cache: &Path) -> Result<Vec<String>, String> {
-    let (pin, model) = (read_pin(root)?, read_model(root)?);
+    let pin = read_pin(root)?;
     let mut found = Vec::new();
     let mut note = |r: Result<(), String>| {
         if let Err(e) = r {
@@ -151,11 +154,14 @@ fn problems(root: &Path, cache: &Path) -> Result<Vec<String>, String> {
         &cache.join("engine").join(&pin.commit),
         &pin.commit,
     ));
-    note(verify_file(
-        &format!("model {MODEL_ID}"),
-        &cache.join("models").join(&model.file),
-        &model.sha256,
-    ));
+    for id in MODEL_IDS {
+        let model = read_model(root, id)?;
+        note(verify_file(
+            &format!("model {id}"),
+            &cache.join("models").join(&model.file),
+            &model.sha256,
+        ));
+    }
     note(verify_file(
         &format!("fixture {FIXTURE}"),
         &cache.join("fixtures").join(FIXTURE),
@@ -172,7 +178,8 @@ pub fn run(root: &Path, check_only: bool) -> Result<(), String> {
     let found = problems(root, &cache)?;
     if found.is_empty() {
         println!(
-            "xtask core fetch: engine, model {MODEL_ID} and fixture {FIXTURE} verified under {}",
+            "xtask core fetch: engine, models {} and fixture {FIXTURE} verified under {}",
+            MODEL_IDS.join(", "),
             cache.display()
         );
         Ok(())
@@ -182,7 +189,7 @@ pub fn run(root: &Path, check_only: bool) -> Result<(), String> {
 }
 
 fn fetch(root: &Path, cache: &Path) -> Result<(), String> {
-    let (pin, model) = (read_pin(root)?, read_model(root)?);
+    let pin = read_pin(root)?;
 
     let engine = cache.join("engine").join(&pin.commit);
     if verify_engine(&engine, &pin.commit).is_err() {
@@ -203,32 +210,35 @@ fn fetch(root: &Path, cache: &Path) -> Result<(), String> {
         fs::rename(&tmp, &engine).map_err(|e| e.to_string())?;
     }
 
-    let model_path = cache.join("models").join(&model.file);
-    if verify_file("model", &model_path, &model.sha256).is_err() {
-        let part = model_path.with_extension("bin.part");
-        fs::create_dir_all(model_path.parent().unwrap()).map_err(|e| e.to_string())?;
-        let ok = Command::new("curl")
-            .args([
-                "--fail",
-                "--silent",
-                "--show-error",
-                "--location",
-                "--retry",
-                "3",
-                "--output",
-            ])
-            .arg(&part)
-            .arg(&model.url)
-            .status()
-            .map_err(|e| format!("curl: {e}"))?
-            .success();
-        if !ok {
-            return Err(format!("model {MODEL_ID}: download failed ({})", model.url));
+    for id in MODEL_IDS {
+        let model = read_model(root, id)?;
+        let model_path = cache.join("models").join(&model.file);
+        if verify_file("model", &model_path, &model.sha256).is_err() {
+            let part = model_path.with_extension("bin.part");
+            fs::create_dir_all(model_path.parent().unwrap()).map_err(|e| e.to_string())?;
+            let ok = Command::new("curl")
+                .args([
+                    "--fail",
+                    "--silent",
+                    "--show-error",
+                    "--location",
+                    "--retry",
+                    "3",
+                    "--output",
+                ])
+                .arg(&part)
+                .arg(&model.url)
+                .status()
+                .map_err(|e| format!("curl: {e}"))?
+                .success();
+            if !ok {
+                return Err(format!("model {id}: download failed ({})", model.url));
+            }
+            verify_file(&format!("model {id}"), &part, &model.sha256).inspect_err(|_| {
+                let _ = fs::remove_file(&part);
+            })?;
+            fs::rename(&part, &model_path).map_err(|e| e.to_string())?;
         }
-        verify_file(&format!("model {MODEL_ID}"), &part, &model.sha256).inspect_err(|_| {
-            let _ = fs::remove_file(&part);
-        })?;
-        fs::rename(&part, &model_path).map_err(|e| e.to_string())?;
     }
 
     let fixture = cache.join("fixtures").join(FIXTURE);

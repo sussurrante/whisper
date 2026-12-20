@@ -1,0 +1,18 @@
+{
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "id": "download_bad_range",
+  "op": "download",
+  "options": {
+    "model": "tiny"
+  },
+  "requests": [
+    {
+      "range": "300000-",
+      "status": 206
+    }
+  ],
+  "expect": {
+    "ok": true
+  }
+}

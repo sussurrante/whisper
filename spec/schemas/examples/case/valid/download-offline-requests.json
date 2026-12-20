@@ -1,0 +1,19 @@
+{
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "id": "download_offline",
+  "op": "download",
+  "options": {
+    "model": "tiny"
+  },
+  "requires": [
+    "network:mirror"
+  ],
+  "env": {
+    "HF_HUB_OFFLINE": "1"
+  },
+  "requests": [],
+  "expect": {
+    "error": "offline"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "download_corrupt_bytes",
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "op": "download",
+  "options": {
+    "model": "silero-v6.2.0"
+  },
+  "requires": [
+    "network:mirror"
+  ],
+  "mirror": {
+    "corrupt_byte": 5000
+  },
+  "cache_after": {
+    "models/silero-v6.2.0/{sha256}.bin": null,
+    "models/silero-v6.2.0/{sha256}.bin.part": null
+  },
+  "requests": [
+    {
+      "range": null,
+      "status": 200
+    }
+  ],
+  "expect": {
+    "error": "verification_failed"
+  }
+}

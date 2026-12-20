@@ -122,6 +122,22 @@
         }
       }
     },
+    "env": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Environment the driver sets for the op, the SDK's own configuration surface: HF_HUB_OFFLINE (offline mode) and HF_TOKEN (a bearer token for the endpoint's origin).",
+      "properties": {
+        "HF_HUB_OFFLINE": {
+          "enum": [
+            "1"
+          ]
+        },
+        "HF_TOKEN": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "cache_before": {
       "type": "object",
       "additionalProperties": false,
@@ -137,18 +153,55 @@
         "root_is_file": {
           "type": "boolean",
           "description": "Make the cache root an existing regular file."
+        },
+        "present": {
+          "type": "boolean",
+          "description": "The complete real file at models/<id>/<sha256>.bin."
+        },
+        "corrupt_present": {
+          "type": "boolean",
+          "description": "The same, with its first byte flipped: right size, wrong content, so only a full re-hash notices."
         }
       }
     },
     "cache_after": {
       "type": "object",
-      "description": "The expected cache layout after the op: a map from a path relative to the cache root to the file's size in bytes, or null when the file must be absent. Paths follow ADR 0003 (models/<id>/<sha256>.bin, with {sha256} standing for the case model's registry hash); provisional until model management (#43) confirms them.",
+      "description": "The expected cache layout after the op: a map from a path relative to the cache root to the file's size in bytes, or null when the file must be absent. Paths follow ADR 0003 (models/<id>/<sha256>.bin, with {sha256} standing for the case model's registry hash). Judged against the cache root the tooling prepared for the case, also when the op failed as expected.",
       "additionalProperties": {
         "type": [
           "integer",
           "null"
         ],
         "minimum": 0
+      }
+    },
+    "requests": {
+      "type": "array",
+      "description": "The requests the fake mirror must have logged for this case, in order, and no others: a resume is a ranged request answered 206, a restart is a 200, an offline or already-present model makes none (an empty list). `range` is the request's Range header or null; `auth`, when given, says whether it carried an Authorization header. Judged against the mirror's log.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "range",
+          "status"
+        ],
+        "properties": {
+          "range": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "pattern": "^bytes=[0-9]+-[0-9]*$"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "auth": {
+            "type": "boolean"
+          }
+        }
       }
     },
     "expect": {
@@ -204,9 +257,34 @@
           "properties": {
             "ok": {
               "const": true
+            },
+            "includes": {
+              "type": "array",
+              "minItems": 1,
+              "description": "List only: every item must equal an entry of result.models ({id, state}).",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "id",
+                  "state"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "enum": [
+                      "present",
+                      "missing",
+                      "stale"
+                    ]
+                  }
+                }
+              }
             }
           },
-          "description": "Operations only: the op succeeds; nothing else is asserted."
+          "description": "Operations only: the op succeeds; nothing else is asserted beyond the optional includes."
         }
       ]
     }

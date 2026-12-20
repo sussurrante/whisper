@@ -1,0 +1,26 @@
+{
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "id": "list_present_and_stale",
+  "op": "list",
+  "requires": [
+    "network:mirror"
+  ],
+  "cache_before": {
+    "present": true,
+    "stale_sha": true
+  },
+  "expect": {
+    "ok": true,
+    "includes": [
+      {
+        "id": "tiny",
+        "state": "present"
+      },
+      {
+        "id": "tiny",
+        "state": "stale"
+      }
+    ]
+  }
+}

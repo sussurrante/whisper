@@ -11,6 +11,12 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Copies every package embeds, relative to the repo root. `sync` creates a missing one and
+/// `check` fails on it, so a package can't ship without its registry. A language package adds
+/// its path here (the Rust crate's is added by its ticket). Copies found elsewhere by the walk
+/// are still checked.
+const EMBEDS: &[&str] = &["php/resources/registry.json"];
+
 const SKIP_DIRS: &[&str] = &[".git", "target", "vendor", "node_modules"];
 
 fn source(root: &Path) -> PathBuf {
@@ -36,6 +42,12 @@ fn copies(root: &Path) -> io::Result<Vec<PathBuf>> {
     }
     let mut out = Vec::new();
     walk(root, root, &mut out)?;
+    for embed in EMBEDS {
+        let path = root.join(embed);
+        if !out.contains(&path) {
+            out.push(path);
+        }
+    }
     out.sort();
     Ok(out)
 }
@@ -72,10 +84,13 @@ pub fn check(root: &Path) -> Result<(), String> {
     }
 }
 
-/// Overwrites each existing copy with `spec/registry.json`.
+/// Overwrites each copy, creating the declared embeds that don't exist yet from `spec/registry.json`.
 pub fn sync(root: &Path) -> Result<(), String> {
     let want = read_source(root)?;
     for copy in copies(root).map_err(|e| e.to_string())? {
+        if let Some(dir) = copy.parent() {
+            fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+        }
         fs::write(&copy, &want).map_err(|e| format!("write {}: {e}", copy.display()))?;
         println!("registry: wrote {}", shown(root, &copy));
     }

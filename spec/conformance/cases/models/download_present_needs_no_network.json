@@ -1,0 +1,25 @@
+{
+  "id": "download_present_needs_no_network",
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "op": "download",
+  "options": {
+    "model": "silero-v6.2.0"
+  },
+  "requires": [
+    "network:mirror"
+  ],
+  "env": {
+    "HF_HUB_OFFLINE": "1"
+  },
+  "cache_before": {
+    "present": true
+  },
+  "cache_after": {
+    "models/silero-v6.2.0/{sha256}.bin": 885098
+  },
+  "requests": [],
+  "expect": {
+    "ok": true
+  }
+}

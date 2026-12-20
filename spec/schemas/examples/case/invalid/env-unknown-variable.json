@@ -1,0 +1,15 @@
+{
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "id": "download_env_path",
+  "op": "download",
+  "options": {
+    "model": "tiny"
+  },
+  "env": {
+    "PATH": "/nowhere"
+  },
+  "expect": {
+    "ok": true
+  }
+}

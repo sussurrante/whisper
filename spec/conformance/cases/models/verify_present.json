@@ -1,0 +1,21 @@
+{
+  "id": "verify_present",
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "op": "verify",
+  "options": {
+    "model": "silero-v6.2.0"
+  },
+  "requires": [
+    "network:mirror"
+  ],
+  "cache_before": {
+    "present": true
+  },
+  "cache_after": {
+    "models/silero-v6.2.0/{sha256}.bin": 885098
+  },
+  "expect": {
+    "ok": true
+  }
+}

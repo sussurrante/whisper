@@ -1,0 +1,28 @@
+{
+  "id": "download_resume_part",
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "op": "download",
+  "options": {
+    "model": "silero-v6.2.0"
+  },
+  "requires": [
+    "network:mirror"
+  ],
+  "cache_before": {
+    "part_bytes": 300000
+  },
+  "cache_after": {
+    "models/silero-v6.2.0/{sha256}.bin": 885098,
+    "models/silero-v6.2.0/{sha256}.bin.part": null
+  },
+  "requests": [
+    {
+      "range": "bytes=300000-",
+      "status": 206
+    }
+  ],
+  "expect": {
+    "ok": true
+  }
+}

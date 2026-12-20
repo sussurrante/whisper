@@ -1,0 +1,23 @@
+{
+  "id": "download_offline",
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "op": "download",
+  "options": {
+    "model": "silero-v6.2.0"
+  },
+  "requires": [
+    "network:mirror"
+  ],
+  "env": {
+    "HF_HUB_OFFLINE": "1"
+  },
+  "cache_after": {
+    "models/silero-v6.2.0/{sha256}.bin": null,
+    "models/silero-v6.2.0/{sha256}.bin.part": null
+  },
+  "requests": [],
+  "expect": {
+    "error": "offline"
+  }
+}

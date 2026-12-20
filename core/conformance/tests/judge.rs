@@ -1,5 +1,6 @@
 //! The comparator's verdicts on driver output, through `load_cases` and `judge`.
-use conformance::judge::{judge, load_cases, Outcome};
+use conformance::judge::{judge, judge_with, load_cases, Evidence, Outcome};
+use serde_json::json;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -377,4 +378,156 @@ fn envelopes_are_validated_against_the_schemas() {
         ],
     );
     assert!(failed(&verdict(&o, "b")));
+}
+
+// ---- model-management evidence: the cache layout, the mirror's requests, a list's entries ----
+
+const SHA: &str = "ab";
+
+/// A cache root per case id under `roots`, a registry whose only model has hash `SHA`.
+struct Ops {
+    w: World,
+}
+
+impl Ops {
+    fn new(case: &str) -> Ops {
+        let w = World::new();
+        fs::create_dir_all(w.cases().join("models")).unwrap();
+        fs::write(w.cases().join("models/op.json"), case.replace("ID", "op")).unwrap();
+        fs::write(
+            w.dir.path().join("registry.json"),
+            json!({"models":[{"id":"tiny","sha256":SHA,"size":4,"source":{"file":"f"}}]})
+                .to_string(),
+        )
+        .unwrap();
+        Ops { w }
+    }
+    fn root(&self) -> std::path::PathBuf {
+        self.w.dir.path().join("roots/op")
+    }
+    fn put(&self, rel: &str, bytes: &[u8]) {
+        let p = self.root().join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, bytes).unwrap();
+    }
+    fn judge(&self, envelope: &str, log: Vec<Value>) -> Outcome {
+        let cases = load_cases(&self.w.cases()).unwrap();
+        let line =
+            format!(r#"{{"case":"op","package":"php","adapter":"ffi","envelope":{envelope}}}"#);
+        let ev = Evidence {
+            registry: self.w.dir.path().join("registry.json"),
+            cache_roots: self.w.dir.path().join("roots"),
+            mirror_log: log,
+        };
+        judge_with(&cases, &self.w.goldens(), "php", &line, Some(&ev))
+            .outcomes
+            .remove(0)
+            .1
+    }
+}
+
+const OK_NULL: &str = r#"{"ok":true,"result":null,"diag":null}"#;
+
+fn entry(range: Option<&str>, status: u16, auth: bool) -> Value {
+    json!({"case":"op","method":"GET","range":range,"status":status,"auth":auth})
+}
+
+#[test]
+fn a_cache_layout_is_judged_against_the_case_roots_cache_after() {
+    let o = Ops::new(
+        r#"{"id":"ID","spec":"x","since":"1.0","op":"download","options":{"model":"tiny"},"requires":["network:mirror"],
+            "cache_after":{"models/tiny/{sha256}.bin":4,"models/tiny/{sha256}.bin.part":null},"expect":{"ok":true}}"#,
+    );
+    assert!(failed(&o.judge(OK_NULL, vec![])), "an empty cache passed");
+    o.put("models/tiny/ab.bin", b"1234");
+    assert_eq!(o.judge(OK_NULL, vec![]), Outcome::Pass);
+    o.put("models/tiny/ab.bin.part", b"1");
+    assert!(failed(&o.judge(OK_NULL, vec![])), "a leftover .part passed");
+}
+
+#[test]
+fn a_cache_layout_is_still_checked_when_the_op_failed_as_expected() {
+    let o = Ops::new(
+        r#"{"id":"ID","spec":"x","since":"1.0","op":"download","options":{"model":"tiny"},"requires":["network:mirror"],
+            "cache_after":{"models/tiny/{sha256}.bin.part":2},"expect":{"error":"download_failed"}}"#,
+    );
+    let failure = r#"{"ok":false,"error":{"code":"download_failed","message":"m"}}"#;
+    assert!(failed(&o.judge(failure, vec![])));
+    o.put("models/tiny/ab.bin.part", b"12");
+    assert_eq!(o.judge(failure, vec![]), Outcome::Pass);
+}
+
+#[test]
+fn requests_must_match_the_mirrors_log_for_the_case_in_order() {
+    let o = Ops::new(
+        r#"{"id":"ID","spec":"x","since":"1.0","op":"download","options":{"model":"tiny"},"requires":["network:mirror"],
+            "requests":[{"range":"bytes=2-","status":206}],"expect":{"ok":true}}"#,
+    );
+    assert_eq!(
+        o.judge(OK_NULL, vec![entry(Some("bytes=2-"), 206, false)]),
+        Outcome::Pass
+    );
+    // a restart instead of a resume
+    assert!(failed(&o.judge(OK_NULL, vec![entry(None, 200, false)])));
+    // an extra fetch
+    assert!(failed(&o.judge(
+        OK_NULL,
+        vec![entry(Some("bytes=2-"), 206, false), entry(None, 200, false)]
+    )));
+    // another case's request is not this case's
+    let mut other = entry(Some("bytes=2-"), 206, false);
+    other["case"] = json!("elsewhere");
+    assert!(failed(&o.judge(OK_NULL, vec![other])));
+    assert!(
+        failed(&o.judge(OK_NULL, vec![])),
+        "no request at all passed"
+    );
+}
+
+#[test]
+fn auth_in_a_request_expectation_is_compared_only_when_given() {
+    let o = Ops::new(
+        r#"{"id":"ID","spec":"x","since":"1.0","op":"download","options":{"model":"tiny"},"requires":["network:mirror"],
+            "requests":[{"range":null,"status":200,"auth":true}],"expect":{"ok":true}}"#,
+    );
+    assert_eq!(
+        o.judge(OK_NULL, vec![entry(None, 200, true)]),
+        Outcome::Pass
+    );
+    assert!(failed(&o.judge(OK_NULL, vec![entry(None, 200, false)])));
+}
+
+#[test]
+fn an_empty_requests_list_asserts_that_nothing_was_fetched() {
+    let o = Ops::new(
+        r#"{"id":"ID","spec":"x","since":"1.0","op":"download","options":{"model":"tiny"},"requires":["network:mirror"],
+            "requests":[],"expect":{"ok":true}}"#,
+    );
+    assert_eq!(o.judge(OK_NULL, vec![]), Outcome::Pass);
+    assert!(failed(&o.judge(OK_NULL, vec![entry(None, 200, false)])));
+}
+
+#[test]
+fn a_lists_includes_must_each_appear_in_the_result_models() {
+    let o = Ops::new(
+        r#"{"id":"ID","spec":"x","since":"1.0","op":"list","requires":["network:mirror"],
+            "expect":{"ok":true,"includes":[{"id":"tiny","state":"stale"}]}}"#,
+    );
+    let with = r#"{"ok":true,"result":{"models":[{"id":"tiny","state":"missing"},{"id":"tiny","state":"stale"}]},"diag":null}"#;
+    let without =
+        r#"{"ok":true,"result":{"models":[{"id":"tiny","state":"missing"}]},"diag":null}"#;
+    assert_eq!(o.judge(with, vec![]), Outcome::Pass);
+    assert!(failed(&o.judge(without, vec![])));
+}
+
+#[test]
+fn evidence_the_case_asks_for_but_the_judge_was_not_given_is_a_failure() {
+    let o = Ops::new(
+        r#"{"id":"ID","spec":"x","since":"1.0","op":"download","options":{"model":"tiny"},"requires":["network:mirror"],
+            "cache_after":{"models/tiny/{sha256}.bin":4},"expect":{"ok":true}}"#,
+    );
+    let cases = load_cases(&o.w.cases()).unwrap();
+    let line = format!(r#"{{"case":"op","package":"php","adapter":"ffi","envelope":{OK_NULL}}}"#);
+    let r = judge(&cases, &o.w.goldens(), "php", &line);
+    assert!(failed(&r.outcomes[0].1));
 }

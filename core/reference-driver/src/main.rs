@@ -331,9 +331,6 @@ fn run_case(
             case.id
         )
     };
-    if case.op != "transcribe" {
-        return Err(unsupported(&format!("op '{}'", case.op)));
-    }
     let raw = &case.raw;
     let mut run = raw["run"].as_object().cloned().unwrap_or_default();
     for tag in &case.requires {
@@ -364,6 +361,11 @@ fn run_case(
             "surface:samples" | "surface:abort" => {}
             other => return Err(unsupported(&format!("requirement '{other}'"))),
         }
+    }
+    // Model management belongs to a language package, not the Native core: its cases require
+    // `network:mirror`, which the loop above already skipped. Any other op is still loud.
+    if case.op != "transcribe" {
+        return Err(unsupported(&format!("op '{}'", case.op)));
     }
     let input = &raw["input"];
     let kind = input["kind"].as_str().unwrap_or_default().to_string();

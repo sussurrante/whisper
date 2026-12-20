@@ -1,0 +1,19 @@
+{
+  "id": "download_cache_root_is_file",
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "op": "download",
+  "options": {
+    "model": "silero-v6.2.0"
+  },
+  "requires": [
+    "network:mirror"
+  ],
+  "cache_before": {
+    "root_is_file": true
+  },
+  "requests": [],
+  "expect": {
+    "error": "cache_unusable"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "download_interrupted_keeps_part",
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "op": "download",
+  "options": {
+    "model": "silero-v6.2.0"
+  },
+  "requires": [
+    "network:mirror"
+  ],
+  "mirror": {
+    "truncate_after": 100000
+  },
+  "cache_after": {
+    "models/silero-v6.2.0/{sha256}.bin": null,
+    "models/silero-v6.2.0/{sha256}.bin.part": 100000
+  },
+  "expect": {
+    "error": "download_failed"
+  }
+}

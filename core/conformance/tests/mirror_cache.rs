@@ -109,3 +109,35 @@ fn check_rejects_paths_that_escape_the_root() {
     let problems = cache::check(dir.path(), &json!({"../x": null}), &t.models[0].sha256);
     assert_eq!(problems.len(), 1);
 }
+
+#[test]
+fn present_is_the_complete_real_file_under_its_final_name_and_corrupt_present_flips_a_byte() {
+    let (dir, t) = rig();
+    let m = &t.models[0];
+    let root = dir.path().join("cache");
+    cache::prepare(
+        &root,
+        &json!({"present": true}),
+        &t.registry,
+        &t.models_dir,
+        "tiny",
+    )
+    .unwrap();
+    let final_file = root.join(format!("models/tiny/{}.bin", m.sha256));
+    assert_eq!(std::fs::read(&final_file).unwrap(), m.bytes);
+
+    let root = dir.path().join("cache2");
+    cache::prepare(
+        &root,
+        &json!({"corrupt_present": true}),
+        &t.registry,
+        &t.models_dir,
+        "tiny",
+    )
+    .unwrap();
+    let got = std::fs::read(root.join(format!("models/tiny/{}.bin", m.sha256))).unwrap();
+    assert_eq!(got.len(), m.bytes.len(), "a corrupt file keeps its size");
+    assert_ne!(got, m.bytes);
+    assert_eq!(got[0], m.bytes[0] ^ 0xff);
+    assert_eq!(got[1..], m.bytes[1..]);
+}
