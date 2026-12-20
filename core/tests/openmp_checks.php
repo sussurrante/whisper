@@ -10,11 +10,13 @@
 //   php openmp_checks.php <cdylib> <model> <audio.wav> [fork-only]   (needs ext-ffi and pcntl)
 //
 // `fork-only` runs just the fork probe and prints what the child's runs looked like: CI runs it
-// once more under KMP_BLOCKTIME=200 (libomp reads it at start-up, so it has to be in the
+// once more under a KMP_BLOCKTIME (libomp reads it at start-up, so it has to be in the
 // environment of the whole process) to tell a one-time start-up cost in the child from a child
 // that is stuck with a team of one thread (ADR 0004).
 declare(strict_types=1);
 
+// What the environment held before anything of ours ran (nothing in this script sets it).
+$blocktimeAtStart = getenv('KMP_BLOCKTIME') ?: null;
 [$_, $lib, $model, $audio] = $argv;
 $forkOnly = ($argv[4] ?? null) === 'fork-only';
 $ffi = FFI::cdef(<<<'H'
@@ -154,7 +156,7 @@ $forkProbe = function () use ($run, $plain, $summary): array {
 $fork = $forkProbe();
 check($forkOnly ? 'fork_probe' : 'forked_child_completes_with_the_parents_transcript',
     $fork['done'] && $fork['exit'] === 0,
-    ['kmp_blocktime' => getenv('KMP_BLOCKTIME') ?: null, 'parent' => $summary($plain, $plainMs), 'child' => $fork]);
+    ['kmp_blocktime_at_start' => $blocktimeAtStart, 'kmp_blocktime_after' => getenv('KMP_BLOCKTIME') ?: null, 'parent' => $summary($plain, $plainMs), 'child' => $fork]);
 
 $ffi->wsp_model_free($m);
 echo "all OpenMP release checks passed\n";

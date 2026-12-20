@@ -326,6 +326,19 @@ jobs:
           C="$HOME/.cache/sussurrante-whisper"
           target/release/sussurrante-whisper transcribe --model "$C/models/ggml-tiny.bin" --options '{"threads":2}' "$C/fixtures/jfk.wav" | tee smoke.txt
           grep -qi 'ask not what your country' smoke.txt
+      # A byte-level check of the shipped build: the reference driver is built in release, then
+      # stripped and ad-hoc re-signed as the release binaries are, and judged against the
+      # macOS goldens that native-core blessed (ffmpeg for the External decoder cases).
+      - name: Conformance with the stripped, re-signed release reference driver
+        run: |
+          brew install ffmpeg
+          cargo build --locked --release -p sussurrante-whisper-reference-driver
+          strip -x target/release/reference_driver
+          codesign -s - -f target/release/reference_driver
+          codesign -dv target/release/reference_driver 2>&1 | grep -q 'Signature=adhoc'
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          test -d "spec/conformance/goldens/$v/macos-arm64"
+          SUSSURRANTE_WHISPER_DRIVER="$PWD/target/release/reference_driver" cargo xtask conformance core --check
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.5"
@@ -335,16 +348,14 @@ jobs:
         run: |
           C="$HOME/.cache/sussurrante-whisper"
           php core/tests/openmp_checks.php target/release/libsussurrante_whisper.dylib "$C/models/ggml-base.bin" "$C/fixtures/jfk.wav"
-      # The forked child ran ~5x slower than its parent on macOS. Is that a start-up cost (the
-      # child's second run is as fast as the parent's) or a child stuck with one thread? Run the
-      # probe as it is, and with libomp's blocktime at 200 ms (read at start-up, so in the
-      # environment of the whole process). Informational: it records the evidence for ADR 0004.
-      - name: Fork probe (macOS child threads and timings)
+      # The forked child runs about 7x slower than its parent on macOS (ADR 0004). Fork-only
+      # mode, once, with libomp's blocktime at 0 for the whole process (the cause is shown if
+      # the child is then as fast as the parent). Informational.
+      - name: Fork probe with KMP_BLOCKTIME=0 (macOS)
         continue-on-error: true
         run: |
           C="$HOME/.cache/sussurrante-whisper"
-          php core/tests/openmp_checks.php target/release/libsussurrante_whisper.dylib "$C/models/ggml-base.bin" "$C/fixtures/jfk.wav" fork-only
-          KMP_BLOCKTIME=200 php core/tests/openmp_checks.php target/release/libsussurrante_whisper.dylib "$C/models/ggml-base.bin" "$C/fixtures/jfk.wav" fork-only
+          KMP_BLOCKTIME=0 php core/tests/openmp_checks.php target/release/libsussurrante_whisper.dylib "$C/models/ggml-base.bin" "$C/fixtures/jfk.wav" fork-only
 
   # OpenMP (#37, ADR 0004). The tests that need it run in `native-core` (the linkage and
   # symbol checks, on versus off byte identity, the 200 jobs under beam 5). These two jobs

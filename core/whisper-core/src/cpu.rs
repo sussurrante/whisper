@@ -36,8 +36,9 @@ fn known_features() -> Vec<&'static str> {
         .collect()
 }
 
-/// The names in a `HIDE_ENV` value. An unknown name is an error: a typo would hide nothing and
-/// let a test pass for the wrong reason.
+/// The names in a `HIDE_ENV` value. A name of another target's baseline is accepted and has no
+/// effect on this one (so one value can serve a test matrix); only a name no target has is an error (a typo would hide nothing and let a test pass for
+/// the wrong reason).
 pub fn parse_hidden(value: &str) -> Result<Vec<&str>, String> {
     let known = known_features();
     let names: Vec<&str> = value
