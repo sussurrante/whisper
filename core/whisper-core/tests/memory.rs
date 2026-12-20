@@ -7,6 +7,7 @@ use std::time::Instant;
 use support::*;
 use sussurrante_whisper_core::{Adapter, Call, Model};
 
+#[cfg(target_os = "linux")]
 fn status(key: &str) -> u64 {
     std::fs::read_to_string("/proc/self/status")
         .unwrap()
@@ -22,8 +23,12 @@ fn status(key: &str) -> u64 {
 
 /// What the PHP suite's 200-run check allows: observed noise is 4 to 16 kB, a leak of one
 /// small allocation per job would be hundreds of kB over 160 jobs.
+#[cfg(target_os = "linux")]
 const BOUND_KB: i64 = 512;
 
+// Linux only: it reads RSS and the thread count from /proc (the 200-job flatness is #37's
+// measurement on Linux x86-64; the other targets run the PHP suite's 200-run check).
+#[cfg(target_os = "linux")]
 #[test]
 #[ignore = "needs the base model and the fixture: cargo xtask core fetch; takes minutes"]
 fn two_hundred_jobs_under_beam_5_keep_rss_and_threads_flat() {

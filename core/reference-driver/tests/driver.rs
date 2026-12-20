@@ -1,6 +1,14 @@
 //! The core reference driver, observed through its binary.
 //! Model-backed tests are `#[ignore]`d; CI runs them with `--include-ignored`.
 use std::fs;
+
+/// The target the tests run on (ADR 0005), written out per platform.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const TARGET_ID: &str = "linux-x86_64-v3";
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+const TARGET_ID: &str = "linux-arm64-v8.2";
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const TARGET_ID: &str = "macos-arm64";
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -104,7 +112,7 @@ fn the_goldens_directory_is_keyed_by_core_version_and_target() {
     let d = scratch();
     let dir = goldens_dir(d.path());
     assert!(
-        dir.ends_with("goldens/0.0.0/linux-x86_64-v3"),
+        dir.ends_with(format!("goldens/0.0.0/{}", TARGET_ID)),
         "{}",
         dir.display()
     );
@@ -119,7 +127,7 @@ fn bless_refuses_a_released_core_versions_goldens() {
     fs::write(
         dir.join("MANIFEST.json"),
         format!(
-            r#"{{"core_version":"0.0.0","engine_commit":"{}","target":"linux-x86_64-v3","released":true,"models":{{}},"fixtures":{{}},"goldens":{{"short":"{h}"}}}}"#,
+            r#"{{"core_version":"0.0.0","engine_commit":"{}","target":"{TARGET_ID}","released":true,"models":{{}},"fixtures":{{}},"goldens":{{"short":"{h}"}}}}"#,
             "0".repeat(40)
         ),
     )

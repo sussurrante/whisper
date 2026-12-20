@@ -432,19 +432,16 @@ fn a_data_size_of_zero_is_an_empty_wav_whatever_follows_it() {
 
 // ---- hostile uploads (ADR 0002) ----
 
-/// Peak resident memory of this process so far, in MB.
+/// Peak resident memory of this process so far, in MB (`ru_maxrss` is kB on Linux, bytes on macOS).
 fn peak_rss_mb() -> u64 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap();
-    let kb: u64 = status
-        .lines()
-        .find_map(|l| l.strip_prefix("VmHWM:"))
-        .unwrap()
-        .trim()
-        .trim_end_matches("kB")
-        .trim()
-        .parse()
-        .unwrap();
-    kb / 1024
+    let mut u: libc::rusage = unsafe { std::mem::zeroed() };
+    assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) }, 0);
+    let max = u.ru_maxrss as u64;
+    if cfg!(target_os = "macos") {
+        max / (1024 * 1024)
+    } else {
+        max / 1024
+    }
 }
 
 #[test]

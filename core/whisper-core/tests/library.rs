@@ -25,12 +25,31 @@ fn info_reports_core_version_engine_commit_target_and_kernel_path() {
     let info: Value = serde_json::from_str(&info_json()).unwrap();
     assert_eq!(info["core_version"], "0.0.0");
     assert_eq!(info["engine_commit"], PINNED_ENGINE_COMMIT);
-    assert_eq!(info["target"], "linux-x86_64-v3");
     let kernels = info["kernel_path"].as_str().unwrap();
-    for f in ["AVX = 1", "AVX2 = 1", "F16C = 1", "FMA = 1", "BMI2 = 1"] {
+    // ggml's own report must show exactly the baseline's kernels, and none above it.
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    let (target, on, off) = (
+        "linux-x86_64-v3",
+        &["AVX = 1", "AVX2 = 1", "F16C = 1", "FMA = 1", "BMI2 = 1"][..],
+        &["AVX512 = 1"][..],
+    );
+    #[cfg(target_arch = "aarch64")]
+    let (target, on, off) = (
+        if cfg!(target_os = "macos") {
+            "macos-arm64"
+        } else {
+            "linux-arm64-v8.2"
+        },
+        &["NEON = 1", "FP16_VA = 1", "DOTPROD = 1"][..],
+        &["SVE = 1", "MATMUL_INT8 = 1"][..],
+    );
+    assert_eq!(info["target"], target);
+    for f in on {
         assert!(kernels.contains(f), "{kernels}");
     }
-    assert!(!kernels.contains("AVX512 = 1"), "{kernels}");
+    for f in off {
+        assert!(!kernels.contains(f), "{kernels}");
+    }
 }
 
 #[test]

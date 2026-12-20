@@ -4,6 +4,7 @@
 //! adapter (`whisper-cdylib`) are thin shells over it, so all three share one code path.
 pub mod audio;
 pub mod cores;
+pub mod cpu;
 pub mod engine;
 pub mod error;
 mod model;

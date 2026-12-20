@@ -23,9 +23,10 @@ use sussurrante_whisper_core::{Adapter, Call, Model};
 /// sets `KMP_DUPLICATE_LIB_OK` before `main`, while it is still single-threaded (so `setenv`
 /// is safe), and removes it from the environment of every process it starts. It never
 /// reaches xtask, the PHP driver or any other test.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[used]
-#[link_section = ".init_array"]
+#[cfg_attr(target_os = "linux", link_section = ".init_array")]
+#[cfg_attr(target_os = "macos", link_section = "__DATA,__mod_init_func")]
 static ALLOW_TWO_LIBOMPS: extern "C" fn() = {
     extern "C" fn set() {
         extern "C" {
@@ -73,7 +74,7 @@ fn info_prints_the_core_info() {
     assert!(o.status.success());
     let v: Value = serde_json::from_str(&stdout(&o)).unwrap();
     assert_eq!(v["engine_commit"], PINNED_ENGINE_COMMIT);
-    assert_eq!(v["target"], "linux-x86_64-v3");
+    assert_eq!(v["target"], sussurrante_whisper_core::TARGET);
 }
 
 #[test]
@@ -193,6 +194,61 @@ impl Cdylib {
             Ok(env)
         }
     }
+}
+
+/// The abort callback records which thread it ran on (ADR 0004: only the calling one) and
+/// declines to stop.
+extern "C" fn record_thread(user_data: *mut c_void) -> std::ffi::c_int {
+    let seen = unsafe { &*(user_data as *const std::sync::Mutex<Vec<std::thread::ThreadId>>) };
+    seen.lock().unwrap().push(std::thread::current().id());
+    0
+}
+
+#[test]
+#[ignore = "needs the base model and the fixture: cargo xtask core fetch"]
+fn the_cdylibs_abort_callback_fires_only_on_the_calling_thread() {
+    let _one = one_model_at_a_time();
+    let lib = Cdylib::open();
+    type Load = unsafe extern "C" fn(*const c_char, *mut *mut c_char) -> *mut c_void;
+    type Run = unsafe extern "C" fn(
+        *const c_void,
+        *const c_char,
+        *const c_char,
+        *const c_char,
+        extern "C" fn(*mut c_void) -> std::ffi::c_int,
+        *mut c_void,
+    ) -> *mut c_char;
+    let seen: std::sync::Mutex<Vec<std::thread::ThreadId>> = std::sync::Mutex::new(Vec::new());
+    let (model, wav) = (base_model(), jfk_wav());
+    let c = |p: &str| CString::new(p).unwrap();
+    let envelope = unsafe {
+        let mut err: *mut c_char = std::ptr::null_mut();
+        let handle = (lib.0.get::<Load>(b"wsp_model_load").unwrap())(
+            c(model.to_str().unwrap()).as_ptr(),
+            &mut err,
+        );
+        assert!(!handle.is_null());
+        let out = (lib.0.get::<Run>(b"wsp_transcribe_file_run").unwrap())(
+            handle,
+            c(wav.to_str().unwrap()).as_ptr(),
+            c(r#"{"threads":4}"#).as_ptr(),
+            c("{}").as_ptr(),
+            record_thread,
+            &seen as *const _ as *mut c_void,
+        );
+        let env = lib.take(out);
+        (lib.0
+            .get::<unsafe extern "C" fn(*mut c_void)>(b"wsp_model_free")
+            .unwrap())(handle);
+        env
+    };
+    assert!(envelope.starts_with(r#"{"ok":true"#), "{envelope}");
+    let seen = seen.into_inner().unwrap();
+    assert!(seen.len() > 10, "the engine polls often: {}", seen.len());
+    assert!(
+        seen.iter().all(|t| *t == std::thread::current().id()),
+        "the callback ran on another thread"
+    );
 }
 
 #[test]

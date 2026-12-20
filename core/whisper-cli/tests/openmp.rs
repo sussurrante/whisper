@@ -45,8 +45,17 @@ fn is_openmp_symbol(name: &str) -> bool {
 #[test]
 fn no_openmp_symbol_is_exported_or_imported() {
     for (what, path) in artefacts() {
-        // -D: the dynamic symbol table, defined and undefined: what a host could bind to.
-        let nm = tool("nm", &["-D"], &path);
+        // The dynamic symbol table, defined and undefined: what a host could bind to.
+        // (`-g`: macOS's `nm` has no `-D`; its external symbols are the dynamic ones.)
+        let nm = tool(
+            "nm",
+            if cfg!(target_os = "macos") {
+                &["-g"]
+            } else {
+                &["-D"]
+            },
+            &path,
+        );
         let bad: Vec<&str> = nm
             .lines()
             .filter_map(|l| l.split_whitespace().last())
@@ -56,20 +65,46 @@ fn no_openmp_symbol_is_exported_or_imported() {
     }
 }
 
-#[test]
-fn the_runtime_is_inside_no_openmp_or_atomic_library_is_needed() {
-    for (what, path) in artefacts() {
-        let needed: Vec<String> = tool("readelf", &["-d"], &path)
+/// The shared libraries a binary needs: `readelf -d` NEEDED entries, or `otool -L` on macOS.
+fn needed(path: &Path) -> Vec<String> {
+    if cfg!(target_os = "macos") {
+        tool("otool", &["-L"], path)
+            .lines()
+            .skip(1)
+            .map(|l| l.trim().to_string())
+            .collect()
+    } else {
+        tool("readelf", &["-d"], path)
             .lines()
             .filter(|l| l.contains("(NEEDED)"))
             .map(String::from)
-            .collect();
+            .collect()
+    }
+}
+
+#[test]
+fn the_runtime_is_inside_no_openmp_or_atomic_library_is_needed() {
+    for (what, path) in artefacts() {
+        let needed = needed(&path);
         for lib in ["libgomp", "libomp", "libiomp", "libatomic"] {
             assert!(
                 !needed.iter().any(|l| l.contains(lib)),
                 "{what} needs {lib}: {needed:?}"
             );
         }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn libstdcxx_is_linked_statically() {
+    // ADR 0005: no GLIBCXX requirement; only the libc family and libgcc_s remain.
+    for (what, path) in artefacts() {
+        let needed = needed(&path);
+        assert!(
+            !needed.iter().any(|l| l.contains("libstdc++")),
+            "{what} needs libstdc++: {needed:?}"
+        );
     }
 }
 

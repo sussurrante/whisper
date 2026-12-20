@@ -3,6 +3,8 @@
 #![allow(non_camel_case_types)]
 use std::os::raw::{c_char, c_int, c_void};
 
+pub mod isa;
+
 /// The pinned engine commit (`engine.pin`), asserted against the source at build time.
 pub const ENGINE_COMMIT: &str = env!("WHISPER_ENGINE_COMMIT");
 

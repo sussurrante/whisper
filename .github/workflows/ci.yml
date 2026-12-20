@@ -27,16 +27,6 @@ jobs:
         working-directory: core
         env:
           SUSSURRANTE_WHISPER_CHECK_ONLY: "1"
-      # cores.rs has a macOS-only path (performance cores): make sure it compiles (#36).
-      # It is only checked here; running it is the macOS target ticket's job.
-      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - run: |
-          for t in aarch64-apple-darwin x86_64-apple-darwin; do
-            cargo check --locked -p sussurrante-whisper-core --target "$t"
-          done
-        working-directory: core
-        env:
-          SUSSURRANTE_WHISPER_CHECK_ONLY: "1"
 
   php-format:
     runs-on: ubuntu-latest
@@ -92,17 +82,39 @@ jobs:
       - run: git fetch --no-tags origin main
       - run: cargo xtask conformance sealed
 
-  # The Native core thin slice (#32): whisper.cpp built at the explicit x86-64 ISA baseline,
-  # then every test, including the model-backed ones, which are `#[ignore]`d locally.
+  # The Native core on each v1 target (#32, #38): whisper.cpp built at the target's explicit ISA
+  # baseline, then every test, including the model-backed ones, which are `#[ignore]`d locally.
+  # Goldens are per target: where a target has none yet, the job blesses them with
+  # `cargo xtask conformance core --bless`, uploads them as the `goldens-<target>` artifact and
+  # fails on purpose, so that nothing unblessed passes. The artifact is committed as it came.
   native-core:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    name: native-core (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x86_64-v3, runner: ubuntu-24.04 }
+          - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm }
+          - { target: macos-arm64, runner: macos-14 }
     steps:
       - uses: actions/checkout@v4
       - name: CPU supports the ISA baseline
         run: |
-          lscpu | grep -m1 'Model name'
-          for f in avx avx2 fma f16c bmi2; do grep -qw "$f" /proc/cpuinfo || { echo "runner CPU lacks $f"; exit 1; }; done
+          case "${{ matrix.target }}" in
+            linux-x86_64-v3)
+              lscpu | grep -m1 'Model name'
+              for f in avx avx2 fma f16c bmi2; do grep -qw "$f" /proc/cpuinfo || { echo "runner CPU lacks $f"; exit 1; }; done ;;
+            linux-arm64-v8.2)
+              grep -m1 -E 'CPU part|Features' /proc/cpuinfo || true
+              # asimddp is dotprod; fp16 is fphp and asimdhp.
+              for f in asimddp fphp asimdhp; do grep -qw "$f" /proc/cpuinfo || { echo "runner CPU lacks $f"; exit 1; }; done ;;
+            macos-arm64)
+              sysctl -n machdep.cpu.brand_string
+              sw_vers
+              [ "$(uname -m)" = arm64 ] ;;
+          esac
       # The three caches: engine source (by pin), models and fixtures (by registry), build.
       - uses: actions/cache@v4
         with:
@@ -119,31 +131,181 @@ jobs:
             ~/.cache/sussurrante-whisper/fixtures
           key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
       - id: toolchain
-        run: echo "id=$( (rustc -V; gcc -dumpfullversion; c++ -dumpfullversion) | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+        run: echo "id=$( (rustc -V; cc --version | head -1; c++ --version | head -1) | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             target
-          key: native-core-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.cpp') }}
-          restore-keys: native-core-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-
+          key: native-core-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          restore-keys: native-core-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-
       # The External decoder (#35): the tests, the cases and the fixture check need ffmpeg.
-      # ubuntu-24.04 packages 6.1.1, the version the encoded fixtures were made with.
-      - run: |
+      # Ubuntu 24.04 packages 6.1.1 on both architectures, the version the encoded fixtures were
+      # made with. macOS gets Homebrew's current ffmpeg: its version is printed, the encoded
+      # fixtures are not re-encoded there (the Linux jobs do), and the External decoder cases
+      # run under their tolerance classes.
+      - if: runner.os == 'Linux'
+        run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
           ffmpeg -version | head -1
           # The encoded fixtures and their re-encode check are tied to this build.
           ffmpeg -version | head -1 | grep -q 'version 6.1.1-3ubuntu5'
+      - if: runner.os == 'macOS'
+        run: |
+          brew install ffmpeg
+          ffmpeg -version | head -1
       # Downloads on a cold cache; always verifies the commit and the SHA-256s.
       - run: cargo xtask core fetch --model tiny
       - run: cargo test --locked --workspace -- --include-ignored
-      # #33: the core reference driver and the comparator, on Linux x86-64. `--check` runs the
+      - if: runner.os == 'Linux'
+        run: cargo xtask conformance fixtures --check
+      # #33: the core reference driver and the comparator on this target. `--check` runs the
       # driver, regenerates the goldens in memory and compares them byte for byte with the
       # committed ones (a sealed version included), then judges the driver's output with the
       # comparator. It writes nothing.
-      - run: cargo xtask conformance fixtures --check
-      - run: cargo xtask conformance core --check
+      - id: goldens
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          d=spec/conformance/goldens/$v/${{ matrix.target }}
+          echo "dir=$d" >> "$GITHUB_OUTPUT"
+          if [ -d "$d" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.goldens.outputs.present == 'true'
+        run: cargo xtask conformance core --check
+      - if: steps.goldens.outputs.present != 'true'
+        run: cargo xtask conformance core --bless
+      - if: steps.goldens.outputs.present != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: goldens-${{ matrix.target }}
+          path: ${{ steps.goldens.outputs.dir }}
+          if-no-files-found: error
+      - if: steps.goldens.outputs.present != 'true'
+        run: |
+          echo "::error::no goldens for ${{ matrix.target }}: they were just blessed by --bless and uploaded as the goldens-${{ matrix.target }} artifact; commit them from there"
+          exit 1
+
+  # The shipping Linux toolchain (ADR 0005): `manylinux_2_28`, glibc floor 2.28, on each Linux
+  # architecture. The release binaries are built in the container, then checked: the floor by
+  # symbol versions, the bare CLI in `almalinux:8`, ADR 0004's release requirements through PHP,
+  # and, under QEMU with a CPU model below the baseline, `cpu_unsupported` instead of SIGILL.
+  linux-release:
+    name: linux-release (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x86_64-v3, runner: ubuntu-24.04, arch: x86_64, qemu: qemu-x86_64, below: Nehalem }
+          - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm, arch: aarch64, qemu: qemu-aarch64, below: cortex-a72 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/engine
+            ~/.cache/sussurrante-whisper/libomp
+          key: release-sources-${{ hashFiles('core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sussurrante-whisper/models
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/cargo
+            ${{ runner.temp }}/rustup
+            target-manylinux
+          key: manylinux-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          restore-keys: manylinux-${{ matrix.arch }}-
+      - name: Build, floor and conformance in manylinux_2_28
+        run: |
+          mkdir -p "$HOME/.cache/sussurrante-whisper" "${{ runner.temp }}/cargo" "${{ runner.temp }}/rustup"
+          docker run --rm -e TARGET=${{ matrix.target }} \
+            -v "$PWD":/w \
+            -v "$HOME/.cache/sussurrante-whisper":/root/.cache/sussurrante-whisper \
+            -v "${{ runner.temp }}/cargo":/root/.cargo \
+            -v "${{ runner.temp }}/rustup":/root/.rustup \
+            quay.io/pypa/manylinux_2_28_${{ matrix.arch }} bash /w/.github/scripts/linux-release.sh
+          sudo chown -R "$USER" target-manylinux "$HOME/.cache/sussurrante-whisper" "${{ runner.temp }}/cargo" "${{ runner.temp }}/rustup"
+      - name: The bare CLI in almalinux:8 (glibc 2.28, nothing else installed)
+        run: |
+          C="$HOME/.cache/sussurrante-whisper"
+          docker run --rm \
+            -v "$PWD/target-manylinux/release":/b:ro -v "$C":/c:ro almalinux:8 \
+            sh -c 'ldd --version | head -1; /b/sussurrante-whisper info && /b/sussurrante-whisper transcribe --model /c/models/ggml-tiny.bin --options "{\"threads\":2}" /c/fixtures/jfk.wav' | tee smoke.txt
+          grep -qi 'ask not what your country' smoke.txt
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+          extensions: ffi, pcntl, posix
+          ini-values: ffi.enable=1
+      - name: ADR 0004 release requirements through PHP (callbacks, SIGALRM, fork)
+        run: |
+          C="$HOME/.cache/sussurrante-whisper"
+          php core/tests/openmp_checks.php target-manylinux/release/libsussurrante_whisper.so "$C/models/ggml-base.bin" "$C/fixtures/jfk.wav"
+      - name: Below the baseline is cpu_unsupported, not SIGILL (QEMU user mode)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-user
+          cli=target-manylinux/release/sussurrante-whisper
+          # Positive control: an emulated CPU with every feature meets the baseline, so the
+          # same binary reports no missing feature and calls ggml.
+          ${{ matrix.qemu }} -cpu max $cli info | tee full.json
+          jq -e '.missing_features == [] and (.kernel_path | type == "string")' full.json
+          # The CPU model below the baseline: info names what is missing and calls no ggml...
+          ${{ matrix.qemu }} -cpu ${{ matrix.below }} $cli info | tee below.json
+          jq -e '(.missing_features | length > 0) and .kernel_path == null' below.json
+          # ...and a transcription is a typed failure with exit 1.
+          set +e
+          ${{ matrix.qemu }} -cpu ${{ matrix.below }} $cli transcribe --model /nonexistent.bin /nonexistent.wav | tee refused.json
+          status=${PIPESTATUS[0]}
+          set -e
+          [ "$status" = 1 ]
+          jq -e '.ok == false and .error.code == "cpu_unsupported"' refused.json
+
+  # macOS arm64 (ADR 0005): CPU only, Accelerate off, deployment target 11.0; the release binaries
+  # are stripped, then ad-hoc re-signed, then checked as they would ship.
+  macos-release:
+    runs-on: macos-14
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/engine
+            ~/.cache/sussurrante-whisper/libomp
+          key: release-sources-${{ hashFiles('core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sussurrante-whisper/models
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: macos-release-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+      - run: cargo xtask core fetch --model tiny
+      - run: cargo build --locked --release -p sussurrante-whisper-cli -p sussurrante-whisper-cdylib
+      - run: .github/scripts/macos-finish.sh target/release
+      - run: cargo test --locked --release -p sussurrante-whisper-cli --test openmp --test cpu -- --include-ignored
+      - name: The stripped, re-signed CLI transcribes
+        run: |
+          C="$HOME/.cache/sussurrante-whisper"
+          target/release/sussurrante-whisper transcribe --model "$C/models/ggml-tiny.bin" --options '{"threads":2}' "$C/fixtures/jfk.wav" | tee smoke.txt
+          grep -qi 'ask not what your country' smoke.txt
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.5"
+          extensions: ffi, pcntl, posix
+          ini-values: ffi.enable=1
+      - name: ADR 0004 release requirements through PHP (callbacks, SIGALRM, fork)
+        run: |
+          C="$HOME/.cache/sussurrante-whisper"
+          php core/tests/openmp_checks.php target/release/libsussurrante_whisper.dylib "$C/models/ggml-base.bin" "$C/fixtures/jfk.wav"
 
   # OpenMP (#37, ADR 0004). The tests that need it run in `native-core` (the linkage and
   # symbol checks, on versus off byte identity, the 200 jobs under beam 5). These two jobs

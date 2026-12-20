@@ -16,7 +16,12 @@ pub const ENGINE_COMMIT: &str = sussurrante_whisper_sys::ENGINE_COMMIT;
 /// OS, architecture and ISA baseline (ADR 0005): the key goldens are filed under.
 /// Audio shorter than this (100 ms) yields no segments, and the engine is not called.
 pub const SHORT_AUDIO_SAMPLES: usize = 1600;
-pub const TARGET: &str = "linux-x86_64-v3";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub const TARGET: &str = sussurrante_whisper_sys::isa::LINUX_X86_64.id;
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+pub const TARGET: &str = sussurrante_whisper_sys::isa::LINUX_ARM64.id;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+pub const TARGET: &str = sussurrante_whisper_sys::isa::MACOS_ARM64.id;
 
 static LOADED_MODELS: AtomicUsize = AtomicUsize::new(0);
 
@@ -96,6 +101,8 @@ struct Timings {
 
 impl Model {
     pub fn load(path: &Path) -> Result<Model, Error> {
+        // First, before any ggml call: a CPU below the baseline would die with SIGILL.
+        crate::cpu::check()?;
         let ctx = Context::load(path)?;
         LOADED_MODELS.fetch_add(1, Ordering::SeqCst);
         Ok(Model {
@@ -291,20 +298,28 @@ impl Model {
     }
 }
 
-/// `{core_version, engine_commit, target, kernel_path}`: not an envelope, it can't fail.
+/// `{core_version, engine_commit, target, isa_features, missing_features, kernel_path}`: not an
+/// envelope, it can't fail (and, below the baseline, it doesn't call ggml).
 pub fn info_json() -> String {
     #[derive(Serialize)]
     struct Info {
         core_version: &'static str,
         engine_commit: &'static str,
         target: &'static str,
-        kernel_path: String,
+        isa_features: &'static [&'static str],
+        missing_features: Vec<&'static str>,
+        /// ggml's own report; `null` below the baseline, where asking ggml would be a SIGILL.
+        kernel_path: Option<String>,
     }
+    let missing_features = crate::cpu::missing_features();
+    let kernel_path = missing_features.is_empty().then(engine::kernel_path);
     serde_json::to_string(&Info {
         core_version: CORE_VERSION,
         engine_commit: ENGINE_COMMIT,
         target: TARGET,
-        kernel_path: engine::kernel_path(),
+        isa_features: crate::cpu::host_target().features,
+        missing_features,
+        kernel_path,
     })
     .expect("serialisable")
 }

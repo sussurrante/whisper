@@ -3,6 +3,7 @@
 //! `registry` and `spec` do real work; the other subcommands are stubs until
 //! their tickets land.
 
+mod binary_check;
 mod conformance;
 mod fetch;
 mod registry;
@@ -156,6 +157,14 @@ enum SpecTask {
 enum CoreTask {
     /// Build the Native core for the host target
     Build,
+    /// Enforce the glibc floor on Linux release binaries by symbol versions (ADR 0005)
+    CheckLinuxBinary {
+        /// Highest `GLIBC_` version a binary may need
+        #[arg(long, default_value = "2.28")]
+        glibc_floor: String,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+    },
     /// Fetch and verify the engine source, the `base` model and the fixture into the cache
     Fetch {
         /// Only verify what is already in the cache; download nothing
@@ -192,6 +201,14 @@ fn main() -> ExitCode {
                     ExitCode::FAILURE
                 }
             };
+        }
+        Command::Core {
+            task: CoreTask::CheckLinuxBinary { glibc_floor, files },
+        } => {
+            return finish(
+                "core check-linux-binary",
+                binary_check::run(&files, &glibc_floor),
+            )
         }
         Command::Core {
             task: CoreTask::Build,

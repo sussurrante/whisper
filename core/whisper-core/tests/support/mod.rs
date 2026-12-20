@@ -62,7 +62,7 @@ pub fn build_artifact_with(
                     .as_array()?
                     .iter()
                     .filter_map(|f| f.as_str())
-                    .find(|f| f.ends_with(".so"))
+                    .find(|f| f.ends_with(".so") || f.ends_with(".dylib"))
                     .map(PathBuf::from)
             } else {
                 m["executable"].as_str().map(PathBuf::from)

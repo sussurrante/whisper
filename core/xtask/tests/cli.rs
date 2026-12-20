@@ -166,3 +166,23 @@ fn check_conflicts_with_bless_and_seal() {
         assert_eq!(out.status.code(), Some(2), "{other}");
     }
 }
+
+/// The floor check on a real binary: built here, so its glibc is whatever this machine has.
+/// Observable without a fixture: it passes at a floor above any glibc and fails at 2.0.
+#[test]
+fn check_linux_binary_judges_a_real_binary_by_its_symbol_versions() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let bin = env!("CARGO_BIN_EXE_xtask");
+    let high = xtask(&["core", "check-linux-binary", "--glibc-floor", "99.0", bin]);
+    // xtask itself links libstdc++-free Rust std, so only the libc family is NEEDED.
+    assert!(high.status.success(), "{}", text(&high.stderr));
+    let low = xtask(&["core", "check-linux-binary", "--glibc-floor", "2.0", bin]);
+    assert!(!low.status.success());
+    assert!(
+        text(&low.stderr).contains("above the floor"),
+        "{}",
+        text(&low.stderr)
+    );
+}

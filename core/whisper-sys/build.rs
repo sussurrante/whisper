@@ -7,6 +7,14 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
 
+// The one ISA table (ADR 0005): the same file drives the core's self-check and `info`.
+#[allow(dead_code)]
+#[path = "src/isa.rs"]
+mod isa;
+
+/// The macOS deployment target (ADR 0005).
+const MACOS_DEPLOYMENT_TARGET: &str = "11.0";
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=engine.pin");
@@ -40,14 +48,24 @@ fn main() {
 
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
     let arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
-    assert!(
-        os == "linux" && arch == "x86_64",
-        "this slice builds the Linux x86-64 target only (#32); got {os}/{arch}"
-    );
+    let target = isa::target_for(&os, &arch).unwrap_or_else(|| {
+        panic!(
+            "platform_unsupported: the Native core has no target for {os}/{arch} (ADR 0005: \
+             Linux x86-64, Linux arm64, macOS arm64)"
+        )
+    });
+    let macos = os == "macos";
+    if macos {
+        // cc and cmake read it; the deployment target is part of the target's identity.
+        env::set_var("MACOSX_DEPLOYMENT_TARGET", MACOS_DEPLOYMENT_TARGET);
+    }
 
     let openmp = openmp_enabled();
     let libomp = if openmp {
-        Some(build_libomp(&pin_value(&pin_text("libomp.pin"), "version")))
+        Some(build_libomp(
+            &pin_value(&pin_text("libomp.pin"), "version"),
+            macos,
+        ))
     } else {
         None
     };
@@ -74,35 +92,62 @@ fn main() {
         .define("GGML_CPU_ALL_VARIANTS", "OFF")
         // ggml is compiled with the host compiler's OpenMP (calls into the GOMP ABI), then
         // linked against LLVM's libomp, which provides those entry points (ADR 0004).
-        .define("GGML_OPENMP", if openmp { "ON" } else { "OFF" })
+        // On macOS Apple clang has no `-fopenmp` and ggml's `find_package(OpenMP)` can't find
+        // a static runtime, so there the flags are passed by hand (below).
+        .define("GGML_OPENMP", if openmp && !macos { "ON" } else { "OFF" })
         .define("GGML_METAL", "OFF")
         .define("GGML_BLAS", "OFF")
         .define("GGML_ACCELERATE", "OFF")
         .define("CMAKE_POSITION_INDEPENDENT_CODE", "ON");
 
-    // The x86-64 ISA baseline is this explicit list, not -march=x86-64-v3, which would also
-    // allow BMI1, LZCNT and MOVBE and could move the goldens (ADR 0005).
-    for on in [
-        "GGML_SSE42",
-        "GGML_AVX",
-        "GGML_AVX2",
-        "GGML_FMA",
-        "GGML_F16C",
-        "GGML_BMI2",
-    ] {
-        cfg.define(on, "ON");
+    if macos {
+        cfg.define("CMAKE_OSX_DEPLOYMENT_TARGET", MACOS_DEPLOYMENT_TARGET)
+            .define("CMAKE_OSX_ARCHITECTURES", "arm64");
+        if let Some(libomp) = &libomp {
+            // `-Xpreprocessor -fopenmp` makes Apple clang emit the `__kmpc_*` calls and read
+            // `omp.h`, which our own libomp build installs; the runtime is linked later,
+            // from the merged archive. ggml's own OpenMP switch is `GGML_USE_OPENMP`.
+            let flags = format!(
+                "-Xpreprocessor -fopenmp -I{} -DGGML_USE_OPENMP",
+                libomp.join("include").display()
+            );
+            cfg.define("CMAKE_C_FLAGS", &flags)
+                .define("CMAKE_CXX_FLAGS", &flags);
+        }
     }
-    for off in [
-        "GGML_AVX_VNNI",
-        "GGML_AVX512",
-        "GGML_AVX512_VBMI",
-        "GGML_AVX512_VNNI",
-        "GGML_AVX512_BF16",
-        "GGML_AMX_TILE",
-        "GGML_AMX_INT8",
-        "GGML_AMX_BF16",
-    ] {
-        cfg.define(off, "OFF");
+
+    match target.compiler_arch {
+        // arm64: one `-march` that is exactly the baseline (ADR 0005), on macOS too, so the
+        // kernels (and the goldens) don't move with the runner's compiler default.
+        Some(march) => {
+            cfg.define("GGML_CPU_ARM_ARCH", march);
+        }
+        None => {
+            // The x86-64 ISA baseline is this explicit list, not -march=x86-64-v3, which would
+            // also allow BMI1, LZCNT and MOVBE and could move the goldens (ADR 0005).
+            for on in [
+                "GGML_SSE42",
+                "GGML_AVX",
+                "GGML_AVX2",
+                "GGML_FMA",
+                "GGML_F16C",
+                "GGML_BMI2",
+            ] {
+                cfg.define(on, "ON");
+            }
+            for off in [
+                "GGML_AVX_VNNI",
+                "GGML_AVX512",
+                "GGML_AVX512_VBMI",
+                "GGML_AVX512_VNNI",
+                "GGML_AVX512_BF16",
+                "GGML_AMX_TILE",
+                "GGML_AMX_INT8",
+                "GGML_AMX_BF16",
+            ] {
+                cfg.define(off, "OFF");
+            }
+        }
     }
 
     let dst = cfg.build();
@@ -115,7 +160,17 @@ fn main() {
 
     let mut shim = cc::Build::new();
     if openmp {
-        shim.define("WSP_OPENMP", "1").flag("-fopenmp");
+        shim.define("WSP_OPENMP", "1");
+        match (&libomp, macos) {
+            (Some(libomp), true) => {
+                shim.flag("-Xpreprocessor")
+                    .flag("-fopenmp")
+                    .include(libomp.join("include"));
+            }
+            _ => {
+                shim.flag("-fopenmp");
+            }
+        }
     }
     shim.cpp(true)
         .std("c++17")
@@ -133,17 +188,47 @@ fn main() {
         .collect();
     let omp = libomp.as_ref().map(|dir| find_lib(dir, "omp"));
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    merge_archives(&parts, omp.as_deref(), &out.join("libwsp_engine.a"));
+    merge_archives(&parts, omp.as_deref(), &out.join("libwsp_engine.a"), macos);
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=wsp_engine");
-    let mut system = vec!["stdc++", "m", "pthread"];
-    if openmp {
-        // libomp loads optional tools and reads the affinity through these; both are in glibc.
-        system.push("dl");
+    if macos {
+        // The system libc++ (ADR 0006: macOS embeds only libomp); libSystem has dl and pthread.
+        println!("cargo:rustc-link-lib=dylib=c++");
+    } else {
+        // libstdc++ is linked statically (ADR 0005): no GLIBCXX requirement, and nothing for
+        // another libstdc++ in the host process (intl/ICU, imagick) to meet. The cdylib's
+        // `--exclude-libs,ALL` keeps its symbols local. `libgcc_s` stays dynamic.
+        let dir = static_libstdcxx_dir();
+        println!("cargo:rustc-link-search=native={}", dir.display());
+        println!("cargo:rustc-link-lib=static=stdc++");
+        // libomp loads optional tools and reads the affinity through dl; it is in glibc.
+        let system: &[&str] = if openmp {
+            &["m", "pthread", "dl"]
+        } else {
+            &["m", "pthread"]
+        };
+        for l in system {
+            println!("cargo:rustc-link-lib=dylib={l}");
+        }
     }
-    for l in system {
-        println!("cargo:rustc-link-lib=dylib={l}");
-    }
+}
+
+/// The directory of the compiler's `libstdc++.a`.
+fn static_libstdcxx_dir() -> PathBuf {
+    let cxx = cc::Build::new().cpp(true).get_compiler();
+    let o = cxx
+        .to_command()
+        .arg("-print-file-name=libstdc++.a")
+        .output()
+        .expect("the C++ compiler");
+    let path = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim());
+    assert!(
+        path.is_absolute() && path.exists(),
+        "libstdc++.a not found (the C++ compiler says `{}`): install the static libstdc++ \
+         (libstdc++-dev on Debian/Ubuntu, libstdc++-static elsewhere)",
+        path.display()
+    );
+    path.parent().unwrap().to_path_buf()
 }
 
 fn openmp_enabled() -> bool {
@@ -181,7 +266,7 @@ fn sha256_hex(path: &Path) -> String {
 /// tarballs, with the host compiler (no clang needed). Returns the install prefix.
 /// The tarballs are verified against `libomp.pin` here, on every build, and extracted into
 /// the build directory: a standalone build wants the release's `cmake` modules beside `openmp`.
-fn build_libomp(version: &str) -> PathBuf {
+fn build_libomp(version: &str, macos: bool) -> PathBuf {
     let pin = pin_text("libomp.pin");
     let dir = cache_root().join("libomp").join(version);
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("libomp-src");
@@ -221,6 +306,10 @@ fn build_libomp(version: &str) -> PathBuf {
         .define("LIBOMP_OMPT_SUPPORT", "OFF")
         .define("LIBOMP_OMPD_SUPPORT", "OFF")
         .define("LIBOMP_INSTALL_ALIASES", "OFF");
+    if macos {
+        cfg.define("CMAKE_OSX_DEPLOYMENT_TARGET", MACOS_DEPLOYMENT_TARGET)
+            .define("CMAKE_OSX_ARCHITECTURES", "arm64");
+    }
     cfg.build()
 }
 
@@ -250,9 +339,23 @@ fn members(archive: &Path) -> Vec<String> {
 /// none of its member names may already be in the archive: a same-named member would be
 /// legal, but a merge is not meant to shadow anything (whisper.cpp's own archives repeat
 /// some names, e.g. `quants.c.o` for two architectures, which is not our concern).
-fn merge_archives(parts: &[PathBuf], foreign: Option<&Path>, to: &Path) {
+fn merge_archives(parts: &[PathBuf], foreign: Option<&Path>, to: &Path, macos: bool) {
     use std::io::Write;
     let _ = fs::remove_file(to);
+    if macos {
+        // BSD `ar` has no MRI scripts; Apple's `libtool -static` merges archives.
+        let ok = Command::new("libtool")
+            .args(["-static", "-o"])
+            .arg(to)
+            .args(parts)
+            .args(foreign)
+            .status()
+            .expect("libtool")
+            .success();
+        assert!(ok, "libtool could not merge {parts:?}");
+        check_no_shadowing(parts, foreign);
+        return;
+    }
     let mut script = format!("create {}\n", to.display());
     for p in parts.iter().map(PathBuf::as_path).chain(foreign) {
         script.push_str(&format!("addlib {}\n", p.display()));
@@ -269,6 +372,10 @@ fn merge_archives(parts: &[PathBuf], foreign: Option<&Path>, to: &Path) {
         .write_all(script.as_bytes())
         .unwrap();
     assert!(ar.wait().unwrap().success(), "ar could not merge {parts:?}");
+    check_no_shadowing(parts, foreign);
+}
+
+fn check_no_shadowing(parts: &[PathBuf], foreign: Option<&Path>) {
     if let Some(f) = foreign {
         let ours: std::collections::HashSet<String> =
             parts.iter().flat_map(|p| members(p)).collect();
