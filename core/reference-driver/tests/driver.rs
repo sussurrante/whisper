@@ -483,3 +483,36 @@ fn a_model_management_case_is_an_environment_skip_for_the_core_driver_not_a_fail
     assert!(!o.status.success());
     assert!(text(&o).contains("op 'list'"), "{}", text(&o));
 }
+
+/// The host's OpenMP thread caps must not reach a conformance run: with the team capped, the
+/// engine's output moves (and the driver would report a confusing "differs from the golden").
+#[test]
+#[ignore = "needs the base model and the fixture: cargo xtask core fetch"]
+fn a_hosts_openmp_thread_caps_do_not_reach_the_driver() {
+    let d = tempfile::tempdir().unwrap();
+    let cases = d.path().join("cases/engine");
+    fs::create_dir_all(&cases).unwrap();
+    fs::write(
+        cases.join("jfk4.json"),
+        r#"{"id":"jfk4","spec":"x","since":"1.0","input":{"kind":"file","fixture":"jfk.wav"},"options":{"model":"base","threads":4},"expect":{"golden":true}}"#,
+    )
+    .unwrap();
+    let a = args(d.path(), &["--bless"], "bless.jsonl");
+    let blessed = driver(&a.iter().map(String::as_str).collect::<Vec<_>>());
+    assert!(blessed.status.success(), "{}", text(&blessed));
+
+    let a = args(d.path(), &["--check"], "check.jsonl");
+    for (cap, value) in [
+        ("OMP_THREAD_LIMIT", "1"),
+        ("KMP_ALL_THREADS", "1"),
+        ("KMP_DEVICE_THREAD_LIMIT", "1"),
+        ("OMP_MAX_ACTIVE_LEVELS", "0"),
+    ] {
+        let o = Command::new(env!("CARGO_BIN_EXE_reference_driver"))
+            .args(&a)
+            .env(cap, value)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{cap}={value}: {}", text(&o));
+    }
+}

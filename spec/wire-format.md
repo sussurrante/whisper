@@ -63,7 +63,7 @@ Timings, all in milliseconds:
 
 Package overhead is the host's wall time minus `core_ms`. `warnings` is a list of `{code, message}`; spec 1.0 defines the codes `threads_exceed_available_cores` and `multiple_loaded_models`.
 
-**Threads.** An absent `threads` is `min(4, available cores)`. **Available cores** are the cores the process may use: the smaller of its CPU affinity count and its cgroup CPU quota (v2 `cpu.max`, or the v1 CFS quota, taking the tightest ancestor), rounded down, never below 1; on macOS the performance cores. An explicit `threads` above them is honoured and adds a `threads_exceed_available_cores` warning. `threads` and `available_cores` in Diagnostics report the effective values.
+**Threads.** An absent `threads` is `min(4, available cores)`. **Available cores** are the cores the process may use: the smaller of its CPU affinity count and its cgroup CPU quota (v2 `cpu.max`, or the v1 CFS quota, taking the tightest ancestor), rounded down, never below 1; on macOS the performance cores. An explicit `threads` above them is honoured and adds a `threads_exceed_available_cores` warning. `threads` and `available_cores` in Diagnostics report the effective values: the host's OpenMP environment (for example `OMP_THREAD_LIMIT`) may lower the effective `threads` below the requested count, and the Transcript follows the effective count.
 
 ## Run outcomes
 

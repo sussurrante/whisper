@@ -449,7 +449,21 @@ fn run_case(
     }))
 }
 
+/// A host's OpenMP thread caps would move the engine's output (the Transcript follows the team
+/// that ran), and a conformance run states its own `threads`: scrub them, before the runtime
+/// reads the environment (spec/conformance.md). The same four names are scrubbed for the PHP
+/// driver by `cargo xtask conformance php` and by that driver itself.
+const OPENMP_THREAD_CAPS: [&str; 4] = [
+    "OMP_THREAD_LIMIT",
+    "KMP_ALL_THREADS",
+    "KMP_DEVICE_THREAD_LIMIT",
+    "OMP_MAX_ACTIVE_LEVELS",
+];
+
 fn main() -> ExitCode {
+    for v in OPENMP_THREAD_CAPS {
+        std::env::remove_var(v);
+    }
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

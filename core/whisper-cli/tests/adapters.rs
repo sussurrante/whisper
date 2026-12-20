@@ -23,6 +23,7 @@ use sussurrante_whisper_core::{Adapter, Call, Model};
 /// sets `KMP_DUPLICATE_LIB_OK` before `main`, while it is still single-threaded (so `setenv`
 /// is safe), and removes it from the environment of every process it starts. It never
 /// reaches xtask, the PHP driver or any other test.
+#[cfg(target_os = "linux")]
 #[used]
 #[link_section = ".init_array"]
 static ALLOW_TWO_LIBOMPS: extern "C" fn() = {

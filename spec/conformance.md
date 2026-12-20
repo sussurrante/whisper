@@ -77,6 +77,8 @@ A **golden** is stored at `conformance/goldens/<core-version>/<target>/<case-id>
 - **Immutable once released.** `cargo xtask conformance core --seal` sets `released: true` in the manifest, and from then on `--bless` and `--seal` refuse that directory. `cargo xtask conformance sealed` (a CI job) fails if any file of a directory sealed on the merge-base with `origin/main` differs from it. The release process runs it; until the release workflow exists (#40) sealing is a manual step by the maintainer.
 - A new target's goldens are blessed on that target's runner into their own `<target>` directory.
 
+**Conformance drivers scrub the host's OpenMP thread caps.** `OMP_THREAD_LIMIT`, `KMP_ALL_THREADS`, `KMP_DEVICE_THREAD_LIMIT` and `OMP_MAX_ACTIVE_LEVELS` change the team the engine gets, and so its output; a case states its own `threads`. The core reference driver and the PHP driver remove them from their environment before the core's runtime starts, and `cargo xtask conformance` removes them from the processes it spawns, so a host that exports a cap still gets the goldens.
+
 ## The comparator and the reference driver
 
 The comparator is the `comparator` binary of the `sussurrante-whisper-conformance` crate (no engine dependency), also linked into `cargo xtask`: `comparator --package <package> --cases <dir> --goldens <dir> --driver <file.jsonl>`. It prints one verdict per case and exits non-zero if any fails.

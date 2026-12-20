@@ -42,8 +42,24 @@ pub fn fixtures(check: bool) -> Result<(), String> {
     }
 }
 
+/// A host's OpenMP thread caps change the engine's output: no conformance driver gets them
+/// (spec/conformance.md).
+const OPENMP_THREAD_CAPS: [&str; 4] = [
+    "OMP_THREAD_LIMIT",
+    "KMP_ALL_THREADS",
+    "KMP_DEVICE_THREAD_LIMIT",
+    "OMP_MAX_ACTIVE_LEVELS",
+];
+
+fn scrub_openmp(c: &mut Command) {
+    for v in OPENMP_THREAD_CAPS {
+        c.env_remove(v);
+    }
+}
+
 fn driver(root: &Path, extra: &[&str]) -> Command {
     let mut c = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+    scrub_openmp(&mut c);
     c.current_dir(root)
         .args([
             "run",
@@ -232,7 +248,9 @@ pub fn php() -> Result<(), String> {
     }
 
     let php = std::env::var_os("PHP").unwrap_or_else(|| "php".into());
-    let status = Command::new(&php)
+    let mut php_cmd = Command::new(&php);
+    scrub_openmp(&mut php_cmd);
+    let status = php_cmd
         .current_dir(&root)
         .env("SUSSURRANTE_WHISPER_CORE_DIR", root.join("target/debug"))
         .arg(php_dir.join("tests/conformance/driver.php"))
