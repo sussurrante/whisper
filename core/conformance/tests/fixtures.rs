@@ -68,6 +68,12 @@ fn the_encoded_fixtures_are_what_the_pinned_ffmpeg_makes() {
                 .map(str::to_string)
         })
         .unwrap_or_default();
+    // The encoders' bytes depend on the CPU architecture as well as on the build: the committed
+    // fixtures were encoded on x86-64, and the same package on arm64 writes other bytes (#38).
+    if !cfg!(target_arch = "x86_64") {
+        eprintln!("skipped: the committed encoded fixtures were made on x86-64");
+        return;
+    }
     if !first.starts_with("ffmpeg version 6.1.1-3ubuntu5") {
         // Another build may encode other bytes; the committed ones stay the reference. CI pins
         // the build, so there a different one is a failure, not a skip.

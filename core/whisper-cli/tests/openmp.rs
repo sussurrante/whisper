@@ -155,10 +155,13 @@ fn the_core_leaves_libomps_default_blocktime() {
     // ADR 0004: blocktime 0 cost 2.2 to 5.3 % on the CI runner (three of four runs at 4.9 % or
     // more), on the 5 % limit, so the default came back. Setting it again is `BLOCKTIME_MS` in `whisper-core/src/engine.rs`.
     // libomp 20's own default: 200 ms, but 0 on a hybrid (P/E core) CPU (`KMP_DEFAULT_BLOCKTIME`).
+    // On macOS arm64 (a macos-15 runner, #38) it is 0 as well: observed, not derived, and the 5 %
+    // single-process cost of ADR 0004 was measured on Linux x86-64 only.
     let hybrid = Path::new("/sys/devices/cpu_atom").exists();
+    let zero_by_default = hybrid || cfg!(target_os = "macos");
     assert_eq!(
         effective_blocktime(&[]),
-        if hybrid { "0ms" } else { "200ms" }
+        if zero_by_default { "0ms" } else { "200ms" }
     );
 }
 

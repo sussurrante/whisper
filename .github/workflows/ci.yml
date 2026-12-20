@@ -157,7 +157,7 @@ jobs:
           ffmpeg -version | head -1
       # Downloads on a cold cache; always verifies the commit and the SHA-256s.
       - run: cargo xtask core fetch --model tiny
-      - run: cargo test --locked --workspace -- --include-ignored
+      - run: cargo test --locked --workspace --no-fail-fast -- --include-ignored
       - if: runner.os == 'Linux'
         run: cargo xtask conformance fixtures --check
       # #33: the core reference driver and the comparator on this target. `--check` runs the
