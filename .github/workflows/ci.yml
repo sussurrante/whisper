@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to a build branch (or pull request) supersedes the run in flight: the arm64 and
+# macOS jobs are slow. main is never cancelled.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   rust-format:
     runs-on: ubuntu-latest
@@ -197,8 +203,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: linux-x86_64-v3, runner: ubuntu-24.04, arch: x86_64, qemu: qemu-x86_64, below: Nehalem }
-          - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm, arch: aarch64, qemu: qemu-aarch64, below: cortex-a72 }
+          - { target: linux-x86_64-v3, runner: ubuntu-24.04, arch: x86_64, qemu: qemu-x86_64, below: Nehalem, manylinux: "sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7" }
+          - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm, arch: aarch64, qemu: qemu-aarch64, below: cortex-a72, manylinux: "sha256:1f465d74b21124b939ef162897c89b92d97d287e3e82480618edd5a9ae5126a6" }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -227,7 +233,7 @@ jobs:
             -v "$HOME/.cache/sussurrante-whisper":/root/.cache/sussurrante-whisper \
             -v "${{ runner.temp }}/cargo":/root/.cargo \
             -v "${{ runner.temp }}/rustup":/root/.rustup \
-            quay.io/pypa/manylinux_2_28_${{ matrix.arch }} bash /w/.github/scripts/linux-release.sh
+            quay.io/pypa/manylinux_2_28_${{ matrix.arch }}@${{ matrix.manylinux }} bash /w/.github/scripts/linux-release.sh
           sudo chown -R "$USER" . "$HOME/.cache/sussurrante-whisper" "${{ runner.temp }}/cargo" "${{ runner.temp }}/rustup"
       # The goldens were blessed by the native job; the driver built in manylinux must reproduce
       # them byte for byte (ffmpeg here, for the External decoder cases).
@@ -253,13 +259,31 @@ jobs:
           D=target-manylinux/release/reference_driver
           A="--cases spec/conformance/cases --fixtures spec/conformance/fixtures --registry spec/registry.json --goldens-root spec/conformance/goldens"
           $D $A --out host.jsonl
-          docker run --rm -v "$PWD":/w -w /w -v "$C":/root/.cache/sussurrante-whisper:ro -e HOME=/root almalinux:8 $D $A --out /w/alma.jsonl
+          docker run --rm -v "$PWD":/w -w /w -v "$C":/root/.cache/sussurrante-whisper:ro -e HOME=/root almalinux:8@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342 $D $A --out /w/alma.jsonl
           python3 .github/scripts/compare-glibc-runs.py host.jsonl alma.jsonl | tee glibc-compare.txt
+      # The cleaner A/B: the same binary, in the same process environment of the host (same
+      # cgroup, same affinity, same kernel, same files), through the glibc 2.28 loader and
+      # libraries copied out of the manylinux container. Only glibc differs from host.jsonl.
+      - name: Same reference driver, through the glibc 2.28 loader on the host
+        continue-on-error: true
+        run: |
+          C="$HOME/.cache/sussurrante-whisper"
+          D=target-manylinux/release/reference_driver
+          A="--cases spec/conformance/cases --fixtures spec/conformance/fixtures --registry spec/registry.json --goldens-root spec/conformance/goldens"
+          mkdir glibc228
+          docker run --rm -v "$PWD":/w -w /w quay.io/pypa/manylinux_2_28_${{ matrix.arch }}@${{ matrix.manylinux }} bash -c '
+            for f in $(ldd '$D' | grep -o "/[^ ]*"); do cp -L "$f" glibc228/; done
+            ls -l glibc228; /lib*/libc.so.6 | head -1'
+          sudo chown -R "$USER" glibc228
+          loader=$(ls glibc228/ld-linux-* glibc228/ld-2.28.so 2>/dev/null | head -1)
+          echo "loader: $loader"
+          "$loader" --library-path glibc228 "$PWD/$D" $A --out loader228.jsonl
+          python3 .github/scripts/compare-glibc-runs.py host.jsonl loader228.jsonl | tee glibc-loader-compare.txt
       - name: The bare CLI in almalinux:8 (glibc 2.28, nothing else installed)
         run: |
           C="$HOME/.cache/sussurrante-whisper"
           docker run --rm \
-            -v "$PWD/target-manylinux/release":/b:ro -v "$C":/c:ro almalinux:8 \
+            -v "$PWD/target-manylinux/release":/b:ro -v "$C":/c:ro almalinux:8@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342 \
             sh -c 'ldd --version | head -1; /b/sussurrante-whisper info && /b/sussurrante-whisper transcribe --model /c/models/ggml-tiny.bin --options "{\"threads\":2}" /c/fixtures/jfk.wav' | tee smoke.txt
           grep -qi 'ask not what your country' smoke.txt
       - uses: shivammathur/setup-php@v2
@@ -317,7 +341,8 @@ jobs:
       - run: cargo xtask core fetch --model tiny
       - run: cargo build --locked --release -p sussurrante-whisper-cli -p sussurrante-whisper-cdylib
       - run: .github/scripts/macos-finish.sh target/release
-      - run: cargo test --locked --release -p sussurrante-whisper-cli --test openmp --test cpu -- --include-ignored
+      # The symbol, linkage and CPU checks on the release binaries; the byte-identity test runs in native-core.
+      - run: cargo test --locked --release -p sussurrante-whisper-cli --test openmp --test cpu
       - name: The stripped, re-signed CLI transcribes
         run: |
           C="$HOME/.cache/sussurrante-whisper"
@@ -332,6 +357,16 @@ jobs:
         run: |
           C="$HOME/.cache/sussurrante-whisper"
           php core/tests/openmp_checks.php target/release/libsussurrante_whisper.dylib "$C/models/ggml-base.bin" "$C/fixtures/jfk.wav"
+      # The forked child ran ~5x slower than its parent on macOS. Is that a start-up cost (the
+      # child's second run is as fast as the parent's) or a child stuck with one thread? Run the
+      # probe as it is, and with libomp's blocktime at 200 ms (read at start-up, so in the
+      # environment of the whole process). Informational: it records the evidence for ADR 0004.
+      - name: Fork probe (macOS child threads and timings)
+        continue-on-error: true
+        run: |
+          C="$HOME/.cache/sussurrante-whisper"
+          php core/tests/openmp_checks.php target/release/libsussurrante_whisper.dylib "$C/models/ggml-base.bin" "$C/fixtures/jfk.wav" fork-only
+          KMP_BLOCKTIME=200 php core/tests/openmp_checks.php target/release/libsussurrante_whisper.dylib "$C/models/ggml-base.bin" "$C/fixtures/jfk.wav" fork-only
 
   # OpenMP (#37, ADR 0004). The tests that need it run in `native-core` (the linkage and
   # symbol checks, on versus off byte identity, the 200 jobs under beam 5). These two jobs

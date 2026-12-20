@@ -79,3 +79,24 @@ fn transcribe_below_the_baseline_is_a_cpu_unsupported_envelope_before_the_model_
         assert!(v["error"]["message"].as_str().unwrap().contains(f));
     }
 }
+
+#[test]
+fn an_unknown_name_in_the_hide_list_is_an_error_not_a_silent_no_op() {
+    let o = cli(
+        &[
+            "transcribe",
+            "--model",
+            "/nonexistent.bin",
+            "/nonexistent.wav",
+        ],
+        &[("SUSSURRANTE_WHISPER_HIDE_CPU_FEATURES", "avx3")],
+    );
+    assert_eq!(o.status.code(), Some(1));
+    let v = json(&o);
+    assert_eq!(v["ok"], false);
+    let m = v["error"]["message"].as_str().unwrap();
+    assert!(
+        m.contains("avx3") && m.contains("SUSSURRANTE_WHISPER_HIDE_CPU_FEATURES"),
+        "{m}"
+    );
+}

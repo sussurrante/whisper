@@ -20,15 +20,16 @@ const ALLOWED_NEEDED: &[&str] = &[
 
 pub type Version = (u32, u32);
 
+/// `major.minor`, or a longer version (`2.2.5`, `2.33.1`), of which the first two count.
 pub fn parse_version(s: &str) -> Result<Version, String> {
-    let (a, b) = s
-        .split_once('.')
-        .ok_or_else(|| format!("`{s}` is not a major.minor version"))?;
-    let n = |x: &str| {
-        x.parse()
-            .map_err(|_| format!("`{s}` is not a major.minor version"))
-    };
-    Ok((n(a)?, n(b)?))
+    let bad = || format!("`{s}` is not a major.minor version");
+    let mut parts = s.split('.');
+    let n = |x: Option<&str>| x.ok_or_else(bad)?.parse().map_err(|_| bad());
+    let v = (n(parts.next())?, n(parts.next())?);
+    if parts.any(|p| p.parse::<u32>().is_err()) {
+        return Err(bad());
+    }
+    Ok(v)
 }
 
 /// The NEEDED entries of `readelf -d` output.
@@ -70,8 +71,16 @@ pub fn problems(readelf_d: &str, objdump_t: &str, floor: Version) -> Vec<String>
     let mut highest: Option<Version> = None;
     for tag in version_tags(objdump_t) {
         if let Some(v) = tag.strip_prefix("GLIBC_") {
-            if let Ok(v) = parse_version(v.trim_end_matches(|c: char| !c.is_ascii_digit())) {
-                highest = highest.max(Some(v));
+            if v == "PRIVATE" {
+                // The dynamic loader's own interface; it carries no version requirement.
+                continue;
+            }
+            match parse_version(v) {
+                Ok(v) => highest = highest.max(Some(v)),
+                // e.g. GLIBC_ABI_DT_RELR, which needs glibc 2.36: never let it pass unjudged.
+                Err(_) => out.push(format!(
+                    "{tag}: not a glibc version; cannot be checked against the floor"
+                )),
             }
         } else if tag.starts_with("GLIBCXX_") || tag.starts_with("CXXABI_") {
             out.push(format!("{tag}: libstdc++ must be linked statically"));
@@ -168,6 +177,24 @@ mod tests {
         assert_eq!(p.len(), 4, "{p:?}");
         assert!(p.iter().any(|m| m.contains("libstdc++.so.6")));
         assert!(p.iter().any(|m| m.contains("libgomp.so.1")));
+    }
+
+    #[test]
+    fn three_component_versions_compare_by_their_first_two() {
+        assert!(problems(READELF, "(GLIBC_2.2.5) a\n(GLIBC_2.17) b\n", (2, 28)).is_empty());
+        assert_eq!(
+            problems(READELF, "(GLIBC_2.33.1) a\n", (2, 28)),
+            ["GLIBC_2.33 is above the floor GLIBC_2.28"]
+        );
+    }
+
+    #[test]
+    fn an_unparseable_glibc_tag_fails_except_private() {
+        // GLIBC_ABI_DT_RELR needs glibc 2.36: it must not slip through.
+        let p = problems(READELF, "(GLIBC_ABI_DT_RELR) a\n", (2, 28));
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].contains("GLIBC_ABI_DT_RELR"), "{p:?}");
+        assert!(problems(READELF, "(GLIBC_PRIVATE) a\n(GLIBC_2.17) b\n", (2, 28)).is_empty());
     }
 
     #[test]

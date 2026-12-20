@@ -308,17 +308,25 @@ pub fn info_json() -> String {
         target: &'static str,
         isa_features: &'static [&'static str],
         missing_features: Vec<&'static str>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        hide_error: Option<String>,
         /// ggml's own report; `null` below the baseline, where asking ggml would be a SIGILL.
         kernel_path: Option<String>,
     }
-    let missing_features = crate::cpu::missing_features();
-    let kernel_path = missing_features.is_empty().then(engine::kernel_path);
+    let (missing_features, hide_error) = match crate::cpu::missing_features() {
+        Ok(m) => (m, None),
+        // A bad hide list: say so, and don't call ggml on a CPU we couldn't judge.
+        Err(e) => (Vec::new(), Some(e)),
+    };
+    let kernel_path =
+        (missing_features.is_empty() && hide_error.is_none()).then(engine::kernel_path);
     serde_json::to_string(&Info {
         core_version: CORE_VERSION,
         engine_commit: ENGINE_COMMIT,
         target: TARGET,
         isa_features: crate::cpu::host_target().features,
         missing_features,
+        hide_error,
         kernel_path,
     })
     .expect("serialisable")

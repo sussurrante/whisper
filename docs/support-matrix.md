@@ -10,7 +10,7 @@ Every row has one **support tier** (see [`CONTEXT.md`](../CONTEXT.md)):
 
 ## Targets
 
-The Native core is built for three targets ([ADR 0005](adr/0005-v1-targets.md)). Results are byte-identical within a target and may differ across targets.
+The Native core is built for three targets ([ADR 0005](adr/0005-v1-targets.md)). Results are byte-identical within a target **for a given libm**, and may differ across targets: the same Linux binary run on glibc 2.28 and on glibc 2.39 gives other language probabilities, and on arm64 in some fixtures other text (ADR 0005, open finding). The committed goldens are those of glibc 2.39 (Ubuntu 24.04). Core 0.0.0 is unreleased, so this can still change before the first release without a drift report.
 
 | Target | ISA baseline (explicit features) | OS floor | Tier |
 |---|---|---|---|

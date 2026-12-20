@@ -7,10 +7,16 @@
 //   fork       a pcntl_fork child that transcribes completes, with the parent's Transcript.
 // Byte identity to OpenMP off is a Rust test (whisper-cli/tests/openmp.rs).
 //
-//   php openmp_checks.php <cdylib> <model> <audio.wav>      (needs ext-ffi and pcntl)
+//   php openmp_checks.php <cdylib> <model> <audio.wav> [fork-only]   (needs ext-ffi and pcntl)
+//
+// `fork-only` runs just the fork probe and prints what the child's runs looked like: CI runs it
+// once more under KMP_BLOCKTIME=200 (libomp reads it at start-up, so it has to be in the
+// environment of the whole process) to tell a one-time start-up cost in the child from a child
+// that is stuck with a team of one thread (ADR 0004).
 declare(strict_types=1);
 
 [$_, $lib, $model, $audio] = $argv;
+$forkOnly = ($argv[4] ?? null) === 'fork-only';
 $ffi = FFI::cdef(<<<'H'
 typedef unsigned long size_t;
 typedef struct wsp_model wsp_model;
@@ -49,8 +55,19 @@ check('model_loads', $m !== null);
 $opts = '{"threads":4}';
 $run = fn (?callable $abort = null) => take($ffi, $ffi->wsp_transcribe_file_run($m, $audio, $opts, null, $abort, null));
 
+
+if ($forkOnly) {
+    $t = hrtime(true);
+    $plain = $run();
+    $plainMs = ms($t);
+    check('plain_run_ok', $plain['ok'] === true);
+}
+
+if (! $forkOnly) {
 // callbacks
+$t = hrtime(true);
 $plain = $run();
+$plainMs = ms($t);
 check('plain_run_ok', $plain['ok'] === true);
 $polls = 0;
 $hooked = $run(function ($ud) use (&$polls): int {
@@ -90,28 +107,54 @@ check('sigalrm_handled_at_the_next_abort_poll', $flag && ! $r['ok'] && $r['error
     ['handler_ms' => $handlerAt, 'hook_saw_ms' => $seenAt, 'returned_ms' => $returnedAt, 'code' => $r['error']['code'] ?? null]);
 pcntl_signal(SIGALRM, SIG_DFL);
 
-// fork
-$pid = pcntl_fork();
-if ($pid === 0) {
-    $c = $run();
-    exit($c['ok'] === true && json_encode($c['result']) === json_encode($plain['result']) ? 0 : 3);
 }
-$t = hrtime(true);
-$status = 0;
-$done = false;
-while (ms($t) < 180_000) {
-    if (pcntl_waitpid($pid, $status, WNOHANG) === $pid) {
-        $done = true;
-        break;
+
+// fork: the child transcribes twice. The first run must give the parent's Transcript; the
+// second tells a start-up cost (it is fast) from a permanent team of one (it is slow too).
+$summary = fn (array $r, int $ms): array => [
+    'ms' => $ms,
+    'threads' => $r['diag']['threads'] ?? null,
+    'decode_ms' => $r['diag']['decode_ms'] ?? null,
+];
+$forkProbe = function () use ($run, $plain, $summary): array {
+    $file = tempnam(sys_get_temp_dir(), 'forkdiag');
+    $pid = pcntl_fork();
+    if ($pid === 0) {
+        $runs = [];
+        $same = true;
+        for ($i = 0; $i < 2; $i++) {
+            $t = hrtime(true);
+            $c = $run();
+            $runs[] = $summary($c, ms($t));
+            $same = $same && $c['ok'] === true && json_encode($c['result']) === json_encode($plain['result']);
+        }
+        file_put_contents($file, json_encode(['same' => $same, 'runs' => $runs]));
+        exit($same ? 0 : 3);
     }
-    usleep(100_000);
-}
-if (! $done) {
-    posix_kill($pid, SIGKILL);
-    pcntl_waitpid($pid, $status);
-}
-check('forked_child_completes_with_the_parents_transcript', $done && pcntl_wexitstatus($status) === 0,
-    ['waited_ms' => ms($t), 'exit' => $done ? pcntl_wexitstatus($status) : 'hung, killed']);
+    $t = hrtime(true);
+    $status = 0;
+    $done = false;
+    while (ms($t) < 300_000) {
+        if (pcntl_waitpid($pid, $status, WNOHANG) === $pid) {
+            $done = true;
+            break;
+        }
+        usleep(100_000);
+    }
+    if (! $done) {
+        posix_kill($pid, SIGKILL);
+        pcntl_waitpid($pid, $status);
+    }
+    $child = json_decode((string) file_get_contents($file), true) ?: [];
+    unlink($file);
+
+    return ['done' => $done, 'exit' => $done ? pcntl_wexitstatus($status) : 'hung, killed', 'waited_ms' => ms($t)] + $child;
+};
+
+$fork = $forkProbe();
+check($forkOnly ? 'fork_probe' : 'forked_child_completes_with_the_parents_transcript',
+    $fork['done'] && $fork['exit'] === 0,
+    ['kmp_blocktime' => getenv('KMP_BLOCKTIME') ?: null, 'parent' => $summary($plain, $plainMs), 'child' => $fork]);
 
 $ffi->wsp_model_free($m);
 echo "all OpenMP release checks passed\n";
