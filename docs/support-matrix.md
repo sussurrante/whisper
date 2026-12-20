@@ -1,6 +1,6 @@
 # Support matrix
 
-**Status: spec 1.0, intended support.** Nothing is built yet. This is what v1 commits to, consolidated from the decision record. The build effort keeps it current, and it becomes the published matrix when v1 ships. Package READMEs link here rather than repeating it.
+**Status: spec 1.0, intended support.** The Native core builds on all three targets in CI (#38); the SDK and release pipeline are still being built. This is what v1 commits to, consolidated from the decision record. The build effort keeps it current, and it becomes the published matrix when v1 ships. Package READMEs link here rather than repeating it.
 
 Every row has one **support tier** (see [`CONTEXT.md`](../CONTEXT.md)):
 
@@ -19,7 +19,7 @@ The Native core is built for three targets ([ADR 0005](adr/0005-v1-targets.md)).
 | macOS arm64 | Apple Silicon, CPU only | macOS 11.0 | Supported |
 
 - **Linux distributions:** supported where CI runs: the Ubuntu runner, the official `php` images, and a smoke test of the bare CLI in `almalinux:8`. Other glibc ≥ 2.28 distributions are **unverified**.
-- **macOS versions:** supported on the CI version (`macos-14`). Other versions from 11.0 up are **unverified**.
+- **macOS versions:** supported on the CI version (`macos-15`; `macos-14`, the ADR's first choice, is no longer offered to this repository's runners). Other versions from 11.0 up are **unverified**.
 - **arm64 hosts:** Raspberry Pi 5, Graviton 2+, Ampere Altra/One, and Docker Desktop or Sail on Apple Silicon all meet the baseline.
 - **Hosts with no matching target, and CPUs below the baseline,** get a typed error before loading: `platform_unsupported` or `cpu_unsupported`. They never get a loader failure or a SIGILL.
 
