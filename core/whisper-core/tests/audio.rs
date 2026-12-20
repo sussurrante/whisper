@@ -358,43 +358,219 @@ fn off_means_unsupported_even_where_ffmpeg_is_installed() {
     );
 }
 
-/// A 16 kHz mono s16 WAV of `n` ramp samples whose header declares `declared` data bytes.
-fn wav_declaring(declared: u32, n: usize) -> Vec<u8> {
-    let mut b = b"RIFF\xff\xff\xff\xffWAVEfmt ".to_vec();
+/// A mono WAV (`format` 1 = s16 PCM, 3 = f32) at `rate`, with `data` as its data chunk and
+/// the sizes the caller declares.
+fn wav_raw(
+    format: u16,
+    channels: u16,
+    rate: u32,
+    riff: u32,
+    declared: u32,
+    data: &[u8],
+) -> Vec<u8> {
+    let bits: u16 = if format == 3 { 32 } else { 16 };
+    let mut b = b"RIFF".to_vec();
+    b.extend(riff.to_le_bytes());
+    b.extend(b"WAVEfmt ");
     b.extend(16u32.to_le_bytes());
-    b.extend([1, 0, 1, 0]);
-    b.extend(16_000u32.to_le_bytes());
-    b.extend(32_000u32.to_le_bytes());
-    b.extend([2, 0, 16, 0]);
+    b.extend(format.to_le_bytes());
+    b.extend(channels.to_le_bytes());
+    b.extend(rate.to_le_bytes());
+    b.extend(
+        rate.wrapping_mul(u32::from(channels) * u32::from(bits) / 8)
+            .to_le_bytes(),
+    );
+    b.extend((channels * bits / 8).to_le_bytes());
+    b.extend(bits.to_le_bytes());
     b.extend(b"data");
     b.extend(declared.to_le_bytes());
-    for i in 0..n {
-        b.extend(((i % 200) as i16 * 100).to_le_bytes());
-    }
+    b.extend(data);
     b
 }
 
+fn ramp(n: usize) -> Vec<u8> {
+    (0..n)
+        .flat_map(|i| ((i % 200) as i16 * 100).to_le_bytes())
+        .collect()
+}
+
 #[test]
-fn a_streamed_wav_with_an_unknown_data_length_is_not_corrupt() {
-    // Encoders that write to a pipe cannot know the length: 0 and 0xFFFFFFFF mean "unknown".
-    for declared in [0u32, 0xFFFF_FFFF] {
-        let d = audio::decode_bytes(
-            &wav_declaring(declared, 16_000),
-            &ExternalDecoder::Off,
-            &calm(),
-        )
-        .unwrap_or_else(|e| panic!("declared {declared}: {e}"));
-        assert_eq!(d.samples.len(), 16_000, "declared {declared}");
-    }
-    // A length that is plainly declared and not met is still truncation.
+fn only_0xffffffff_means_a_streamed_wav_of_unknown_length() {
+    let data = ramp(16_000);
+    let d = audio::decode_bytes(
+        &wav_raw(1, 1, 16_000, u32::MAX, u32::MAX, &data),
+        &ExternalDecoder::Off,
+        &calm(),
+    )
+    .unwrap();
+    assert_eq!(d.samples.len(), 16_000);
+    // A length that is plainly declared and not met is truncation.
     assert_eq!(
         code(audio::decode_bytes(
-            &wav_declaring(64_000, 16_000),
+            &wav_raw(1, 1, 16_000, 100_000, 64_000, &data),
             &ExternalDecoder::Off,
             &calm()
         )),
         "audio_corrupt"
     );
+}
+
+#[test]
+fn a_data_size_of_zero_is_an_empty_wav_whatever_follows_it() {
+    // Trailing chunks (a LIST, here) are not audio.
+    let mut trailing = b"LIST".to_vec();
+    trailing.extend(516u32.to_le_bytes());
+    trailing.extend(ramp(258));
+    let d = audio::decode_bytes(
+        &wav_raw(1, 1, 16_000, 600, 0, &trailing),
+        &ExternalDecoder::Off,
+        &calm(),
+    )
+    .unwrap();
+    assert!(d.samples.is_empty());
+}
+
+// ---- hostile uploads (ADR 0002) ----
+
+/// Peak resident memory of this process so far, in MB.
+fn peak_rss_mb() -> u64 {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap();
+    let kb: u64 = status
+        .lines()
+        .find_map(|l| l.strip_prefix("VmHWM:"))
+        .unwrap()
+        .trim()
+        .trim_end_matches("kB")
+        .trim()
+        .parse()
+        .unwrap();
+    kb / 1024
+}
+
+#[test]
+fn a_one_hertz_wav_is_refused_before_anything_is_allocated() {
+    // 100 000 samples at 1 Hz would resample to 1.6 billion at 16 kHz (6.4 GB).
+    let before = peak_rss_mb();
+    let started = Instant::now();
+    let r = audio::decode_bytes(
+        &wav_raw(1, 1, 1, 200_036, 200_000, &ramp(100_000)),
+        &ExternalDecoder::Off,
+        &calm(),
+    );
+    assert_eq!(code(r), "audio_unsupported");
+    assert!(started.elapsed() < std::time::Duration::from_secs(2));
+    assert!(
+        peak_rss_mb() < before + 200,
+        "{} MB after {before} MB",
+        peak_rss_mb()
+    );
+}
+
+#[test]
+fn sample_rates_outside_1_to_384_khz_are_unsupported_and_rate_zero_is_not_a_panic() {
+    let data = ramp(1000);
+    for rate in [0u32, 1, 999, 384_001, u32::MAX] {
+        let r = audio::decode_bytes(
+            &wav_raw(1, 1, rate, 2036, 2000, &data),
+            &ExternalDecoder::Off,
+            &calm(),
+        );
+        assert_eq!(code(r), "audio_unsupported", "rate {rate}");
+    }
+    // The bounds themselves are fine.
+    for rate in [1000u32, 8000, 384_000] {
+        assert!(audio::decode_bytes(
+            &wav_raw(1, 1, rate, 2036, 2000, &data),
+            &ExternalDecoder::Off,
+            &calm()
+        )
+        .is_ok());
+    }
+}
+
+#[test]
+fn non_finite_samples_in_a_float_wav_are_corrupt() {
+    let f32s = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let data = f32s(&[0.0, 0.5, bad, 0.1]);
+        let r = audio::decode_bytes(
+            &wav_raw(3, 1, 16_000, 100, 16, &data),
+            &ExternalDecoder::Off,
+            &calm(),
+        );
+        assert_eq!(code(r), "audio_corrupt", "{bad}");
+    }
+    // Finite, but the sum of two channels overflows f32.
+    let data = f32s(&[3.0e38, 3.0e38]);
+    let r = audio::decode_bytes(
+        &wav_raw(3, 2, 16_000, 100, 8, &data),
+        &ExternalDecoder::Off,
+        &calm(),
+    );
+    assert_eq!(code(r), "audio_corrupt");
+}
+
+#[test]
+fn a_truncated_ogg_is_corrupt_because_its_last_page_is_not_the_end() {
+    let ogg = bytes("tone_44k_stereo.ogg");
+    assert!(audio::decode_bytes(&ogg, &ExternalDecoder::Off, &calm()).is_ok());
+    for cut in [ogg.len() / 2, ogg.len() * 9 / 10, ogg.len() - 1] {
+        let r = audio::decode_bytes(&ogg[..cut], &ExternalDecoder::Off, &calm());
+        let got = r.as_ref().map(|d| d.samples.len()).map_err(|e| e.code);
+        assert_eq!(got, Err("audio_corrupt"), "cut at {cut} of {}", ogg.len());
+    }
+}
+
+#[test]
+fn a_decoder_panic_is_audio_corrupt_never_a_crash() {
+    // Garbage after valid magics, for every built-in container: whatever Symphonia does with
+    // it, the call returns an error.
+    for magic in [&b"RIFF"[..], b"fLaC", b"OggS", b"ID3\x04\0\0\0\0\0\x10"] {
+        let mut b = magic.to_vec();
+        b.extend((0..300u32).map(|i| (i * 7919 % 251) as u8));
+        let r = audio::decode_bytes(&b, &ExternalDecoder::Off, &calm());
+        assert!(r.is_err(), "{magic:?}");
+    }
+}
+
+// ---- the External decoder under a hostile or broken ffmpeg ----
+
+fn fake_ffmpeg(name: &str, body: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let p = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+#[test]
+fn the_timeout_holds_when_the_external_decoder_closes_stdout_and_hangs() {
+    let fake = fake_ffmpeg("hangs", "exec >&-\nsleep 30");
+    let poller = Poller::new(Instant::now(), Some(300), None);
+    let started = Instant::now();
+    let r = audio::decode_bytes(
+        &bytes("tone_44k_stereo.m4a"),
+        &ExternalDecoder::Path(fake),
+        &poller,
+    );
+    assert_eq!(code(r), "timeout");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn an_external_decoder_that_prints_non_finite_samples_is_corrupt() {
+    // 4 bytes of 0x7fc00000 (a NaN) as f32le.
+    let fake = fake_ffmpeg("nan", "printf '\\000\\000\\300\\177'");
+    let r = audio::decode_bytes(
+        &bytes("tone_44k_stereo.m4a"),
+        &ExternalDecoder::Path(fake),
+        &calm(),
+    );
+    assert_eq!(code(r), "audio_corrupt");
 }
 
 // ---- the decode loop polls the run (#16 Q7) ----
@@ -449,4 +625,25 @@ fn an_abort_ends_an_external_decode_and_kills_the_decoder() {
     assert_eq!(code(r), "aborted");
     assert_eq!(count.get(), 4);
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
+
+#[test]
+fn an_id3_prefixed_adts_file_falls_through_to_the_external_decoder() {
+    let Some(_) = ffmpeg() else { return };
+    // An ID3v2 tag in front of AAC (ADTS) frames: the ID3 magic is no proof of MP3.
+    let adts = std::process::Command::new("ffmpeg")
+        .args(["-nostdin", "-loglevel", "error", "-i"])
+        .arg(fixture("tone_44k_stereo.flac"))
+        .args(["-t", "1", "-c:a", "aac", "-f", "adts", "pipe:1"])
+        .output()
+        .unwrap()
+        .stdout;
+    let mut file = b"ID3\x04\0\0\0\0\0\0".to_vec();
+    file.extend(adts);
+    let d = audio::decode_bytes(&file, &ExternalDecoder::Auto, &calm()).unwrap();
+    assert_eq!(d.decoder, "external");
+    assert_eq!(
+        code(audio::decode_bytes(&file, &ExternalDecoder::Off, &calm())),
+        "audio_unsupported"
+    );
 }

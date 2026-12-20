@@ -14,7 +14,28 @@ pub const CHUNK_FRAMES: usize = 2048;
 
 /// The highest source rate accepted: the FFT resampler's block size follows the reduced
 /// ratio, which is unbounded for odd rates.
-const MAX_RATE: u32 = 384_000;
+pub const MAX_RATE: u32 = 384_000;
+
+/// The lowest: below it a few kilobytes of input expand to gigabytes of 16 kHz output (a 1 Hz
+/// WAV of 100 000 samples is 1.6 billion), which is an allocation bomb, not audio.
+pub const MIN_RATE: u32 = 1_000;
+
+/// The engine counts samples in an `int`: the output is capped there, checked before it grows.
+const MAX_OUTPUT: u64 = i32::MAX as u64;
+
+fn too_long(total_in: u64, rate: u32) -> Error {
+    Error::new(
+        "audio_unsupported",
+        format!(
+            "{total_in} samples at {rate} Hz would give more 16 kHz samples than the engine can index (about 37 hours)"
+        ),
+    )
+}
+
+/// `ceil(n * 16000 / rate)`.
+fn output_len(n: u64, rate: u32) -> u64 {
+    (n * u64::from(SAMPLE_RATE)).div_ceil(u64::from(rate))
+}
 
 pub struct Streamed {
     inner: Option<Fft<f32>>,
@@ -29,9 +50,9 @@ pub struct Streamed {
 impl Streamed {
     pub fn new(rate: u32) -> Result<Streamed, Error> {
         let unsupported = |m: String| Error::new("audio_unsupported", m);
-        if rate == 0 || rate > MAX_RATE {
+        if !(MIN_RATE..=MAX_RATE).contains(&rate) {
             return Err(unsupported(format!(
-                "sample rate {rate} Hz is not supported"
+                "sample rate {rate} Hz is outside the supported {MIN_RATE}-{MAX_RATE} Hz"
             )));
         }
         let (inner, to_trim, scratch) = if rate == SAMPLE_RATE {
@@ -60,8 +81,18 @@ impl Streamed {
     }
 
     pub fn push(&mut self, mono: &[f32]) -> Result<(), Error> {
+        // Before anything grows: the output of everything pushed so far must stay indexable.
         self.total_in += mono.len() as u64;
+        if output_len(self.total_in, self.rate) > MAX_OUTPUT {
+            return Err(too_long(self.total_in, self.rate));
+        }
         if self.inner.is_none() {
+            if mono.iter().any(|s| !s.is_finite()) {
+                return Err(Error::new(
+                    "audio_corrupt",
+                    "the audio holds a sample that is not a finite number",
+                ));
+            }
             self.out.extend_from_slice(mono);
             return Ok(());
         }
@@ -76,7 +107,10 @@ impl Streamed {
     }
 
     pub fn finish(mut self) -> Result<Vec<f32>, Error> {
-        let expected = (self.total_in * u64::from(SAMPLE_RATE)).div_ceil(u64::from(self.rate));
+        let expected = output_len(self.total_in, self.rate);
+        if expected > MAX_OUTPUT {
+            return Err(too_long(self.total_in, self.rate));
+        }
         if self.inner.is_some() && self.total_in > 0 {
             if !self.pending.is_empty() {
                 let len = self.pending.len();
@@ -112,7 +146,45 @@ impl Streamed {
             .map_err(|e| Error::new("internal", format!("resampling failed: {e}")))?;
         let skip = self.to_trim.min(produced);
         self.to_trim -= skip;
-        self.out.extend_from_slice(&self.scratch[skip..produced]);
+        let fresh = &self.scratch[skip..produced];
+        if fresh.iter().any(|s| !s.is_finite()) {
+            return Err(Error::new(
+                "audio_corrupt",
+                "the resampled audio holds a sample that is not a finite number",
+            ));
+        }
+        self.out.extend_from_slice(fresh);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_output_cap_is_enforced_before_the_output_grows() {
+        for rate in [16_000, 44_100] {
+            let mut s = Streamed::new(rate).unwrap();
+            // Pretend nearly the cap has been pushed already.
+            s.total_in = (MAX_OUTPUT * u64::from(rate) / u64::from(SAMPLE_RATE)) - 10;
+            let e = s.push(&[0.0; 100]).expect_err("over the cap");
+            assert_eq!(e.code, "audio_unsupported", "{rate}");
+            assert!(
+                s.out.is_empty() && s.pending.is_empty(),
+                "{rate}: grew first"
+            );
+        }
+    }
+
+    #[test]
+    fn rates_outside_the_bounds_are_refused() {
+        for rate in [0, 1, 999, 384_001] {
+            assert_eq!(
+                Streamed::new(rate).err().map(|e| e.code),
+                Some("audio_unsupported")
+            );
+        }
+        assert!(Streamed::new(1000).is_ok() && Streamed::new(384_000).is_ok());
     }
 }

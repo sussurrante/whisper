@@ -125,25 +125,46 @@ impl Drop for Spool {
     }
 }
 
-/// Kills and reaps the child if the call ends early.
+/// Kills the child's whole process group and reaps it when the call ends, however it ends: a
+/// wrapper script's own children must not outlive the call.
 struct Reap(Child);
 
 impl Drop for Reap {
     fn drop(&mut self) {
+        // SAFETY: killpg on a group this process created for the child (`process_group(0)`).
+        unsafe {
+            libc::killpg(self.0.id() as libc::pid_t, libc::SIGKILL);
+        }
         let _ = self.0.kill();
         let _ = self.0.wait();
     }
 }
 
+/// The engine counts samples in an `int`: more than this is refused while reading.
+const MAX_SAMPLES: usize = i32::MAX as usize;
+
 fn run(exe: &Path, input: &Path, poller: &Poller) -> Result<Decoded, Error> {
+    run_capped(exe, input, poller, MAX_SAMPLES)
+}
+
+fn run_capped(
+    exe: &Path,
+    input: &Path,
+    poller: &Poller,
+    max_samples: usize,
+) -> Result<Decoded, Error> {
     let mut arg = std::ffi::OsString::from("file:");
     arg.push(input);
+    use std::os::unix::process::CommandExt;
     let child = Command::new(exe)
-        .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-i"])
+        .args(["-nostdin", "-hide_banner", "-loglevel", "error"])
+        // Local files and pipes only: a playlist or container must not make ffmpeg open a URL.
+        .args(["-protocol_whitelist", "file,pipe", "-i"])
         .arg(arg)
         .args(["-vn", "-sn", "-dn", "-ac", "1", "-ar"])
         .arg(SAMPLE_RATE.to_string())
         .args(["-f", "f32le", "pipe:1"])
+        .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -196,21 +217,45 @@ fn run(exe: &Path, input: &Path, poller: &Poller) -> Result<Decoded, Error> {
         };
         carry.extend_from_slice(&chunk);
         let whole = carry.len() / 4 * 4;
-        samples.extend(carry[..whole].as_chunks::<4>().0.iter().map(|b| {
+        // Checked before the samples are added: the cap holds while reading.
+        if samples.len() + whole / 4 > max_samples {
+            return Err(Error::new(
+                "audio_unsupported",
+                "the external decoder produced more samples than the engine can index (about 37 hours)",
+            ));
+        }
+        for b in carry[..whole].as_chunks::<4>().0 {
             let s = f32::from_le_bytes(*b);
-            if s.is_finite() {
-                s
-            } else {
-                0.0
+            if !s.is_finite() {
+                return Err(Error::new(
+                    "audio_corrupt",
+                    "the external decoder produced a sample that is not a finite number",
+                ));
             }
-        }));
+            samples.push(s);
+        }
         carry.drain(..whole);
     }
     let _ = reader.join();
-    let status = child
-        .0
-        .wait()
-        .map_err(|e| failed(format!("waiting for the decoder: {e}")))?;
+    // Stdout is closed, but the process may not be done (or may hang): wait for it under the
+    // same poll, and let the guard kill what is left.
+    let status = loop {
+        match child.0.try_wait() {
+            Ok(Some(status)) => {
+                // Anything the decoder left running (a wrapper's child) dies with the call.
+                // SAFETY: as in `Reap::drop`.
+                unsafe {
+                    libc::killpg(child.0.id() as libc::pid_t, libc::SIGKILL);
+                }
+                break status;
+            }
+            Ok(None) => {
+                poller.check()?;
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(e) => return Err(failed(format!("waiting for the decoder: {e}"))),
+        }
+    };
     let message = errors.join().unwrap_or_default();
     if !status.success() {
         return Err(failed(format!(
@@ -227,6 +272,22 @@ fn run(exe: &Path, input: &Path, poller: &Poller) -> Result<Decoded, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_sample_cap_stops_an_endless_decoder_while_reading() {
+        use std::os::unix::fs::PermissionsExt;
+        let fake = std::env::temp_dir().join(format!("wsp-endless-{}", std::process::id()));
+        std::fs::write(&fake, "#!/bin/sh\nhead -c 100000000000 /dev/zero\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let poller = Poller::new(std::time::Instant::now(), None, None);
+        let started = std::time::Instant::now();
+        let e = run_capped(&fake, Path::new("/dev/null"), &poller, 1_000_000)
+            .err()
+            .expect("capped");
+        assert_eq!(e.code, "audio_unsupported");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        std::fs::remove_file(&fake).unwrap();
+    }
 
     #[test]
     fn auto_finds_ffmpeg_only_on_the_path_it_is_given() {

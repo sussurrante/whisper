@@ -569,3 +569,83 @@ fn the_cdylib_takes_buffers_and_samples_with_run_parameters_and_abort() {
             .unwrap())(h);
     }
 }
+
+#[test]
+#[ignore = "needs the base model: cargo xtask core fetch"]
+fn the_c_abi_guards_buffer_and_sample_lengths() {
+    type Buffer = unsafe extern "C" fn(
+        *const c_void,
+        *const u8,
+        usize,
+        *const c_char,
+        *const c_char,
+        Option<extern "C" fn(*mut c_void) -> i32>,
+        *mut c_void,
+    ) -> *mut c_char;
+    type Samples = unsafe extern "C" fn(
+        *const c_void,
+        *const f32,
+        usize,
+        *const c_char,
+        *const c_char,
+        Option<extern "C" fn(*mut c_void) -> i32>,
+        *mut c_void,
+    ) -> *mut c_char;
+    type Load = unsafe extern "C" fn(*const c_char, *mut *mut c_char) -> *mut c_void;
+    let _one = one_model_at_a_time();
+    let lib = Cdylib::open();
+    let model = base_model();
+    let opts = CString::new(OPTIONS).unwrap();
+    unsafe {
+        let h = (lib.0.get::<Load>(b"wsp_model_load").unwrap())(
+            CString::new(model.to_str().unwrap()).unwrap().as_ptr(),
+            std::ptr::null_mut(),
+        );
+        assert!(!h.is_null());
+        let buffer = lib.0.get::<Buffer>(b"wsp_transcribe_buffer").unwrap();
+        let samples = lib.0.get::<Samples>(b"wsp_transcribe_samples").unwrap();
+        let null = std::ptr::null_mut();
+        let dangling = 8usize;
+        let off = CString::new(r#"{"external_decoder":false}"#).unwrap();
+        let b = |p: *const u8, n: usize| {
+            lib.take(buffer(h, p, n, opts.as_ptr(), off.as_ptr(), None, null))
+        };
+        let s = |p: *const f32, n: usize| {
+            lib.take(samples(
+                h,
+                p,
+                n,
+                opts.as_ptr(),
+                std::ptr::null(),
+                None,
+                null,
+            ))
+        };
+        // NULL with length 0 is empty audio; the buffer then is not a recognised format.
+        assert_eq!(error_code(&b(std::ptr::null(), 0)), "audio_unsupported");
+        let empty = s(std::ptr::null(), 0);
+        validate("envelope", &empty);
+        let result: Value = serde_json::from_str(&split(&empty).result).unwrap();
+        assert_eq!(result["duration_ms"], 0);
+        // NULL with a length is a caller bug, answered with an envelope, not a crash.
+        assert_eq!(error_code(&b(std::ptr::null(), 10)), "internal");
+        assert_eq!(error_code(&s(std::ptr::null(), 10)), "internal");
+        // A length no slice can have, or more samples than the engine can index, is refused
+        // without reading the memory.
+        assert_eq!(
+            error_code(&b(dangling as *const u8, usize::MAX)),
+            "audio_unsupported"
+        );
+        assert_eq!(
+            error_code(&s(dangling as *const f32, usize::MAX / 2)),
+            "audio_unsupported"
+        );
+        assert_eq!(
+            error_code(&s(dangling as *const f32, i32::MAX as usize + 1)),
+            "audio_unsupported"
+        );
+        (lib.0
+            .get::<unsafe extern "C" fn(*mut c_void)>(b"wsp_model_free")
+            .unwrap())(h);
+    }
+}

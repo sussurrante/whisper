@@ -69,7 +69,12 @@ fn the_encoded_fixtures_are_what_the_pinned_ffmpeg_makes() {
         })
         .unwrap_or_default();
     if !first.starts_with("ffmpeg version 6.1.1-3ubuntu5") {
-        // Another build may encode other bytes; the committed ones stay the reference.
+        // Another build may encode other bytes; the committed ones stay the reference. CI pins
+        // the build, so there a different one is a failure, not a skip.
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "CI must have ffmpeg 6.1.1-3ubuntu5, found {first:?}"
+        );
         eprintln!("skipped: pinned ffmpeg (6.1.1-3ubuntu5) not installed ({first:?})");
         return;
     }

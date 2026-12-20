@@ -26,7 +26,8 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
 use std::time::Instant;
 use sussurrante_whisper_core::{
-    failure_envelope, info_json, Adapter, AudioInput, Call, Error, Model,
+    engine::check_sample_count, failure_envelope, info_json, Adapter, AudioInput, Call, Error,
+    Model,
 };
 
 /// An opaque model handle.
@@ -164,13 +165,9 @@ pub unsafe extern "C" fn wsp_transcribe_buffer(
         abort,
         user_data,
         |m, o, r, a, c| {
-            if data.is_null() && len != 0 {
-                return failure_envelope(&Error::new("internal", "NULL audio buffer"));
-            }
-            let bytes: &[u8] = if len == 0 {
-                &[]
-            } else {
-                std::slice::from_raw_parts(data, len)
+            let bytes: &[u8] = match view(data, len) {
+                Ok(b) => b,
+                Err(e) => return failure_envelope(&e),
             };
             m.transcribe_with(AudioInput::Buffer(bytes), o, r, a, c)
         },
@@ -200,17 +197,38 @@ pub unsafe extern "C" fn wsp_transcribe_samples(
         abort,
         user_data,
         |m, o, r, a, c| {
-            if samples.is_null() && len != 0 {
-                return failure_envelope(&Error::new("internal", "NULL samples"));
+            // The engine indexes samples with an `int`: refuse before looking at the memory.
+            if let Err(e) = check_sample_count(len) {
+                return failure_envelope(&e);
             }
-            let s: &[f32] = if len == 0 {
-                &[]
-            } else {
-                std::slice::from_raw_parts(samples, len)
+            let s: &[f32] = match view(samples, len) {
+                Ok(s) => s,
+                Err(e) => return failure_envelope(&e),
             };
             m.transcribe_with(AudioInput::Samples(s), o, r, a, c)
         },
     )
+}
+
+/// `len` elements at `ptr` as a slice, after the checks that make `from_raw_parts` sound to call:
+/// a NULL pointer only with length 0, and a byte size that fits an `isize`.
+unsafe fn view<'a, T>(ptr: *const T, len: usize) -> Result<&'a [T], Error> {
+    if len == 0 {
+        return Ok(&[]);
+    }
+    if ptr.is_null() {
+        return Err(Error::new(
+            "internal",
+            "NULL pointer with a non-zero length",
+        ));
+    }
+    if len > isize::MAX as usize / std::mem::size_of::<T>() {
+        return Err(Error::new(
+            "audio_unsupported",
+            format!("{len} elements are more than any buffer can hold"),
+        ));
+    }
+    Ok(std::slice::from_raw_parts(ptr, len))
 }
 
 type Abort<'a> = Option<&'a dyn Fn() -> bool>;

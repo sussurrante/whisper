@@ -194,7 +194,11 @@ impl Model {
         let audio = match input {
             AudioInput::File(p) => audio::decode_file(p, &run.external_decoder, &poller)?,
             AudioInput::Buffer(b) => audio::decode_bytes(b, &run.external_decoder, &poller)?,
-            AudioInput::Samples(s) => audio::from_samples(s)?,
+            AudioInput::Samples(s) => {
+                // Before the copy: the length is the caller's, and could be anything.
+                engine::check_sample_count(s.len())?;
+                audio::from_samples(s)?
+            }
         };
         let decode_ms = t.elapsed().as_millis() as u64;
         let duration_ms = audio.samples.len() as u64 / (audio::SAMPLE_RATE as u64 / 1000);

@@ -37,7 +37,7 @@ fn has_built_in_magic(head: &[u8]) -> bool {
 }
 
 /// A WAV streamed out of an encoder cannot know its length, so its RIFF and `data` sizes are
-/// 0 or 0xFFFFFFFF ("unknown"). Symphonia takes them literally (an empty stream, or a frame
+/// 0xFFFFFFFF ("unknown"). Symphonia takes them literally (an empty stream, or a frame
 /// count that is never met), so such a file is presented with the sizes the bytes actually
 /// have, and its length is then not checked against a declaration that was never one.
 struct WavSizes {
@@ -52,7 +52,9 @@ fn wav_sizes(head: &[u8], byte_len: Option<u64>) -> Option<WavSizes> {
         return None;
     }
     let byte_len = byte_len?;
-    let unknown = |v: u32| v == 0 || v == u32::MAX;
+    // Only 0xFFFFFFFF means "unknown": a 0 is a plain, empty data chunk, and whatever follows
+    // it (a LIST, say) is not audio.
+    let unknown = |v: u32| v == u32::MAX;
     let le = |at: usize| u32::from_le_bytes(head[at..at + 4].try_into().expect("4 bytes"));
     let mut patches = Vec::new();
     if unknown(le(4)) {
@@ -141,10 +143,72 @@ struct Stream {
     codec: symphonia::core::codecs::CodecType,
 }
 
-fn open(source: Box<dyn MediaSource>, head: &[u8]) -> Result<Result<Stream, String>, Error> {
+/// The sample rate in a WAV's `fmt ` chunk, when it lies in `head`.
+fn wav_rate(head: &[u8]) -> Option<u32> {
+    if !(head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WAVE")) {
+        return None;
+    }
+    let mut at = 12usize;
+    while at + 8 <= head.len() {
+        let size = u32::from_le_bytes(head[at + 4..at + 8].try_into().ok()?) as usize;
+        if &head[at..at + 4] == b"fmt " {
+            let r = head.get(at + 12..at + 16)?;
+            return Some(u32::from_le_bytes(r.try_into().ok()?));
+        }
+        at += 8 + size + (size & 1);
+    }
+    None
+}
+
+/// The last Ogg page of a stream carries the end-of-stream flag; a file cut anywhere else does
+/// not end on one. (Symphonia reports a cut Ogg file as a clean end: docs/upstream.md.) `true`
+/// when the file is seekable and its last page is *not* flagged. The source is left at 0.
+fn ogg_cut_short(source: &mut dyn MediaSource) -> bool {
+    use std::io::{Read, SeekFrom};
+    let Some(len) = source.byte_len() else {
+        return false;
+    };
+    // A page is at most 65 307 bytes.
+    let from = len.saturating_sub(65_307 + 4);
+    let mut tail = Vec::new();
+    let read = source
+        .seek(SeekFrom::Start(from))
+        .and_then(|_| Read::read_to_end(&mut *source, &mut tail));
+    let _ = source.seek(SeekFrom::Start(0));
+    if read.is_err() {
+        return false;
+    }
+    // The last page must be whole and carry the end-of-stream flag (bit 2 of its header type).
+    let Some(i) = tail.windows(4).rposition(|w| w == b"OggS") else {
+        return true;
+    };
+    let page = &tail[i..];
+    let (Some(flags), Some(&segments)) = (page.get(5), page.get(26)) else {
+        return true;
+    };
+    let table = 27 + usize::from(segments);
+    let Some(lacing) = page.get(27..table) else {
+        return true;
+    };
+    let whole = table + lacing.iter().map(|&b| usize::from(b)).sum::<usize>();
+    page.len() < whole || flags & 0x04 == 0
+}
+
+fn open(mut source: Box<dyn MediaSource>, head: &[u8]) -> Result<Result<Stream, String>, Error> {
     if !has_built_in_magic(head) {
         return Ok(Err("not a recognised audio format".into()));
     }
+    // Symphonia panics on a rate of 0, and a rate outside the bounds is refused before any
+    // decoding: this is the earliest place the WAV header says so.
+    if let Some(r) = wav_rate(head) {
+        if !(super::resample::MIN_RATE..=super::resample::MAX_RATE).contains(&r) {
+            return Err(Error::new(
+                "audio_unsupported",
+                format!("sample rate {r} Hz is outside the supported range"),
+            ));
+        }
+    }
+    let ogg_truncated = head.starts_with(b"OggS") && ogg_cut_short(source.as_mut());
     let sizes = wav_sizes(head, source.byte_len());
     let source: Box<dyn MediaSource> = match &sizes {
         Some(w) => Box::new(PatchedSizes {
@@ -167,6 +231,9 @@ fn open(source: Box<dyn MediaSource>, head: &[u8]) -> Result<Result<Stream, Stri
     );
     let probed = match probed {
         Ok(p) => p,
+        // An ID3 tag is in front of MP3 and also of AAC (ADTS) and others: when no built-in
+        // format is found behind it, the file is not one of ours.
+        Err(e) if head.starts_with(b"ID3") => return Ok(Err(e.to_string())),
         Err(SymErr::Unsupported(m)) => return Ok(Err(m.to_string())),
         Err(SymErr::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
             return Err(corrupt("the file ends before its audio starts"))
@@ -188,6 +255,11 @@ fn open(source: Box<dyn MediaSource>, head: &[u8]) -> Result<Result<Stream, Stri
         Err(SymErr::Unsupported(m)) => return Ok(Err(m.to_string())),
         Err(e) => return Err(corrupt(e)),
     };
+    // Only now is the container known to be one this build decodes (an Opus file is not, and
+    // belongs to the External decoder whole, cut or not).
+    if ogg_truncated {
+        return Err(corrupt("the Ogg stream ends before its last page"));
+    }
     Ok(Ok(Stream {
         track_id: track.id,
         rate: track.codec_params.sample_rate,
@@ -254,6 +326,12 @@ impl Stream {
                     .chunks(channels)
                     .map(|f| f.iter().sum::<f32>() / channels as f32),
             );
+            // A float WAV can hold NaN or infinity, and the sum of finite channels can overflow.
+            if mono.iter().any(|s| !s.is_finite()) {
+                return Err(corrupt(
+                    "the audio holds a sample that is not a finite number",
+                ));
+            }
             frames += mono.len() as u64;
             sink(spec.rate, &mono)?;
         }
@@ -270,7 +348,22 @@ impl Stream {
     }
 }
 
+/// A panic inside the decoder (Symphonia has some on hostile input) is a corrupt file, never a
+/// crash of the host.
+fn guarded<T>(f: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f))
+        .unwrap_or_else(|_| Err(corrupt("the decoder failed on this file")))
+}
+
 pub fn decode(
+    source: Box<dyn MediaSource>,
+    head: &[u8],
+    poller: &Poller,
+) -> Result<Outcome, Error> {
+    guarded(|| decode_inner(source, head, poller))
+}
+
+fn decode_inner(
     source: Box<dyn MediaSource>,
     head: &[u8],
     poller: &Poller,
@@ -296,6 +389,10 @@ pub fn decode(
 }
 
 pub fn decode_source_rate(bytes: &[u8]) -> Result<(Vec<f32>, u32), Error> {
+    guarded(|| decode_source_rate_inner(bytes))
+}
+
+fn decode_source_rate_inner(bytes: &[u8]) -> Result<(Vec<f32>, u32), Error> {
     let head = &bytes[..bytes.len().min(HEAD_LEN)];
     let mut stream = match open(Box::new(std::io::Cursor::new(bytes.to_vec())), head)? {
         Ok(s) => s,
