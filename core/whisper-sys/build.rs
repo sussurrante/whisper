@@ -331,6 +331,8 @@ fn members(archive: &Path) -> Vec<String> {
     assert!(o.status.success(), "ar t {}", archive.display());
     String::from_utf8_lossy(&o.stdout)
         .lines()
+        // BSD ar lists its symbol table (`__.SYMDEF`, `__.SYMDEF SORTED`) as a member.
+        .filter(|l| !l.starts_with("__.SYMDEF"))
         .map(String::from)
         .collect()
 }
