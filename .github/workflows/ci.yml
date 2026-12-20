@@ -238,7 +238,7 @@ jobs:
           ffmpeg -version | head -1 | grep -q 'version 6.1.1-3ubuntu5'
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           if [ -d "spec/conformance/goldens/$v/${{ matrix.target }}" ]; then
-            SUSSURRANTE_WHISPER_DRIVER="$PWD/target-manylinux/release/reference-driver" cargo xtask conformance core --check
+            SUSSURRANTE_WHISPER_DRIVER="$PWD/target-manylinux/release/reference_driver" cargo xtask conformance core --check
           else
             echo "no goldens for ${{ matrix.target }} yet: the native-core job blesses them"
           fi
