@@ -182,6 +182,9 @@ impl Model {
                 message: format!("{threads} threads on {cores} available cores"),
             });
         }
+        // The team the engine will really get: a host's OpenMP environment can cap it, and the
+        // Transcript follows the team that ran (ADR 0010, #37), so Diagnostics report that.
+        let threads = engine::effective_threads(threads);
         if LOADED_MODELS.load(Ordering::SeqCst) > 1 {
             warnings.push(Warning {
                 code: "multiple_loaded_models",

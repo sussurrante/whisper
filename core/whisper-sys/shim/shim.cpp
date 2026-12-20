@@ -14,6 +14,9 @@
 #include <mutex>
 #include <string>
 #include "whisper.h"
+#ifdef WSP_OPENMP
+#include <omp.h>
+#endif
 
 extern "C" {
 
@@ -32,8 +35,8 @@ static_assert(offsetof(struct whisper_full_params, vad_params) == 280, "whisper_
 #ifdef WSP_OPENMP
 /* LLVM libomp's own settings API (declared here: GCC's omp.h, which ggml sees, has no kmp_*). */
 void kmp_set_defaults(const char * settings);
-int omp_get_max_threads(void);
 #endif
+
 
 /* Configure our OpenMP runtime before its first parallel region. libomp is statically
  * inside this library, so this touches no one else's runtime, and unlike setenv() it is
@@ -53,6 +56,26 @@ void wsp_shim_openmp_init(int blocktime_ms) {
     }
 #else
     (void) blocktime_ms;
+#endif
+}
+
+/* How many threads a parallel region of `requested` really gets. A host's environment can cap
+ * a team (OMP_THREAD_LIMIT, KMP_ALL_THREADS, OMP_DYNAMIC, OMP_MAX_ACTIVE_LEVELS...) and the
+ * Transcript follows the team that ran, not the number asked for, so Diagnostics must report
+ * this one. Those limits are fixed in the runtime when it initialises, from the environment,
+ * and kmp_set_defaults can't raise them for the thread that initialised it, so they are
+ * measured, not overridden. Without OpenMP the engine's own pool gives what was asked. */
+int wsp_shim_openmp_team_size(int requested) {
+#ifdef WSP_OPENMP
+    int got = 1;
+    #pragma omp parallel num_threads(requested)
+    {
+        #pragma omp single
+        got = omp_get_num_threads();
+    }
+    return got;
+#else
+    return requested;
 #endif
 }
 

@@ -19,6 +19,11 @@ pub fn base_model() -> PathBuf {
     must_exist(cache_root().join("models/ggml-base.bin"))
 }
 
+/// A second, smaller model for the checks that want two: `cargo xtask core fetch --model tiny`.
+pub fn tiny_model() -> PathBuf {
+    must_exist(cache_root().join("models/ggml-tiny.bin"))
+}
+
 pub fn jfk_wav() -> PathBuf {
     must_exist(cache_root().join("fixtures/jfk.wav"))
 }
@@ -38,7 +43,8 @@ pub fn build_artifact_with(
     env: &[(&str, &str)],
 ) -> PathBuf {
     let mut cmd = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
-    cmd.envs(env.iter().copied());
+    cmd.env_remove("KMP_DUPLICATE_LIB_OK")
+        .envs(env.iter().copied());
     cmd.args(["build", "--locked", "-p", package, "--message-format=json"]);
     if !cfg!(debug_assertions) {
         cmd.arg("--release");

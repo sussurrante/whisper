@@ -17,6 +17,25 @@ use std::time::Instant;
 use support::*;
 use sussurrante_whisper_core::{Adapter, Call, Model};
 
+/// Two statically linked copies of libomp in one process make the second abort with
+/// `OMP: Error #15` (ADR 0004, known risk). This test process holds two on purpose: the
+/// library (linked into it) and the cdylib it `dlopen`s. So this binary, and only this one,
+/// sets `KMP_DUPLICATE_LIB_OK` before `main`, while it is still single-threaded (so `setenv`
+/// is safe), and removes it from the environment of every process it starts. It never
+/// reaches xtask, the PHP driver or any other test.
+#[used]
+#[link_section = ".init_array"]
+static ALLOW_TWO_LIBOMPS: extern "C" fn() = {
+    extern "C" fn set() {
+        extern "C" {
+            fn setenv(name: *const std::ffi::c_char, value: *const std::ffi::c_char, o: i32)
+                -> i32;
+        }
+        unsafe { setenv(c"KMP_DUPLICATE_LIB_OK".as_ptr(), c"TRUE".as_ptr(), 1) };
+    }
+    set
+};
+
 /// The cdylib's loaded-model counter is process-wide, so two tests holding a model in this
 /// process would warn `multiple_loaded_models` into each other's Diagnostics: serialise them.
 static ONE_MODEL_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -33,7 +52,11 @@ fn cli(args: &[&str]) -> Output {
     static BIN: OnceLock<PathBuf> = OnceLock::new();
     let bin =
         BIN.get_or_init(|| build_artifact("sussurrante-whisper-cli", "sussurrante-whisper", false));
-    Command::new(bin).args(args).output().unwrap()
+    Command::new(bin)
+        .env_remove("KMP_DUPLICATE_LIB_OK")
+        .args(args)
+        .output()
+        .unwrap()
 }
 
 fn stdout(o: &Output) -> String {
@@ -253,6 +276,7 @@ fn library_cli_and_cdylib_give_byte_identical_results() {
 fn a_closed_stdout_is_not_a_panic() {
     let bin = build_artifact("sussurrante-whisper-cli", "sussurrante-whisper", false);
     let o = Command::new("sh")
+        .env_remove("KMP_DUPLICATE_LIB_OK")
         .arg("-c")
         .arg(format!("{} info >&-", bin.display()))
         .output()

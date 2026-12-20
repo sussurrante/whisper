@@ -110,8 +110,8 @@ fn effective_blocktime(env: &[(&str, &str)]) -> String {
 
 #[test]
 fn the_core_leaves_libomps_default_blocktime() {
-    // ADR 0004: blocktime 0 cost 4.9 to 5.3 % on the CI runner, over the 5 % limit, so the
-    // default came back. Setting it again is `BLOCKTIME_MS` in `whisper-core/src/engine.rs`.
+    // ADR 0004: blocktime 0 cost 2.2 to 5.3 % on the CI runner (three of four runs at 4.9 % or
+    // more), on the 5 % limit, so the default came back. Setting it again is `BLOCKTIME_MS` in `whisper-core/src/engine.rs`.
     // libomp 20's own default: 200 ms, but 0 on a hybrid (P/E core) CPU (`KMP_DEFAULT_BLOCKTIME`).
     let hybrid = Path::new("/sys/devices/cpu_atom").exists();
     assert_eq!(
@@ -127,4 +127,134 @@ fn a_host_kmp_blocktime_reaches_the_cores_embedded_runtime() {
     // it (ADR 0004). Nothing in the core overrides it.
     assert_eq!(effective_blocktime(&[("KMP_BLOCKTIME", "0")]), "0ms");
     assert_eq!(effective_blocktime(&[("KMP_BLOCKTIME", "77")]), "77ms");
+}
+
+/// The same CLI built with `SUSSURRANTE_WHISPER_OPENMP=off`: ggml's own thread pool, no libomp.
+/// Its own target directory, so the two builds don't evict each other.
+fn cli_without_openmp() -> PathBuf {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/openmp-off");
+    build_artifact_with(
+        "sussurrante-whisper-cli",
+        "sussurrante-whisper",
+        false,
+        &[
+            ("SUSSURRANTE_WHISPER_OPENMP", "off"),
+            ("CARGO_TARGET_DIR", dir.to_str().unwrap()),
+        ],
+    )
+}
+
+#[derive(serde::Deserialize)]
+struct Envelope<'a> {
+    #[serde(borrow)]
+    result: Option<&'a serde_json::value::RawValue>,
+    diag: Option<serde_json::Value>,
+}
+
+/// The Transcript's bytes, exactly as the CLI wrote them.
+fn transcript(cli: &Path, model: &Path, audio: &Path, threads: u32) -> String {
+    transcript_with(cli, model, audio, threads, &[]).0
+}
+
+/// The Transcript and `diag.threads`, with extra environment for the CLI process.
+fn transcript_with(
+    cli: &Path,
+    model: &Path,
+    audio: &Path,
+    threads: u32,
+    env: &[(&str, &str)],
+) -> (String, u64) {
+    let o = Command::new(cli)
+        .envs(env.iter().copied())
+        .args(["transcribe", "--model"])
+        .arg(model)
+        .args(["--options", &format!(r#"{{"threads":{threads}}}"#)])
+        .arg(audio)
+        .output()
+        .unwrap();
+    let out = String::from_utf8(o.stdout).unwrap();
+    let envelope: Envelope = serde_json::from_str(&out).unwrap();
+    let result = envelope
+        .result
+        .unwrap_or_else(|| panic!("{} failed on {}: {out}", cli.display(), audio.display()))
+        .get()
+        .to_string();
+    let diag_threads = envelope.diag.as_ref().unwrap()["threads"].as_u64().unwrap();
+    (result, diag_threads)
+}
+
+#[test]
+#[ignore = "needs the base model and the fixtures: cargo xtask core fetch"]
+fn openmp_on_gives_byte_identical_transcripts_to_openmp_off() {
+    let off = cli_without_openmp();
+    let on = artefacts().remove(0).1;
+    let kernels = |cli: &Path| {
+        String::from_utf8(Command::new(cli).arg("info").output().unwrap().stdout).unwrap()
+    };
+    // Not vacuous: the two binaries really differ in the runtime.
+    assert!(kernels(&on).contains("OPENMP = 1"));
+    assert!(
+        !kernels(&off).contains("OPENMP = 1"),
+        "the off build has OpenMP"
+    );
+
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/conformance/fixtures");
+    let audio = [
+        jfk_wav(),
+        fixtures.join("tone_44k_stereo.wav"),
+        fixtures.join("silence_5s.wav"),
+        fixtures.join("tone_44k_stereo.mp3"),
+    ];
+    for model in [base_model(), tiny_model()] {
+        for a in &audio {
+            for threads in [1, 2, 4, 8] {
+                assert_eq!(
+                    transcript(&on, &model, a, threads),
+                    transcript(&off, &model, a, threads),
+                    "{} on {} at {threads} threads differs between OpenMP on and off",
+                    a.display(),
+                    model.display()
+                );
+            }
+        }
+    }
+}
+
+/// Host environment variables that cap or reshape an OpenMP team.
+const TEAM_ALTERING_ENV: &[(&str, &str)] = &[
+    ("OMP_THREAD_LIMIT", "1"),
+    ("KMP_ALL_THREADS", "1"),
+    ("KMP_DEVICE_THREAD_LIMIT", "1"),
+    ("OMP_DYNAMIC", "true"),
+    ("KMP_DYNAMIC_MODE", "thread_limit"),
+    ("OMP_MAX_ACTIVE_LEVELS", "0"),
+    ("OMP_NUM_THREADS", "1"),
+    ("OMP_NESTED", "false"),
+];
+
+#[test]
+#[ignore = "needs the base model and the fixture: cargo xtask core fetch"]
+fn a_hosts_openmp_environment_never_makes_diagnostics_misreport_the_threads() {
+    // The environment may cap the team (the engine can't be made to ignore it), but then
+    // the Diagnostics say how many threads ran, and the Transcript is exactly the one an
+    // explicit run with that many threads gives.
+    let (cli, model, wav) = (artefacts().remove(0).1, base_model(), jfk_wav());
+    let (clean, threads) = transcript_with(&cli, &model, &wav, 4, &[]);
+    assert_eq!(threads, 4);
+    for env in TEAM_ALTERING_ENV {
+        let (got, reported) = transcript_with(&cli, &model, &wav, 4, &[*env]);
+        let (reference, _) = transcript_with(&cli, &model, &wav, reported as u32, &[]);
+        assert_eq!(
+            got, reference,
+            "{}={}: Diagnostics say {reported} threads, but the Transcript is not that run's",
+            env.0, env.1
+        );
+        if matches!(env.0, "OMP_THREAD_LIMIT" | "KMP_ALL_THREADS") {
+            assert_eq!(reported, 1, "{}={}", env.0, env.1);
+            assert_ne!(
+                got, clean,
+                "the cap should have changed this fixture's output"
+            );
+        }
+    }
 }

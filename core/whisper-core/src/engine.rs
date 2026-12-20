@@ -82,9 +82,19 @@ impl Drop for Context {
 ///
 /// ADR 0004 wanted 0, so that an idle worker never spins when several processes share the
 /// cores. Its release requirement was that this costs a single process at most 5 %: measured
-/// on the CI runner (4 vCPUs) it cost 4.9 % and 5.3 % in two runs, so the default came back.
+/// on the CI runner (4 vCPUs) it cost 5.3 %, 4.9 %, 5.2 % and, on a faster runner, 2.2 % in four runs (`base`, 4 threads, the worst case: larger models likely cost less), so the default came back.
 /// Setting 0 is changing this constant; `examples/openmp_blocktime.rs` re-measures it.
 const BLOCKTIME_MS: i32 = -1;
+
+/// The threads a team of `requested` really gets: what was asked, unless the host's OpenMP
+/// environment (`OMP_THREAD_LIMIT`, `KMP_ALL_THREADS`...) caps it. Needs the runtime to be
+/// initialised, which `init` does.
+pub fn effective_threads(requested: u32) -> u32 {
+    init();
+    let n =
+        unsafe { sys::wsp_shim_openmp_team_size(requested.clamp(1, MAX_THREADS as u32) as i32) };
+    (n.max(1) as u32).min(requested)
+}
 
 /// Only the blocktime benchmark moves it (`0`, or `-1` for libomp's own default), and only before the
 /// first engine call: the runtime is configured once per process.

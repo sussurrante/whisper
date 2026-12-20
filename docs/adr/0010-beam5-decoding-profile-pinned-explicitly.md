@@ -47,7 +47,7 @@ The transcription options fill `language`, `initial_prompt` and `n_threads`. The
 - The shim assigns every field of both structs explicitly and never relies on an upstream default.
 - `static_assert` on `sizeof` of both structs in the shim, plus the SHA-256 of the pinned `include/whisper.h` asserted at build time (#32), so an engine bump that adds or moves a field fails the build until someone reviews the profile.
 - A Native core test dumps the effective structs and compares them with this table (later, the spec appendix).
-- The Native core reads no environment variable that affects output. The prototype's `WSP_SUPPRESS_NST`, `WSP_MAXLEN` and `WSP_PREDETECT` hooks don't carry over.
+- The Native core reads no environment variable that affects output, except that its embedded OpenMP runtime reads the host's `OMP_*` and `KMP_*`: a cap on the thread count (`OMP_THREAD_LIMIT`, `KMP_ALL_THREADS`) changes the effective threads, and Diagnostics report the effective count (ADR 0004). The prototype's `WSP_SUPPRESS_NST`, `WSP_MAXLEN` and `WSP_PREDETECT` hooks don't carry over.
 
 ## Versioning and exposure
 

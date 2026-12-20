@@ -115,7 +115,7 @@ fn main() {
 
     let mut shim = cc::Build::new();
     if openmp {
-        shim.define("WSP_OPENMP", "1");
+        shim.define("WSP_OPENMP", "1").flag("-fopenmp");
     }
     shim.cpp(true)
         .std("c++17")

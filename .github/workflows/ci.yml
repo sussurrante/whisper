@@ -136,7 +136,7 @@ jobs:
           # The encoded fixtures and their re-encode check are tied to this build.
           ffmpeg -version | head -1 | grep -q 'version 6.1.1-3ubuntu5'
       # Downloads on a cold cache; always verifies the commit and the SHA-256s.
-      - run: cargo xtask core fetch
+      - run: cargo xtask core fetch --model tiny
       - run: cargo test --locked --workspace -- --include-ignored
       # #33: the core reference driver and the comparator, on Linux x86-64. `--check` runs the
       # driver, regenerates the goldens in memory and compares them byte for byte with the
