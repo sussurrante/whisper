@@ -531,3 +531,27 @@ fn evidence_the_case_asks_for_but_the_judge_was_not_given_is_a_failure() {
     let r = judge(&cases, &o.w.goldens(), "php", &line);
     assert!(failed(&r.outcomes[0].1));
 }
+
+#[test]
+fn includes_are_judged_even_without_evidence() {
+    // A list case that asks for nothing but `includes` must not pass any ok envelope.
+    let o = Ops::new(
+        r#"{"id":"ID","spec":"x","since":"1.0","op":"list","requires":["network:mirror"],
+            "expect":{"ok":true,"includes":[{"id":"tiny","state":"stale"}]}}"#,
+    );
+    let cases = load_cases(&o.w.cases()).unwrap();
+    let judge_line = |envelope: &str| {
+        let line =
+            format!(r#"{{"case":"op","package":"php","adapter":"ffi","envelope":{envelope}}}"#);
+        judge(&cases, &o.w.goldens(), "php", &line)
+            .outcomes
+            .remove(0)
+            .1
+    };
+    assert!(
+        failed(&judge_line(OK_NULL)),
+        "an ok envelope with no result passed"
+    );
+    let with = r#"{"ok":true,"result":{"models":[{"id":"tiny","state":"stale"}]},"diag":null}"#;
+    assert_eq!(judge_line(with), Outcome::Pass);
+}

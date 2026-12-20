@@ -61,6 +61,7 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 
 - Work in a git worktree on a `build/<ticket>-<slug>` branch; never commit on `main`. Commit messages are imperative and reference the ticket (`(#N)`).
 - Large downloads (whisper.cpp sources, models, audio, builds, `vendor/`) stay git-ignored.
+- Two cache variables, easy to confuse: `SUSSURRANTE_WHISPER_CACHE` is the **model cache root** that the language packages read (`<root>/models/<id>/<sha256>.bin`); `SUSSURRANTE_WHISPER_CACHE_DIR` is the **tooling's flat dev cache** (`cargo xtask core fetch`, the mirror's `--models`, the drivers: `models/ggml-*.bin`, `engine/`, `fixtures/`). Both default to `~/.cache/sussurrante-whisper`, so the flat files sit next to the package layout; the packages ignore them. Never point one at the other's directory on purpose.
 - Test first where there is behaviour; test through public interfaces.
 - If the record (an ADR, the glossary, a ticket resolution) turns out wrong, amend it in the same change and say so.
 

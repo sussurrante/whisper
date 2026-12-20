@@ -117,8 +117,12 @@ The local HTTP server of the conformance tooling that stands in for Hugging Face
 _Avoid_: mock server, test server, stub registry
 
 **Model cache**:
-The on-disk location, laid out as the specification defines and shared by all language packages, where downloaded models are stored; re-downloadable, and a model is present in it only once verified.
+The on-disk location, laid out as the specification defines and shared by all language packages, where downloaded models are stored; re-downloadable, and a model is present in it only once verified. Its root is `SUSSURRANTE_WHISPER_CACHE` (or a package's `cacheRoot`); the build tooling's separate flat cache of fetched dev files (`models/ggml-*.bin`, the engine, fixtures) is `SUSSURRANTE_WHISPER_CACHE_DIR` and is not a model cache.
 _Avoid_: model store, model directory
+
+**Stale entry**:
+A file in the model cache that the model registry no longer vouches for: one under a SHA-256 or an ID the registry doesn't list, or a current file of the wrong size. Never deleted automatically; the list operation shows it and the prune operation removes it.
+_Avoid_: orphan, outdated file, garbage
 
 **Built-in formats**:
 The audio file formats every language package recognises by content and decodes with no external tool: WAV (PCM), MP3, FLAC and OGG/Vorbis.

@@ -338,6 +338,17 @@ fn verdict(
 /// `cache_after`, `requests` and a list's `includes` of an operation case.
 fn operation_evidence(case: &Case, env: &Value, evidence: Option<&Evidence>) -> Result<(), String> {
     let raw = &case.raw;
+    if let Some(includes) = raw["expect"].get("includes").and_then(Value::as_array) {
+        let models = env["result"]["models"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        for want in includes {
+            if !models.contains(want) {
+                return Err(format!("the list result has no entry {want}"));
+            }
+        }
+    }
     let wants = raw.get("cache_after").is_some() || raw.get("requests").is_some();
     let Some(ev) = evidence else {
         return if wants {
@@ -390,17 +401,6 @@ fn operation_evidence(case: &Case, env: &Value, evidence: Option<&Evidence>) -> 
                     show(e),
                     e.get("auth").map(|a| a.to_string()).unwrap_or("any".into())
                 ));
-            }
-        }
-    }
-    if let Some(includes) = raw["expect"].get("includes").and_then(Value::as_array) {
-        let models = env["result"]["models"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        for want in includes {
-            if !models.contains(want) {
-                return Err(format!("the list result has no entry {want}"));
             }
         }
     }
