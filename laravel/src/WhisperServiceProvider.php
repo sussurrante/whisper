@@ -11,6 +11,8 @@ use Illuminate\Support\ServiceProvider;
 use Laravel\Ai\Ai;
 use Laravel\Ai\Events\ProviderFailedOver;
 use Sussurrante\Whisper\Config;
+use Sussurrante\Whisper\Laravel\Doctor\HostFacts;
+use Sussurrante\Whisper\Laravel\Doctor\WhisperHostFacts;
 use Sussurrante\Whisper\ErrorCategory;
 use Sussurrante\Whisper\Exception\Failure;
 use Sussurrante\Whisper\Exception\WhisperException;
@@ -27,6 +29,12 @@ final class WhisperServiceProvider extends ServiceProvider
         $this->app->singleton(Whisper::class, fn(Container $app) => Whisper::fromConfig($this->sdkConfig($app)));
         $this->app->singleton(ModelSwapLog::class, fn(Container $app) => new ModelSwapLog(self::logger($app)));
         $this->app->singleton(Transcriber::class, fn(Container $app) => $app->make(Whisper::class));
+        $this->app->bind(HostFacts::class, fn(Container $app) => new WhisperHostFacts(
+            $app->make(Whisper::class),
+            $app->make(Transcriber::class),
+            $app->make('config'),
+            (string) $app->make('config')->get('app.env', 'production'),
+        ));
     }
 
     public function boot(): void
@@ -45,7 +53,7 @@ final class WhisperServiceProvider extends ServiceProvider
         $events->listen([WorkerStarting::class, 'Laravel\Octane\Events\WorkerStarting'], fn() => $this->preload($this->app));
 
         if ($this->app->runningInConsole()) {
-            $this->commands([Console\InstallCommand::class]);
+            $this->commands([Console\InstallCommand::class, Console\ModelsCommand::class, Console\DoctorCommand::class, Console\TranscribeCommand::class]);
         }
     }
 

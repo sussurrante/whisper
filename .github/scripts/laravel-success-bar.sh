@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The v1 success bar (#46, B19) on a fresh Laravel app:
+# The v1 success bar (#46, B19; the Artisan commands #47) on a fresh Laravel app:
 #   composer require ... ; php artisan whisper:install ; Transcription::fromStorage('x.mp3')->generate(provider: 'whisper')
 #
 # Nothing is released yet, so the Native core comes from a release this script makes of the build in
@@ -74,4 +74,22 @@ echo "$out" | grep -q 'WhisperTranscriptionResponse'
 echo "$out" | grep -qi 'ask not what your country can do for you'
 echo "$out" | grep -q '"language":"en"'
 if [ "$adapter" != auto ]; then echo "$out" | grep -q "\"adapter\":\"$adapter\""; fi
+echo "== php artisan whisper:models, whisper:transcribe, whisper:doctor (#47)"
+php artisan whisper:models --no-interaction | tee models.txt
+grep -Eq '\| base +\| present' models.txt
+php artisan whisper:transcribe storage/app/private/x.mp3 --no-interaction | tee transcribe.txt
+grep -qi 'ask not what your country can do for you' transcribe.txt
+php artisan whisper:transcribe storage/app/private/x.mp3 --json --no-interaction | grep -q '"language": "en"'
+# doctor exits 0 on a healthy host, and says what it cannot see.
+php artisan whisper:doctor --no-interaction | tee doctor.txt
+grep -q "can't see FPM's php.ini" doctor.txt
+if grep -q 'below the requested' doctor.txt; then echo "doctor warned about threads on a host with no cap"; exit 1; fi
+php artisan whisper:doctor --json --no-interaction | grep -q '"status": "ok"\|"status": "warn"'
+# A host cap (OMP_THREAD_LIMIT) lowers the effective thread count: doctor warns, names the cause, exits 0.
+WHISPER_THREADS=4 OMP_THREAD_LIMIT=1 php artisan whisper:doctor --no-interaction | tee doctor-capped.txt
+grep -q 'below the requested 4' doctor-capped.txt
+grep -q 'OMP_THREAD_LIMIT=1' doctor-capped.txt
+# A fail condition exits 1: an empty cache root has neither core nor model.
+if WHISPER_CACHE_ROOT="$work/empty-cache" php artisan whisper:doctor --no-interaction > doctor-fail.txt; then echo "doctor must exit 1 with no core"; cat doctor-fail.txt; exit 1; fi
+grep -q 'fail' doctor-fail.txt
 echo "success bar reached (adapter=$adapter)"
