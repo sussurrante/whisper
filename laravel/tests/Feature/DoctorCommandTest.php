@@ -61,7 +61,7 @@ final class DoctorCommandTest extends TestCase
             'core not installed' => [['core' => new CoreStatus(CoreState::NotInstalled, '0.1.0', 'linux-x86_64-v3', '/c', ErrorCategory::CoreNotInstalled, 'missing')], 'core'],
             'core does not verify' => [['core' => new CoreStatus(CoreState::Corrupt, '0.1.0', 'linux-x86_64-v3', '/c', ErrorCategory::CoreVerificationFailed, 'hash')], 'core'],
             'core unpinned' => [['core' => new CoreStatus(CoreState::Unpinned, null, null, null, ErrorCategory::Internal, 'no pin')], 'core'],
-            'default model missing' => [['modelPresent' => false], 'model'],
+            'default model missing' => [['models' => ['base' => false]], 'model'],
             'platform or cpu unsupported' => [['core' => $unsupported, 'environment' => new Environment(null, null, 'none', $unsupported), 'probe' => null, 'probeSkipped' => 'x'], 'target'],
             'cache root not writable' => [['cacheRootProblem' => 'is not writable'], 'cache_root'],
             'probe transcription fails' => [['probe' => null, 'probeFailure' => 'core_crashed: signal 11'], 'probe'],

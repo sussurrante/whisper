@@ -27,8 +27,10 @@ final class WhisperHostFacts implements HostFacts
         $core = $this->whisper->core()->status();
         $environment = $this->whisper->environment();
         [$cacheRoot, $cacheProblem] = $this->cacheRoot();
-        $model = self::text($this->config->get('whisper.model')) ?? Registry::embedded()->default();
-        $modelPresent = $this->modelPresent($model);
+        $models = [];
+        foreach ($this->modelIds() as $id) {
+            $models[$id] = $this->modelPresent($id);
+        }
         $threads = self::text($this->config->get('whisper.threads'));
         $threads = $threads !== null && ctype_digit($threads) ? (int) $threads : null;
         $ffmpeg = $this->config->get('whisper.ffmpeg');
@@ -42,8 +44,8 @@ final class WhisperHostFacts implements HostFacts
             $skipped = 'switched off with --no-probe';
         } elseif ($core->state !== CoreState::Installed) {
             $skipped = 'the Native core is not usable';
-        } elseif ($modelPresent !== true) {
-            $skipped = "model $model is not available";
+        } elseif (in_array(false, $models, true) || in_array(null, $models, true)) {
+            $skipped = 'a configured model is not available';
         } elseif ($environment->adapter === null) {
             $skipped = 'no adapter can work here';
         } else {
@@ -71,8 +73,7 @@ final class WhisperHostFacts implements HostFacts
             ffiEnable: (string) ini_get('ffi.enable'),
             cacheRoot: $cacheRoot,
             cacheRootProblem: $cacheProblem,
-            model: $model,
-            modelPresent: $modelPresent,
+            models: $models,
             ffmpeg: $ffmpeg,
             ffmpegPath: $ffmpeg === false ? null : self::findFfmpeg($ffmpeg),
             timeout: is_numeric($timeout) ? (float) $timeout : null,
@@ -106,6 +107,26 @@ final class WhisperHostFacts implements HostFacts
         }
 
         return [$root, is_dir($probe) && is_writable($probe) ? null : ($probe === $root ? 'is not writable' : "does not exist and $probe is not writable")];
+    }
+
+    /**
+     * The models a transcription can ask for by default, in #15 Q2's order: each whisper entry of
+     * `ai.providers` (its `models.transcription.default`), then `whisper.model`, then the registry default.
+     * `whisper.model` (or the registry default) comes first and covers `generate(provider: 'whisper')` with no entry.
+     *
+     * @return list<string>
+     */
+    private function modelIds(): array
+    {
+        $base = self::text($this->config->get('whisper.model')) ?? Registry::embedded()->default();
+        $ids = [$base];
+        foreach ((array) $this->config->get('ai.providers', []) as $entry) {
+            if (is_array($entry) && ($entry['driver'] ?? null) === 'whisper') {
+                $ids[] = self::text($entry['models']['transcription']['default'] ?? null) ?? $base;
+            }
+        }
+
+        return array_values(array_unique($ids));
     }
 
     private function modelPresent(string $model): ?bool

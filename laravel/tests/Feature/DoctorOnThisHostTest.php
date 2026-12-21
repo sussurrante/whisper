@@ -80,4 +80,27 @@ final class DoctorOnThisHostTest extends TestCase
         config(['whisper.model' => "{$this->root}/nope.bin"]);
         $this->assertSame('fail', $this->run_()['model']['status']);
     }
+
+    public function test_a_whisper_provider_entry_with_its_own_default_model_is_checked_too(): void
+    {
+        // base is in the cache (a sparse file of the registry's size); the entry asks for small.
+        $sha = '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe';
+        mkdir("{$this->root}/models/base", 0775, true);
+        $f = fopen("{$this->root}/models/base/$sha.bin", 'w');
+        ftruncate($f, 147951465);
+        fclose($f);
+
+        $this->assertSame('ok', $this->run_()['model']['status']);
+
+        config(['ai.providers.transcribe' => ['driver' => 'whisper', 'models' => ['transcription' => ['default' => 'small']]]]);
+        $model = $this->run_()['model'];
+
+        $this->assertSame('fail', $model['status']);
+        $this->assertStringContainsString('small', $model['message']);
+        $this->assertStringNotContainsString('base', $model['message']);
+
+        // An entry that names no model resolves to whisper.model, which is already checked.
+        config(['ai.providers.transcribe' => ['driver' => 'whisper']]);
+        $this->assertSame('ok', $this->run_()['model']['status']);
+    }
 }

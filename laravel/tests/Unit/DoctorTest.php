@@ -73,7 +73,25 @@ final class DoctorTest extends TestCase
 
     public function test_the_default_model_missing_fails(): void
     {
-        $this->assertSame(Status::Fail, $this->statusOf('model', ['modelPresent' => false]));
+        $this->assertSame(Status::Fail, $this->statusOf('model', ['models' => ['base' => false]]));
+    }
+
+    public function test_any_configured_model_missing_fails_and_is_named(): void
+    {
+        $checks = $this->checks(['models' => ['base' => true, 'small' => false]]);
+
+        $this->assertSame(Status::Fail, $checks['model']->status);
+        $this->assertStringContainsString('small', $checks['model']->message);
+        $this->assertStringContainsString('--model=small', $checks['model']->message);
+    }
+
+    public function test_memory_uses_the_largest_measured_model_and_names_the_ones_it_could_not_count(): void
+    {
+        $checks = $this->checks(['models' => ['base' => true, 'medium' => true, 'base-q5_1' => true], 'memoryAvailableBytes' => 1000 * 1024 ** 2]);
+
+        $this->assertSame(Status::Warn, $checks['memory']->status);
+        $this->assertStringContainsString('model medium needs about 2076 MB', $checks['memory']->message);
+        $this->assertStringContainsString('not counted: base-q5_1', $checks['memory']->message);
     }
 
     #[DataProvider('unsupportedHosts')]
@@ -179,17 +197,17 @@ final class DoctorTest extends TestCase
 
     public function test_memory_below_what_the_model_needs_for_every_worker_warns(): void
     {
-        $this->assertSame(Status::Warn, $this->statusOf('memory', ['model' => 'large-v3', 'memoryAvailableBytes' => 3000 * 1024 ** 2]));
-        $this->assertSame(Status::Ok, $this->statusOf('memory', ['model' => 'large-v3', 'memoryAvailableBytes' => 4000 * 1024 ** 2]));
+        $this->assertSame(Status::Warn, $this->statusOf('memory', ['models' => ['large-v3' => true], 'memoryAvailableBytes' => 3000 * 1024 ** 2]));
+        $this->assertSame(Status::Ok, $this->statusOf('memory', ['models' => ['large-v3' => true], 'memoryAvailableBytes' => 4000 * 1024 ** 2]));
         // Two workers hold two copies.
         $two = [new Supervisor('s', 'redis', ['default'], 2, 600, 700)];
-        $this->assertSame(Status::Warn, $this->statusOf('memory', ['model' => 'large-v3', 'memoryAvailableBytes' => 4000 * 1024 ** 2, 'supervisors' => $two]));
+        $this->assertSame(Status::Warn, $this->statusOf('memory', ['models' => ['large-v3' => true], 'memoryAvailableBytes' => 4000 * 1024 ** 2, 'supervisors' => $two]));
     }
 
     public function test_a_model_nobody_measured_is_information_not_a_guess(): void
     {
-        $this->assertSame(Status::Info, $this->statusOf('memory', ['model' => 'base-q5_1']));
-        $this->assertSame(Status::Info, $this->statusOf('memory', ['model' => '/models/custom.bin']));
+        $this->assertSame(Status::Info, $this->statusOf('memory', ['models' => ['base-q5_1' => true]]));
+        $this->assertSame(Status::Info, $this->statusOf('memory', ['models' => ['/models/custom.bin' => true]]));
         $this->assertSame(Status::Info, $this->statusOf('memory', ['memoryAvailableBytes' => null]));
     }
 
@@ -217,6 +235,6 @@ final class DoctorTest extends TestCase
 
     public function test_it_does_not_check_the_job_timeout_against_an_expected_time_and_says_why(): void
     {
-        $this->assertStringContainsString('no measured', $this->checks()['expected_time']->message);
+        $this->assertStringContainsString('no per-model transcription times', $this->checks()['expected_time']->message);
     }
 }

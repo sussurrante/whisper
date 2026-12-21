@@ -14,8 +14,7 @@ final readonly class Facts
      * @param  string  $configuredAdapter  `auto`, `ffi` or `process`
      * @param  string  $ffiEnable  the `ffi.enable` ini of this (CLI) process
      * @param  ?string  $cacheRootProblem  null when the cache root is, or can be made, writable
-     * @param  string  $model  the configured Model: a registry id, or a path
-     * @param  ?bool  $modelPresent  null when it could not be told
+     * @param  array<string, ?bool>  $models  every Model the app's whisper providers resolve to (the first is `whisper.model` or the registry default), a registry id or a path, and whether it is available (null: could not be told)
      * @param  string|false|null  $ffmpeg  the `whisper.ffmpeg` setting
      * @param  ?string  $ffmpegPath  the executable found (null when none)
      * @param  ?string  $probeSkipped  why there is no probe, when there is none and nothing failed
@@ -30,8 +29,7 @@ final readonly class Facts
         public string $ffiEnable,
         public string $cacheRoot,
         public ?string $cacheRootProblem,
-        public string $model,
-        public ?bool $modelPresent,
+        public array $models,
         public string|false|null $ffmpeg,
         public ?string $ffmpegPath,
         public ?float $timeout,

@@ -79,11 +79,19 @@ final class Doctor
 
     private static function model(Facts $f): Check
     {
-        return match ($f->modelPresent) {
-            true => new Check('model', Status::Ok, "model {$f->model} is in the cache"),
-            false => new Check('model', Status::Fail, "model {$f->model} is not available: run `php artisan whisper:install" . (str_contains($f->model, '/') ? '`, or fix the path' : " --model={$f->model}`")),
-            null => new Check('model', Status::Info, "model {$f->model}: could not tell whether it is present"),
-        };
+        $missing = array_keys(array_filter($f->models, fn(?bool $present) => $present === false));
+        $unknown = array_keys(array_filter($f->models, fn(?bool $present) => $present === null));
+        $names = implode(', ', array_keys($f->models));
+        if ($missing !== []) {
+            $fix = array_map(fn(string $m) => str_contains($m, '/') ? "fix the path $m" : "`php artisan whisper:install --model=$m`", $missing);
+
+            return new Check('model', Status::Fail, 'model ' . implode(', ', $missing) . ' is not available: ' . implode(' or ', $fix));
+        }
+        if ($unknown !== []) {
+            return new Check('model', Status::Info, 'could not tell whether model ' . implode(', ', $unknown) . ' is present');
+        }
+
+        return new Check('model', Status::Ok, "model $names " . (count($f->models) === 1 ? 'is' : 'are') . ' available');
     }
 
     private static function adapter(Facts $f): Check
@@ -131,7 +139,7 @@ final class Doctor
             return new Check('probe', Status::Info, 'no test transcription run: ' . ($f->probeSkipped ?? 'skipped'));
         }
 
-        return new Check('probe', Status::Ok, "a one-second test transcription took {$f->probe->wallMs} ms (the model load included under the process adapter)");
+        return new Check('probe', Status::Ok, "a one-second test transcription took {$f->probe->wallMs} ms (the model load included)");
     }
 
     private static function threads(Facts $f): Check
@@ -194,22 +202,31 @@ final class Doctor
 
     private static function expectedTime(): Check
     {
-        return new Check('expected_time', Status::Info, 'the job timeout is not compared with an expected transcription time: no measured time per model exists. Time your own audio with `php artisan whisper:transcribe FILE -v` and keep the job timeout above the longest');
+        return new Check('expected_time', Status::Info, 'the job timeout is not compared with an expected transcription time: no per-model transcription times are published. Time your own audio with `php artisan whisper:transcribe FILE -v` and keep the job timeout above the longest');
     }
 
     private static function memory(Facts $f): Check
     {
-        $need = ModelMemory::megabytes($f->model);
-        if ($need === null) {
-            return new Check('memory', Status::Info, "memory for model {$f->model} was not measured (only tiny, base, small, medium, large-v3-turbo and large-v3 were), so it is not compared");
+        $measured = [];
+        $unmeasured = [];
+        foreach (array_keys($f->models) as $model) {
+            $need = ModelMemory::megabytes((string) $model);
+            $need === null ? $unmeasured[] = (string) $model : $measured[(string) $model] = $need;
         }
+        if ($measured === []) {
+            return new Check('memory', Status::Info, 'memory for model ' . implode(', ', $unmeasured) . ' was not measured (only tiny, base, small, medium, large-v3-turbo and large-v3 were), so it is not compared');
+        }
+        arsort($measured);
+        $model = (string) array_key_first($measured);
+        $need = $measured[$model];
         if ($f->memoryAvailableBytes === null) {
-            return new Check('memory', Status::Info, "model {$f->model} needs about $need MB per worker; this host's available memory could not be read");
+            return new Check('memory', Status::Info, "model $model needs about $need MB per worker; this host's available memory could not be read");
         }
         $workers = max(1, $f->supervisors === null ? 1 : array_sum(array_map(fn(Supervisor $s) => $s->workers, $f->supervisors)));
         $total = $need * $workers;
         $available = intdiv($f->memoryAvailableBytes, 1024 ** 2);
-        $text = "model {$f->model} needs about $need MB per worker once loaded and used (measured on an 11 s clip; long audio adds about 0.4 GB per hour); $workers worker" . ($workers === 1 ? "" : "s") . " " . ($workers === 1 ? "needs" : "need") . " $total MB, $available MB available ({$f->memorySource})";
+        $text = "model $model needs about $need MB per worker once loaded and used (measured on an 11 s clip; long audio adds about 0.4 GB per hour); $workers worker" . ($workers === 1 ? '' : 's') . ' ' . ($workers === 1 ? 'needs' : 'need') . " $total MB, $available MB available ({$f->memorySource})"
+            . ($unmeasured === [] ? '' : '; not measured, so not counted: ' . implode(', ', $unmeasured));
 
         return $total > $available ? new Check('memory', Status::Warn, $text) : new Check('memory', Status::Ok, $text);
     }

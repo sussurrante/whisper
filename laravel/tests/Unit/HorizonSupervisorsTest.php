@@ -9,7 +9,7 @@ use Sussurrante\Whisper\Laravel\Doctor\HorizonSupervisors;
 
 final class HorizonSupervisorsTest extends TestCase
 {
-    private const QUEUE = ['connections' => ['redis' => ['retry_after' => 700], 'sqs' => []]];
+    private const QUEUE = ['connections' => ['redis' => ['retry_after' => 700], 'other' => []]];
 
     public function test_no_horizon_config_means_nothing_is_visible(): void
     {
@@ -29,13 +29,13 @@ final class HorizonSupervisorsTest extends TestCase
         $this->assertSame(['supervisor-1', 'redis', ['transcribe'], 5, 600, 700], [$s->name, $s->connection, $s->queues, $s->workers, $s->timeout, $s->retryAfter]);
     }
 
-    public function test_horizons_own_defaults_apply_and_a_connection_without_retry_after_is_laravels_90(): void
+    public function test_horizons_own_defaults_apply_and_a_connection_without_retry_after_is_the_connectors_60(): void
     {
-        $horizon = ['environments' => ['production' => ['s' => ['connection' => 'sqs']]]];
+        $horizon = ['environments' => ['production' => ['s' => ['connection' => 'other']]]];
 
         [$s] = HorizonSupervisors::read($horizon, self::QUEUE, 'production', null);
 
-        $this->assertSame([['default'], 1, 60, 90], [$s->queues, $s->workers, $s->timeout, $s->retryAfter]);
+        $this->assertSame([['default'], 1, 60, 60], [$s->queues, $s->workers, $s->timeout, $s->retryAfter]);
     }
 
     public function test_the_wildcard_environment_is_used_when_there_is_no_exact_one_and_a_queue_comma_list_is_split(): void

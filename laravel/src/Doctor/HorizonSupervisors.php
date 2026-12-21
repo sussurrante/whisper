@@ -36,7 +36,7 @@ final class HorizonSupervisors
                 continue;
             }
             $connection = (string) ($merged['connection'] ?? 'redis');
-            $retryAfter = $queue['connections'][$connection]['retry_after'] ?? 90;
+            $retryAfter = $queue['connections'][$connection]['retry_after'] ?? 60;
             $out[] = new Supervisor(
                 (string) $name,
                 $connection,
