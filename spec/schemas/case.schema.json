@@ -161,18 +161,32 @@
         "corrupt_present": {
           "type": "boolean",
           "description": "The same, with its first byte flipped: right size, wrong content, so only a full re-hash notices."
+        },
+        "core": {
+          "enum": [
+            "installed",
+            "tampered_library"
+          ],
+          "description": "The Native core the run is pinned to, put at core/<version>/<target>/ of the cache root: installed (the pinned files, the CLI executable) or tampered_library (the same with the library's first byte flipped: right size, wrong hash)."
         }
       }
     },
     "cache_after": {
       "type": "object",
-      "description": "The expected cache layout after the op: a map from a path relative to the cache root to the file's size in bytes, or null when the file must be absent. Paths follow ADR 0003 (models/<id>/<sha256>.bin, with {sha256} standing for the case model's registry hash). Judged against the cache root the tooling prepared for the case, also when the op failed as expected.",
+      "description": "The expected cache layout after the op: a map from a path relative to the cache root to the file's size in bytes, null when the file must be absent, or \"pinned\" when the file must be the one the run's core pin lists (the SHA-256 of that name). Paths follow ADR 0003 (models/<id>/<sha256>.bin, with {sha256} standing for the case model's registry hash) and the install layout core/<version>/<target>/<file> (with {core_version}, {target} and {library}, the cdylib's file name, standing for the run's pinned core). Judged against the cache root the tooling prepared for the case, also when the op failed as expected.",
       "additionalProperties": {
-        "type": [
-          "integer",
-          "null"
-        ],
-        "minimum": 0
+        "oneOf": [
+          {
+            "type": "integer",
+            "minimum": 0
+          },
+          {
+            "type": "null"
+          },
+          {
+            "const": "pinned"
+          }
+        ]
       }
     },
     "requests": {

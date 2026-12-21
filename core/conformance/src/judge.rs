@@ -226,6 +226,9 @@ pub struct Evidence {
     pub cache_roots: std::path::PathBuf,
     /// The mirror's whole request log (entries carry their `case`).
     pub mirror_log: Vec<Value>,
+    /// The Native core the package under test is pinned to, for core-install cases
+    /// (`cache_before.core`, and `cache_after` values of `pinned`).
+    pub core: Option<crate::mirror::cache::CoreRelease>,
 }
 
 /// Judge the driver's JSONL `lines` for `package` against `cases` and the goldens in
@@ -332,7 +335,13 @@ fn verdict(
         }
         return operation_evidence(case, env, evidence);
     }
-    outcome(case, env, goldens_dir, by_id, parsed)
+    outcome(case, env, goldens_dir, by_id, parsed)?;
+    // A transcribe case may also assert the requests it made or the cache it left (a load of an
+    // uninstalled or tampered core must not fetch anything).
+    if case.raw.get("requests").is_some() || case.raw.get("cache_after").is_some() {
+        operation_evidence(case, env, evidence)?;
+    }
+    Ok(())
 }
 
 /// `cache_after`, `requests` and a list's `includes` of an operation case.
@@ -363,7 +372,12 @@ fn operation_evidence(case: &Case, env: &Value, evidence: Option<&Evidence>) -> 
             Some(m) => crate::mirror::cache::sha256_of(&ev.registry, m)?,
             None => String::new(),
         };
-        let problems = crate::mirror::cache::check(&ev.cache_roots.join(&case.id), after, &sha);
+        let problems = crate::mirror::cache::check_with(
+            &ev.cache_roots.join(&case.id),
+            after,
+            &sha,
+            ev.core.as_ref(),
+        );
         if !problems.is_empty() {
             return Err(format!("cache_after: {}", problems.join("; ")));
         }

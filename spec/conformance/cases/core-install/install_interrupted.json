@@ -1,0 +1,26 @@
+{
+  "id": "install_interrupted",
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "op": "core_install",
+  "requires": [
+    "network:mirror",
+    "surface:core_install"
+  ],
+  "mirror": {
+    "truncate_after": 5000
+  },
+  "cache_after": {
+    "core/{core_version}/{target}/{library}": null,
+    "core/{core_version}/{target}/sussurrante-whisper": null
+  },
+  "requests": [
+    {
+      "range": null,
+      "status": 200
+    }
+  ],
+  "expect": {
+    "error": "download_failed"
+  }
+}

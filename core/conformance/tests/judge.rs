@@ -418,6 +418,7 @@ impl Ops {
             registry: self.w.dir.path().join("registry.json"),
             cache_roots: self.w.dir.path().join("roots"),
             mirror_log: log,
+            core: None,
         };
         judge_with(&cases, &self.w.goldens(), "php", &line, Some(&ev))
             .outcomes
@@ -554,4 +555,22 @@ fn includes_are_judged_even_without_evidence() {
     );
     let with = r#"{"ok":true,"result":{"models":[{"id":"tiny","state":"stale"}]},"diag":null}"#;
     assert_eq!(judge_line(with), Outcome::Pass);
+}
+
+#[test]
+fn a_transcribe_case_with_requests_is_judged_on_them_too() {
+    // A load never fetches: the case asserts no request reached the mirror.
+    let case = r#"{"id":"ID","spec":"x","since":"1.0","options":{"model":"tiny","threads":1},
+        "input":{"kind":"file","fixture":"f.wav"},"requires":["network:mirror"],"requests":[],
+        "expect":{"error":"core_not_installed"}}"#;
+    let o = Ops::new(case);
+    let failure = r#"{"ok":false,"error":{"code":"core_not_installed","message":"m"}}"#;
+    assert_eq!(o.judge(failure, vec![]), Outcome::Pass);
+    assert!(
+        failed(&o.judge(failure, vec![entry(None, 200, false)])),
+        "a request made during a load passed"
+    );
+    // The error category is still judged.
+    let other = r#"{"ok":false,"error":{"code":"model_missing","message":"m"}}"#;
+    assert!(failed(&o.judge(other, vec![])));
 }

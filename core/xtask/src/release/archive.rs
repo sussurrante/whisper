@@ -220,3 +220,90 @@ pub fn pin_file(p: &Pin, out: &Path, check: bool) -> Result<(), String> {
     }
     fs::write(out, text).map_err(|e| format!("{}: {e}", out.display()))
 }
+
+/// What `cargo xtask conformance php` needs to run the PHP SDK against a core it has not
+/// released: the shared archive of a built core directory, served from a fake mirror's core
+/// directory as `<core_dir>/<tag>/<asset>`, and the pin file that pins it.
+pub struct ConformanceRelease {
+    /// The fake mirror's `--core-dir`.
+    pub core_dir: PathBuf,
+    /// The pin file for the SDK (`SUSSURRANTE_WHISPER_CORE_PIN`).
+    pub pin: PathBuf,
+    pub version: String,
+    pub target: String,
+}
+
+/// Packages the cdylib and CLI in `lib_dir` as the target's shared archive and pins it, through
+/// the same functions the release workflow uses (`package`, `pin_json`). The core's own `info`
+/// names the version and the target. The static archive the pin schema requires is a stand-in
+/// (a PHP SDK never reads it). The result is scratch under `out`, never a release.
+pub fn conformance_release(lib_dir: &Path, out: &Path) -> Result<ConformanceRelease, String> {
+    let cli = lib_dir.join("sussurrante-whisper");
+    let output = std::process::Command::new(&cli)
+        .arg("info")
+        .output()
+        .map_err(|e| format!("{}: {e}", cli.display()))?;
+    if !output.status.success() {
+        return Err(format!("{} info failed", cli.display()));
+    }
+    let info: Value = serde_json::from_slice(&output.stdout).map_err(|e| format!("info: {e}"))?;
+    let (Some(version), Some(target)) = (info["core_version"].as_str(), info["target"].as_str())
+    else {
+        return Err("info has no core_version and target".into());
+    };
+    let library = ["libsussurrante_whisper.so", "libsussurrante_whisper.dylib"]
+        .into_iter()
+        .map(|n| lib_dir.join(n))
+        .find(|p| p.is_file())
+        .ok_or_else(|| {
+            format!(
+                "no libsussurrante_whisper.so or .dylib in {}",
+                lib_dir.display()
+            )
+        })?;
+    let tag = format!("core-v{version}");
+    let _ = fs::remove_dir_all(out);
+    let release_dir = out.join(&tag);
+    fs::create_dir_all(&release_dir).map_err(|e| e.to_string())?;
+    let root = crate::root::find_root()?;
+    let notices = out.join("THIRD_PARTY_NOTICES");
+    fs::write(&notices, "conformance run: not a release\n").map_err(|e| e.to_string())?;
+    let object = out.join("libwsp_engine.a");
+    fs::write(
+        &object,
+        b"stand-in: the PHP SDK never reads the static archive\n",
+    )
+    .map_err(|e| e.to_string())?;
+    for kind in ["shared", "static"] {
+        package(&Package {
+            kind: kind.into(),
+            version: version.into(),
+            target: target.into(),
+            cli: Some(cli.clone()),
+            cdylib: Some(library.clone()),
+            object: Some(object.clone()),
+            license: root.join("LICENSE"),
+            notices: notices.clone(),
+            out: release_dir.clone(),
+        })?;
+    }
+    let pin = out.join("core-pin.json");
+    pin_file(
+        &Pin {
+            dir: &release_dir,
+            version,
+            tag: &tag,
+            repository: "sussurrante/whisper",
+            targets: vec![target.into()],
+            goldens_root: None,
+        },
+        &pin,
+        false,
+    )?;
+    Ok(ConformanceRelease {
+        core_dir: out.to_path_buf(),
+        pin,
+        version: version.into(),
+        target: target.into(),
+    })
+}

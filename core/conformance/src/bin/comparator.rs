@@ -59,6 +59,7 @@ fn run() -> Result<bool, String> {
                 registry: registry.into(),
                 cache_roots: roots.into(),
                 mirror_log,
+                core: None,
             })
         }
         _ => return Err("--registry, --cache-roots and --mirror-log go together".into()),

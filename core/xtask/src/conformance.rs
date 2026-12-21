@@ -197,8 +197,12 @@ pub fn sealed(base: Option<String>) -> Result<(), String> {
 /// `conformance php`: build the cdylib (dev profile, the one the goldens came from), run the PHP
 /// SDK's conformance driver over the FFI adapter, then judge its JSONL with the comparator
 /// against the core's goldens. `PHP` names the binary (it needs ext-ffi; default `php`).
-/// TEMPORARY until core install (#42): the driver is pointed at `target/debug` through
-/// `SUSSURRANTE_WHISPER_CORE_DIR`.
+/// The core is not released, so the run makes its own release (#42): the built cdylib and CLI
+/// are packed as the target's shared archive, a pin file is generated from it with the release
+/// tooling, and the fake mirror serves the archive. The driver gets the pin
+/// (`SUSSURRANTE_WHISPER_CORE_PIN`) and `SUSSURRANTE_WHISPER_CORE_DIR` (verified against the pin
+/// like any override) for the transcription cases; the core-install cases install from the
+/// mirror into their own cache root.
 ///
 /// With `core_dir` (the release workflow, #40) nothing is built: the cdylib in that directory,
 /// the one unpacked from the shared archive, is what the driver loads, and the goldens
@@ -209,7 +213,14 @@ pub fn php(core_dir: Option<PathBuf>) -> Result<(), String> {
     if core_dir.is_none() {
         let status = Command::new(&cargo)
             .current_dir(&root)
-            .args(["build", "--locked", "-p", "sussurrante-whisper-cdylib"])
+            .args([
+                "build",
+                "--locked",
+                "-p",
+                "sussurrante-whisper-cdylib",
+                "-p",
+                "sussurrante-whisper-cli",
+            ])
             .status()
             .map_err(|e| e.to_string())?;
         if !status.success() {
@@ -239,6 +250,13 @@ pub fn php(core_dir: Option<PathBuf>) -> Result<(), String> {
     }
 
     let out = root.join("target/conformance/php.jsonl");
+    let release =
+        crate::release::conformance_release(&lib_dir, &root.join("target/conformance/php-core"))?;
+    let library = ["libsussurrante_whisper.so", "libsussurrante_whisper.dylib"]
+        .into_iter()
+        .find(|n| lib_dir.join(n).is_file())
+        .ok_or("no cdylib in the core directory")?;
+    let core = cache::CoreRelease::new(&release.version, &release.target, &lib_dir, library)?;
     let cases = load_cases(&spec_dir(&root).join("cases"))?;
     let registry = root.join("spec/registry.json");
 
@@ -250,7 +268,16 @@ pub fn php(core_dir: Option<PathBuf>) -> Result<(), String> {
     let roots = root.join("target/conformance/php-cache-roots");
     let _ = fs::remove_dir_all(&roots);
     fs::create_dir_all(&roots).map_err(|e| e.to_string())?;
-    for case in cases.iter().filter(|c| c.op != "transcribe") {
+    for case in cases.iter() {
+        if let Some(before) = case.raw.get("cache_before") {
+            cache::prepare_core(&roots.join(&case.id), before, &core)
+                .map_err(|e| format!("case '{}': cache_before.core: {e}", case.id))?;
+        }
+    }
+    for case in cases
+        .iter()
+        .filter(|c| c.op != "transcribe" || c.raw.get("cache_before").is_some())
+    {
         if let Some(before) = case.raw.get("cache_before") {
             let model = case.raw["options"]["model"].as_str().unwrap_or_default();
             cache::prepare(&roots.join(&case.id), before, &registry, &models_dir, model)
@@ -259,6 +286,7 @@ pub fn php(core_dir: Option<PathBuf>) -> Result<(), String> {
     }
     let mut config = Config::new(&registry, &models_dir);
     config.cases_dir = Some(spec_dir(&root).join("cases"));
+    config.core_dir = Some(release.core_dir.clone());
     let mirror = Mirror::start(config)?;
     let (have, total) = mirror.available();
     if have < total {
@@ -271,6 +299,7 @@ pub fn php(core_dir: Option<PathBuf>) -> Result<(), String> {
     let status = php_cmd
         .current_dir(&root)
         .env("SUSSURRANTE_WHISPER_CORE_DIR", &lib_dir)
+        .env("SUSSURRANTE_WHISPER_CORE_PIN", &release.pin)
         .arg(php_dir.join("tests/conformance/driver.php"))
         .arg("--cases")
         .arg(spec_dir(&root).join("cases"))
@@ -307,6 +336,7 @@ pub fn php(core_dir: Option<PathBuf>) -> Result<(), String> {
         registry,
         cache_roots: roots,
         mirror_log: mirror.log(),
+        core: Some(core),
     };
     let report = judge_with(&cases, &goldens, "php", &lines, Some(&evidence));
     print!("{}", report.render());

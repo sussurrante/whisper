@@ -12,7 +12,7 @@ How a Native core version is released (ADR 0006, #40). The maintainer does steps
 **Before `release.yml` reaches `main`** the maintainer must (once): import the tag ruleset, and create the `release` environment (Settings, Environments, New environment, `release`) with themself as a required reviewer. The ruleset has to be in force first: until it is, anyone with write access could push a `core-v*` tag that starts the chain. The environment is what stops that chain, even then, before `publish`: without the environment the job would run unattended. Neither is created by the build.
 6. **After the release:**
    - download the `sealed-goldens-<version>.tar.gz` asset, unpack it and run `cargo xtask release apply-seal --bundle <dir>`; commit the result. It copies the sealed manifests only after checking that each differs from the committed one in `released` and nothing else. CI's `release-rules` job then verifies that a sealed version has its `core-v<version>` tag, all its targets sealed and its golden hashes intact; `sealed-goldens` keeps it immutable.
-   - the PHP SDK's pin file is the release's `core-pin.json`, generated from the archives. Copy it to `php/resources/core-pin.json` for the SDK release (#42); never edit it.
+   - the PHP SDK's pin file is the release's `core-pin.json`, generated from the archives. Copy it to `php/resources/core-pin.json` for the SDK release (#42); never edit it. The step-by-step is in [Committing the pin file](#committing-the-pin-file).
 7. **Only then** tag the SDKs (`php-v…`), whose pin file names this core.
 
 ## What the artefacts are
@@ -28,3 +28,14 @@ Per target (`linux-x86_64-v3`, `linux-arm64-v8.2`, `macos-arm64`), flat tarballs
 ## Attestations
 
 Each archive, `core-pin.json` and `SHA256SUMS` get a build-provenance attestation (the pin file and the sums so that a consumer who fetches them can check where they came from too). For a public repository GitHub records it in the **public** Sigstore transparency log, permanently: the entry names the repository, the workflow file, the ref and commit, and the archive's digest. A dry run that attests (only on request, see step 4) therefore leaves a permanent public record of a throwaway build. It is also not distinguishable from a release's by the plain `gh attestation verify <archive> --repo sussurrante/whisper`, which accepts both. Only a verification that pins the ref tells them apart: `--source-ref refs/tags/core-v<version>` (what the release notes and the SDKs' install step must use) is refused for a dry run, whose ref is a branch or a `-dryrun` tag. The workflow's own verification also pins `--source-digest` to the commit, so an attestation of the same bytes from an earlier run is not accepted for this one.
+
+## Committing the pin file
+
+The PHP SDK reads its pin from `php/resources/core-pin.json` (`SUSSURRANTE_WHISPER_CORE_PIN` names another file; the tests and the conformance run use it). There is no committed copy before the first release: a development checkout has none, and the SDK says so (`internal`, naming the file) instead of installing anything. At the first real release (and at every core bump), after the `release` workflow has published and its checks have passed:
+
+1. Download `core-pin.json` from the Release (or the workflow's artefact) and `gh attestation verify` it the way the release notes say (`--source-ref refs/tags/core-v<version>`). A pin of a dry run names a `-dryrun` tag and the SDK refuses it.
+2. Copy it, untouched, to `php/resources/core-pin.json` in a branch and commit it. The pin file lists three targets; the SDK pins them all.
+3. Check it against the archives: `cargo xtask release pin-file --check --dir <dir holding the Release's archives> --version <version> --tag core-v<version> --goldens-root spec/conformance/goldens --out php/resources/core-pin.json` (the workflow's own flags; the goldens digest does not depend on the seal). It must say it matches.
+4. Only then tag the SDK (`php-v…`). The SDK's CI cannot install the real core until this file is there; until then its install tests use a synthetic release and its conformance run a release it makes of the core it built (`conformance_release`, never published).
+
+Go reuses the same file ([ADR 0006](adr/0006-native-core-delivery.md)).

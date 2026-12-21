@@ -68,6 +68,10 @@ _Avoid_: runtime, driver, transport
 The verified Native core for one version and target, unpacked under the cache root by an explicit install step; present only once verified, never fetched during a transcription.
 _Avoid_: binary, runtime, vendor lib
 
+**Pin file**:
+The generated `core-pin.json` a language package embeds: one Native core version and, per target, the SHA-256 of the shared archive and of the files inside it that the package re-hashes before every load or exec. A release artefact, never written by hand; a dry run's is refused.
+_Avoid_: lockfile, manifest (a conformance manifest is something else), checksum file
+
 **Target**:
 One platform the Native core is built for, fixed by operating system, CPU architecture and ISA baseline; results are byte-identical within a target and may differ across targets.
 _Avoid_: platform (when meaning a build), CPU variant, architecture (alone)

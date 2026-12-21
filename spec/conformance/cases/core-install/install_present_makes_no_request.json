@@ -1,0 +1,21 @@
+{
+  "id": "install_present_makes_no_request",
+  "spec": "conformance.md#model-management-and-core-install",
+  "since": "1.0",
+  "op": "core_install",
+  "requires": [
+    "network:mirror",
+    "surface:core_install"
+  ],
+  "cache_before": {
+    "core": "installed"
+  },
+  "cache_after": {
+    "core/{core_version}/{target}/{library}": "pinned",
+    "core/{core_version}/{target}/sussurrante-whisper": "pinned"
+  },
+  "requests": [],
+  "expect": {
+    "ok": true
+  }
+}
