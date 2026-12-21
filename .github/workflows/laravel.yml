@@ -50,7 +50,7 @@ jobs:
           else
             composer update --no-interaction --prefer-dist --prefer-stable
           fi
-          composer show laravel/ai laravel/framework orchestra/testbench | grep -E '^(name|versions)'
+          for p in laravel/ai laravel/framework orchestra/testbench; do composer show "$p" | grep -E '^(name|versions)'; done
       - run: composer format:check
         working-directory: laravel
       - run: composer lint
