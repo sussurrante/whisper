@@ -282,6 +282,15 @@ jobs:
         with:
           name: driver-${{ matrix.target }}
           path: driver
+      # The goldens' manifest records every fixture the cases used, the External decoder cases'
+      # included, so regenerating them (as the CI jobs that bless and check do) needs ffmpeg.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -1 | grep -q 'version 6.1.1-3ubuntu5'
+      - if: runner.os == 'macOS'
+        run: brew install ffmpeg
       - run: cargo xtask core fetch --model tiny
       - name: Seal a scratch copy and verify it by regeneration
         env:
