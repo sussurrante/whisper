@@ -337,8 +337,16 @@ pub fn partial_link(
                     .arg("--end-group");
             }
             Flavor::MachO => {
-                c.env("MACOSX_DEPLOYMENT_TARGET", "11.0")
-                    .args(["-arch", "arm64", "-all_load"]);
+                // -d: tentative (common) definitions get space now. They cannot be made
+                // local otherwise: ld -r left `.gomp_critical_user_*` and ggml's
+                // `ggml_table_*` global with both `-exported_symbols_list` and `nmedit -s`
+                // (CI, #39).
+                c.env("MACOSX_DEPLOYMENT_TARGET", "11.0").args([
+                    "-arch",
+                    "arm64",
+                    "-all_load",
+                    "-d",
+                ]);
                 if let Some(list) = exported {
                     c.arg("-exported_symbols_list").arg(list);
                 }
