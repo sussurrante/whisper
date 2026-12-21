@@ -324,8 +324,11 @@ jobs:
           cargo xtask release check-patch --goldens-root "$m" --version "$next" --drift-dir "$RUNNER_TEMP/none" | tee patch.txt
           grep -q 'byte for byte' patch.txt
           # The same check goes red on one changed byte.
-          g=$(ls "$m/$next/$TARGET"/*.json | grep -v MANIFEST | head -1)
-          printf ' ' >> "$g"
+          for g in "$m/$next/$TARGET"/*.json; do
+            case "$g" in */MANIFEST.json) continue ;; esac
+            printf ' ' >> "$g"
+            break
+          done
           if cargo xtask release check-patch --goldens-root "$m" --version "$next" --drift-dir "$RUNNER_TEMP/none"; then echo "a changed golden passed the patch rule"; exit 1; fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -439,7 +442,7 @@ jobs:
           done
       - name: A changed archive is refused
         run: |
-          cp "$(ls dist/*-static.tar.gz | head -1)" tampered.tar.gz
+          for f in dist/*-static.tar.gz; do cp "$f" tampered.tar.gz; break; done
           printf x >> tampered.tar.gz
           if gh attestation verify tampered.tar.gz --repo "$GITHUB_REPOSITORY" 2>&1 | tee -a attestation-verify.txt; then
             echo "::error::a tampered archive was accepted"; exit 1
