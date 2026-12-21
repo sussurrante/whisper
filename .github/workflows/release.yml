@@ -435,28 +435,37 @@ jobs:
         with:
           name: release-files
           path: dist
+      # The exit status of `gh attestation verify` decides (never a pipe's); its JSON verdict is
+      # kept and summarised so that the log shows what was verified and against which workflow run.
       - name: gh attestation verify, on every archive
         run: |
           gh --version | head -1
           for f in dist/*.tar.gz; do
-            echo "== $f"
+            echo "== gh attestation verify $f --repo $GITHUB_REPOSITORY --signer-workflow ... --source-ref $GITHUB_REF"
             ok=0
             for i in 1 2 3 4 5 6; do
               if gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" \
                   --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-                  --source-ref "$GITHUB_REF" 2>&1 | tee -a attestation-verify.txt; then ok=1; break; fi
-              echo "attestation not visible yet; retry $i"; sleep 20
+                  --source-ref "$GITHUB_REF" --format json > verdict.json 2> verdict.err; then ok=1; break; fi
+              cat verdict.err
+              echo "not accepted yet; retry $i"; sleep 20
             done
             [ "$ok" = 1 ] || { echo "::error::$f: no attestation gh accepts"; exit 1; }
+            echo "gh accepted $f (sha256 $(sha256sum "$f" | cut -d' ' -f1))"
+            jq -r '.[] | .verificationResult.signature.certificate | "  signer: \(.subjectAlternativeName)\n  source ref: \(.sourceRepositoryRef)\n  source commit: \(.sourceRepositoryDigest)\n  run: \(.runInvocationURI)"' verdict.json | tee -a attestation-verify.txt
+            cat verdict.err | tee -a attestation-verify.txt
+            echo "$f accepted" >> attestation-verify.txt
           done
       - name: A changed archive is refused
         run: |
           for f in dist/*-static.tar.gz; do cp "$f" tampered.tar.gz; break; done
           printf x >> tampered.tar.gz
-          if gh attestation verify tampered.tar.gz --repo "$GITHUB_REPOSITORY" 2>&1 | tee -a attestation-verify.txt; then
+          if gh attestation verify tampered.tar.gz --repo "$GITHUB_REPOSITORY" > tampered.out 2>&1; then
+            cat tampered.out
             echo "::error::a tampered archive was accepted"; exit 1
           fi
-          echo "refused, as it must be"
+          cat tampered.out | tee -a attestation-verify.txt
+          echo "refused, as it must be" | tee -a attestation-verify.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: attestation-verify
