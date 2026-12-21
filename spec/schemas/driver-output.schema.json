@@ -19,9 +19,10 @@
         "php",
         "rust",
         "go",
-        "core"
+        "core",
+        "cli"
       ],
-      "description": "core: the core reference driver."
+      "description": "core: the core reference driver. cli: the shipped Native core CLI itself, driven by the release workflow (process adapter; it takes a file and has no abort hook, so it declares no optional surface)."
     },
     "adapter": {
       "enum": [

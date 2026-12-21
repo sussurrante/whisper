@@ -48,6 +48,10 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | Run conformance for another language package | `cargo xtask conformance <rust\|go>` (stubs until their tickets) |
 | PHP tests (the `native` suite needs the built cdylib and `cargo xtask core fetch`; skipped without) | `composer test` (in `php/`) |
 | Serve the fake mirror (`--fake DIR` for tiny fake models; `--help` for the flags; CI's prebuilt `mirror` artifact is Linux x86-64, other targets build it with `cargo build -p sussurrante-whisper-conformance --bin mirror`) | `cargo xtask mirror` |
+| Release rules without the engine: patch reproduces the previous sealed goldens; nothing sealed without its tag | `cargo xtask release check-patch` / `check-seals` |
+| Drift report between two core versions' goldens (the maintainer signs it off) | `cargo xtask release drift --previous <v> --new <v>` |
+| Run conformance on a release artefact: the shipped CLI, the shipped cdylib (PHP driver) | `cargo xtask conformance cli --cli <path>` / `conformance php --core-dir <dir>` |
+| Release pipeline (archives, notices, pin file, sealing; dry run, tag): read before touching `release.yml` | [`docs/releasing.md`](docs/releasing.md) |
 | Check spec schemas against their examples | `cargo xtask spec check` |
 | Rust format check | `cargo fmt --all --check` (in `core/`) |
 | Rust lint | `cargo clippy --all-targets -- -D warnings` (in `core/`) |

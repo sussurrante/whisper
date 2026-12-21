@@ -1,0 +1,7 @@
+{
+  "case": "samples_en_clean",
+  "package": "cli",
+  "adapter": "process",
+  "skipped": "not_applicable",
+  "reason": "the CLI takes a file and has no surface:samples"
+}

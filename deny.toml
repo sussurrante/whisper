@@ -1,0 +1,23 @@
+# cargo-deny (#40): every dependency, dev and build ones included, needs a licence entry here.
+# A crate with no licence at all, or under a licence not listed, fails `cargo deny check licenses`
+# in CI. This list and `accepted` in about.toml are the same list.
+[graph]
+all-features = true
+
+[licenses]
+confidence-threshold = 0.9
+unused-allowed-license = "allow"
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MPL-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "0BSD",
+    "MIT-0",
+    "Unlicense",
+    "Unicode-3.0",
+]

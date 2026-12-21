@@ -1,0 +1,28 @@
+{
+  "schema": 2,
+  "core_version": "0.1.0",
+  "tag": "core-v0.1.0",
+  "repository": "sussurrante/whisper",
+  "targets": {
+    "macos-arm64": {
+      "shared": {
+        "asset": "sussurrante-whisper-core-0.1.0-macos-arm64.tar.gz",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 5242880,
+        "files": {
+          "libsussurrante_whisper.dylib": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sussurrante-whisper": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "static": {
+        "asset": "sussurrante-whisper-core-0.1.0-macos-arm64-static.tar.gz",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "size": 4194304,
+        "files": {
+          "libwsp_engine.a": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "goldens_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  }
+}

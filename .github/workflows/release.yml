@@ -1,0 +1,495 @@
+name: Release (Native core)
+
+# #40, ADR 0006. A pushed `core-v<version>` tag releases the Native core; nothing else does.
+# The order is fixed by the `needs:` chain: build the artefacts, run conformance on those exact
+# artefacts (the shipped CLI, the shipped cdylib through the PHP driver, the static archive
+# linked into the reference driver), seal on each target, make the pin file, attest, verify the
+# attestations, and only then publish. The `publish` job is the only one that can write to the
+# repository, and it runs only for a pushed `core-v*` tag.
+#
+# Dry run: no tag, no Release, no registry. It runs every step and keeps the result as workflow
+# artefacts. GitHub only dispatches a workflow file that exists on the default branch, so until
+# this file is on `main` a dry run starts from a push to a `build/**` branch whose head commit
+# message contains `[release-dry-run]`; afterwards also from "Run workflow" with a
+# `core-v<version>-dryrun` tag name (a name only: nothing creates the tag).
+on:
+  push:
+    tags: ['core-v*']
+    branches: ['build/**']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'A dry-run tag name, core-v<workspace version>-dryrun (it is never created)'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: never
+
+jobs:
+  plan:
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[release-dry-run]')
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.p.outputs.tag }}
+      version: ${{ steps.p.outputs.version }}
+      dry_run: ${{ steps.p.outputs.dry_run }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - id: p
+        env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/tags/*) tag=$GITHUB_REF_NAME ;;
+            workflow_dispatch:*) tag=$INPUT_TAG ;;
+            *) tag="core-v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)-dryrun" ;;
+          esac
+          # Only a pushed tag can be a release; a dispatch or a branch push is always a dry run.
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/tags/*) ;;
+            *) case "$tag" in *-dryrun) ;; *) echo "::error::$tag: a dispatch or branch run needs a core-v<version>-dryrun tag name"; exit 1 ;; esac ;;
+          esac
+          cargo run --locked --quiet -p xtask -- release plan --tag "$tag" | tee -a "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: A release tag sits on main
+        if: steps.p.outputs.dry_run == 'false'
+        run: |
+          git fetch --no-tags origin main
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$GITHUB_REF_NAME is not on main"; exit 1; }
+      # A core patch reproduces the previous sealed core's goldens byte for byte; a minor needs a
+      # signed-off drift report (ADR 0008). With no earlier sealed core, as today, it says so.
+      - name: Patch rule
+        run: cargo run --locked --quiet -p xtask -- release check-patch --version "${{ steps.p.outputs.version }}"
+      - name: The goldens are there for every target and still unsealed
+        run: |
+          v=${{ steps.p.outputs.version }}
+          for t in linux-x86_64-v3 linux-arm64-v8.2 macos-arm64; do
+            m=spec/conformance/goldens/$v/$t/MANIFEST.json
+            test -f "$m" || { echo "::error::no goldens for $v on $t (bless them in CI first)"; exit 1; }
+            grep -q '"released": false' "$m" || { echo "::error::$v/$t is already sealed: the release seals, nothing else does"; exit 1; }
+          done
+
+  # Licences: cargo-deny fails on a dependency with no licence entry (shown red on a throwaway
+  # crate too); cargo-about writes the Rust section of THIRD_PARTY_NOTICES.
+  rust-notices:
+    needs: plan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: cargo-deny 0.22.3 and cargo-about 0.9.3 (checksums pinned)
+        run: |
+          .github/scripts/install-tool.sh https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c "$RUNNER_TEMP/tools"
+          .github/scripts/install-tool.sh https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4 "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - run: cargo-deny --manifest-path Cargo.toml check licenses
+      - run: .github/scripts/deny-red.sh "$RUNNER_TEMP/tools/cargo-deny" "$PWD/deny.toml"
+      - run: cargo-about generate --config about.toml --manifest-path core/whisper-cdylib/Cargo.toml core/notices/about.hbs > rust-notices.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rust-notices
+          path: rust-notices.md
+          if-no-files-found: error
+
+  # The release artefacts, one set per target, in the toolchain that ships (ADR 0005). Caches
+  # are the ones ci.yml's linux-release and macos-release jobs fill (same keys and paths).
+  build:
+    name: build (${{ matrix.target }})
+    needs: [plan, rust-notices]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x86_64-v3, runner: ubuntu-24.04, arch: x86_64, platform: linux, manylinux: "sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7" }
+          - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm, arch: aarch64, platform: linux, manylinux: "sha256:1f465d74b21124b939ef162897c89b92d97d287e3e82480618edd5a9ae5126a6" }
+          - { target: macos-arm64, runner: macos-15, arch: arm64, platform: macos, manylinux: "" }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/engine
+            ~/.cache/sussurrante-whisper/libomp
+          key: release-sources-${{ hashFiles('core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/sussurrante-whisper/models
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - if: matrix.platform == 'linux'
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ${{ runner.temp }}/cargo
+            ${{ runner.temp }}/rustup
+            ${{ runner.temp }}/cargo-alma
+            ${{ runner.temp }}/rustup-alma
+            target-manylinux
+            target-alma
+          key: manylinux-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          restore-keys: manylinux-${{ matrix.arch }}-
+      - if: matrix.platform == 'macos'
+        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: macos-release-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+      - name: Build in manylinux_2_28
+        if: matrix.platform == 'linux'
+        run: |
+          mkdir -p "$HOME/.cache/sussurrante-whisper" "${{ runner.temp }}/cargo" "${{ runner.temp }}/rustup"
+          docker run --rm \
+            -v "$PWD":/w \
+            -v "$HOME/.cache/sussurrante-whisper":/root/.cache/sussurrante-whisper \
+            -v "${{ runner.temp }}/cargo":/root/.cargo \
+            -v "${{ runner.temp }}/rustup":/root/.rustup \
+            quay.io/pypa/manylinux_2_28_${{ matrix.arch }}@${{ matrix.manylinux }} bash /w/.github/scripts/release-build-linux.sh
+          sudo chown -R "$USER" . "$HOME/.cache/sussurrante-whisper" "${{ runner.temp }}/cargo" "${{ runner.temp }}/rustup"
+      - name: Build on macOS
+        if: matrix.platform == 'macos'
+        run: .github/scripts/release-build-macos.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: rust-notices
+          path: notices-in
+      - name: Notices and the two archives
+        run: .github/scripts/release-package.sh "${{ matrix.target }}" "${{ matrix.platform }}" "${{ needs.plan.outputs.version }}" "$PWD/stage" "$PWD/notices-in/rust-notices.md" "$PWD/dist"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: archives-${{ matrix.target }}
+          path: dist/
+          if-no-files-found: error
+      # The reference driver only seals (it is never shipped), so it travels as its own artefact.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: driver-${{ matrix.target }}
+          path: stage/reference_driver
+          if-no-files-found: error
+
+  # Conformance on the exact release artefacts, on each target's own runner: the archives are
+  # checked against their checksums, unpacked, and then the shipped CLI, the shipped cdylib
+  # (through the PHP driver and the FFI adapter) and the static archive (linked into the
+  # reference driver, the consumer route of #39) are judged against the target's goldens.
+  conformance:
+    name: conformance (${{ matrix.target }})
+    needs: [plan, build]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x86_64-v3, runner: ubuntu-24.04, platform: linux }
+          - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm, platform: linux }
+          - { target: macos-arm64, runner: macos-15, platform: macos }
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/engine
+            ~/.cache/sussurrante-whisper/libomp
+          key: release-sources-${{ hashFiles('core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/models
+            ~/.cache/sussurrante-whisper/fixtures
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: archives-${{ matrix.target }}
+          path: dist
+      - name: The archives are the ones that were built
+        working-directory: dist
+        run: shasum -a 256 -c "SHA256SUMS-${{ matrix.target }}"
+      - name: Unpack both archives
+        run: |
+          mkdir core-dir static-dir
+          tar -xzf "dist/sussurrante-whisper-core-$VERSION-${{ matrix.target }}.tar.gz" -C core-dir
+          tar -xzf "dist/sussurrante-whisper-core-$VERSION-${{ matrix.target }}-static.tar.gz" -C static-dir
+          ls -l core-dir static-dir
+          core-dir/sussurrante-whisper info
+      - if: matrix.platform == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -1 | grep -q 'version 6.1.1-3ubuntu5'
+      - if: matrix.platform == 'macos'
+        run: brew install ffmpeg
+      - run: cargo xtask core fetch --model tiny
+      - name: The shipped CLI
+        run: cargo xtask conformance cli --cli core-dir/sussurrante-whisper
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.5"
+          extensions: ffi
+          ini-values: ffi.enable=1
+          tools: composer
+      - run: composer install --no-interaction --prefer-dist
+        working-directory: php
+      - name: The shipped cdylib, through the PHP driver (FFI adapter)
+        run: cargo xtask conformance php --core-dir "$PWD/core-dir"
+      - name: The static archive, linked into the reference driver
+        env:
+          SUSSURRANTE_WHISPER_LIB_PATH: ${{ github.workspace }}/static-dir
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target-static
+        run: cargo xtask conformance core --check
+
+  # Sealing is a release step: the reference driver (this target's, built in the build job)
+  # seals a scratch copy of the goldens, and the sealed copy is re-verified by regenerating
+  # every golden. Nothing in the checkout is touched; the sealed manifests are an artefact,
+  # which `cargo xtask release apply-seal` commits after the release.
+  seal:
+    name: seal (${{ matrix.target }})
+    needs: [plan, conformance]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x86_64-v3, runner: ubuntu-24.04 }
+          - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm }
+          - { target: macos-arm64, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/engine
+            ~/.cache/sussurrante-whisper/libomp
+          key: release-sources-${{ hashFiles('core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/models
+            ~/.cache/sussurrante-whisper/fixtures
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: driver-${{ matrix.target }}
+          path: driver
+      - run: cargo xtask core fetch --model tiny
+      - name: Seal a scratch copy and verify it by regeneration
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          chmod +x driver/reference_driver
+          d=$PWD/driver/reference_driver
+          s=$RUNNER_TEMP/seal
+          mkdir -p "$s" && cp -r spec/conformance/goldens "$s/goldens"
+          common=(--cases spec/conformance/cases --fixtures spec/conformance/fixtures --registry spec/registry.json)
+          "$d" "${common[@]}" --goldens-root "$s/goldens" --seal
+          grep -q '"released": true' "$s/goldens/$VERSION/$TARGET/MANIFEST.json"
+          # The sealed copy refuses to be blessed or sealed again...
+          if "$d" "${common[@]}" --goldens-root "$s/goldens" --bless; then echo "a sealed directory was re-blessed"; exit 1; fi
+          # ...and regenerating every golden on this target reproduces its sealed bytes.
+          "$d" "${common[@]}" --goldens-root "$s/goldens" --check
+          mkdir -p "bundle/$TARGET" && cp "$s/goldens/$VERSION/$TARGET/MANIFEST.json" "bundle/$TARGET/"
+          # Nothing in the checkout sealed.
+          git diff --exit-code -- spec/
+          test -z "$(git status --porcelain -- spec/)"
+          grep -q '"released": false' "spec/conformance/goldens/$VERSION/$TARGET/MANIFEST.json"
+      # Dry run only: what the patch rule does with real goldens. The sealed scratch copy stands
+      # for the previous core, a freshly blessed set for the patch after it.
+      - name: Rehearse the patch rule on this target
+        if: needs.plan.outputs.dry_run == 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          d=$PWD/driver/reference_driver
+          common=(--cases spec/conformance/cases --fixtures spec/conformance/fixtures --registry spec/registry.json)
+          s=$RUNNER_TEMP/seal; r=$RUNNER_TEMP/regen; m=$RUNNER_TEMP/merged
+          mkdir -p "$r" && cp -r spec/conformance/goldens "$r/goldens" && rm -rf "$r/goldens/$VERSION/$TARGET"
+          "$d" "${common[@]}" --goldens-root "$r/goldens" --bless
+          IFS=. read -r a b c <<< "$VERSION"; next="$a.$b.$((c+1))"
+          mkdir -p "$m/$VERSION" "$m/$next"
+          cp -r "$s/goldens/$VERSION/$TARGET" "$m/$VERSION/$TARGET"
+          cp -r "$r/goldens/$VERSION/$TARGET" "$m/$next/$TARGET"
+          cargo xtask release check-patch --goldens-root "$m" --version "$next" --drift-dir "$RUNNER_TEMP/none" | tee patch.txt
+          grep -q 'byte for byte' patch.txt
+          # The same check goes red on one changed byte.
+          g=$(ls "$m/$next/$TARGET"/*.json | grep -v MANIFEST | head -1)
+          printf ' ' >> "$g"
+          if cargo xtask release check-patch --goldens-root "$m" --version "$next" --drift-dir "$RUNNER_TEMP/none"; then echo "a changed golden passed the patch rule"; exit 1; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sealed-${{ matrix.target }}
+          path: bundle/
+          if-no-files-found: error
+
+  # All three targets sealed, merged, verified (hashes, every target, no tag needed on the
+  # scratch copy) and kept as the `sealed-goldens` bundle.
+  sealed-verify:
+    needs: [plan, seal]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: sealed-*
+          merge-multiple: true
+          path: sealed-goldens
+      - run: |
+          find sealed-goldens -type f | sort
+          mkdir scratch && cp -r spec/conformance/goldens scratch/goldens
+          cargo run --locked --quiet -p xtask -- release apply-seal --goldens-root scratch/goldens --bundle sealed-goldens
+          cargo run --locked --quiet -p xtask -- release check-seals --goldens-root scratch/goldens --allow-untagged
+          # The tree itself is as it was: no sealed directory, nothing to commit.
+          git diff --exit-code -- spec/
+          cargo run --locked --quiet -p xtask -- release check-seals --git-dir .
+      - run: tar -czf "sealed-goldens-${{ needs.plan.outputs.version }}.tar.gz" -C sealed-goldens .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sealed-goldens
+          path: sealed-goldens-${{ needs.plan.outputs.version }}.tar.gz
+          if-no-files-found: error
+
+  # The pin file, generated from the archives that were just built and tested; never written
+  # by hand. `--check` then confirms the written file is exactly what the archives say.
+  pin:
+    needs: [plan, conformance, sealed-verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: archives-*
+          merge-multiple: true
+          path: dist
+      - run: |
+          cd dist
+          cat SHA256SUMS-* | sort -k2 > SHA256SUMS
+          rm SHA256SUMS-*
+          sha256sum -c SHA256SUMS
+          cd ..
+          args=(--dir dist --version "${{ needs.plan.outputs.version }}" --tag "${{ needs.plan.outputs.tag }}" --repository "$GITHUB_REPOSITORY" --goldens-root spec/conformance/goldens --out dist/core-pin.json)
+          cargo run --locked --quiet -p xtask -- release pin-file "${args[@]}"
+          cargo run --locked --quiet -p xtask -- release pin-file "${args[@]}" --check
+          cat dist/core-pin.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-files
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS
+            dist/core-pin.json
+          if-no-files-found: error
+
+  # Build-provenance attestations for the archives, only once everything above passed. For a
+  # public repository these are recorded in the public Sigstore transparency log, permanently,
+  # dry run included (the report to the maintainer says so).
+  attest:
+    needs: [plan, pin]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: 'dist/*.tar.gz'
+
+  verify-attestations:
+    needs: [plan, attest]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      attestations: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: dist
+      - name: gh attestation verify, on every archive
+        run: |
+          gh --version | head -1
+          for f in dist/*.tar.gz; do
+            echo "== $f"
+            ok=0
+            for i in 1 2 3 4 5 6; do
+              if gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" \
+                  --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                  --source-ref "$GITHUB_REF" 2>&1 | tee -a attestation-verify.txt; then ok=1; break; fi
+              echo "attestation not visible yet; retry $i"; sleep 20
+            done
+            [ "$ok" = 1 ] || { echo "::error::$f: no attestation gh accepts"; exit 1; }
+          done
+      - name: A changed archive is refused
+        run: |
+          cp "$(ls dist/*-static.tar.gz | head -1)" tampered.tar.gz
+          printf x >> tampered.tar.gz
+          if gh attestation verify tampered.tar.gz --repo "$GITHUB_REPOSITORY" 2>&1 | tee -a attestation-verify.txt; then
+            echo "::error::a tampered archive was accepted"; exit 1
+          fi
+          echo "refused, as it must be"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: attestation-verify
+          path: attestation-verify.txt
+
+  # Dry run: everything the publish job checks, and the command it would run, with a token that
+  # cannot write. Nothing is created.
+  rehearsal:
+    if: needs.plan.outputs.dry_run == 'true'
+    needs: [plan, verify-attestations, sealed-verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sealed-goldens
+          path: dist
+      - run: DRY_RUN=1 .github/scripts/publish-release.sh "${{ needs.plan.outputs.tag }}" "${{ needs.plan.outputs.version }}" dist
+
+  # The only job that can write to the repository, and it runs only for a pushed core-v* tag
+  # (which the tag ruleset leaves to the maintainer) that is not a dry-run tag.
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/core-v') && needs.plan.outputs.dry_run == 'false'
+    needs: [plan, verify-attestations, sealed-verify]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: sealed-goldens
+          path: dist
+      - run: .github/scripts/publish-release.sh "${{ needs.plan.outputs.tag }}" "${{ needs.plan.outputs.version }}" dist

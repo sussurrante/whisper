@@ -88,6 +88,35 @@ jobs:
       - run: git fetch --no-tags origin main
       - run: cargo xtask conformance sealed
 
+  # The release rules that need no engine (#40): a core patch reproduces the previous sealed
+  # core's goldens byte for byte (a minor needs a signed-off drift report); nothing is sealed
+  # unless its `core-v<version>` release tag exists, all targets of a sealed version are sealed
+  # and sealed goldens match their manifest. Today nothing is sealed (0.0.0 is not released).
+  release-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - run: cargo test --locked -p xtask --test release_plan --test release_patch --test release_seals --test release_apply_seal --test release_drift --test release_archives --test release_notices
+      - run: cargo xtask release check-patch
+      - run: cargo xtask release check-seals
+
+  # Licences (#40): cargo-deny fails on a dependency with no licence entry, shown red on a
+  # throwaway crate, and cargo-about must be able to write the Rust notices (the same accepted
+  # list). Both tools are pinned by version and checksum.
+  licenses:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: |
+          .github/scripts/install-tool.sh https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c "$RUNNER_TEMP/tools"
+          .github/scripts/install-tool.sh https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4 "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - run: cargo-deny --manifest-path Cargo.toml check licenses
+      - run: .github/scripts/deny-red.sh "$RUNNER_TEMP/tools/cargo-deny" "$PWD/deny.toml"
+      - run: cargo-about generate --config about.toml --manifest-path core/whisper-cdylib/Cargo.toml core/notices/about.hbs > rust-notices.md
+
   # The Native core on each v1 target (#32, #38): whisper.cpp built at the target's explicit ISA
   # baseline, then every test, including the model-backed ones, which are `#[ignore]`d locally.
   # Goldens are per target: where a target has none yet, the job blesses them with

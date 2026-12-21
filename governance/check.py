@@ -103,6 +103,66 @@ if closer_doc:
         check(copy.exists() and copy.read_text() == closer.read_text(),
               f"{pkg}/.github/workflows/close-prs.yml must be an identical copy of the governance one")
 
+# --- Release workflow and tag ruleset (#40) ------------------------------
+import json
+import re
+
+rel_path = ROOT / ".github" / "workflows" / "release.yml"
+rel = load(rel_path)
+if rel:
+    text = rel_path.read_text()
+    triggers = on_block(rel) or {}
+    check("workflow_dispatch" in triggers, "release.yml: needs workflow_dispatch for dry runs")
+    check("core-v*" in (triggers.get("push") or {}).get("tags", []), "release.yml: must trigger on pushed core-v* tags")
+    check("pull_request" not in triggers and "pull_request_target" not in triggers,
+          "release.yml: must not run from pull requests")
+    check((rel.get("permissions") or {}) == {"contents": "read"}, "release.yml: top-level permissions must be contents: read only")
+    jobs = rel.get("jobs", {})
+    writers = [n for n, j in jobs.items() if (j.get("permissions") or {}).get("contents") == "write"]
+    check(writers == ["publish"], f"release.yml: only `publish` may have contents: write, found {writers}")
+    oidc = [n for n, j in jobs.items() if "id-token" in (j.get("permissions") or {})]
+    check(oidc == ["attest"], f"release.yml: only `attest` may have id-token, found {oidc}")
+    cond = (jobs.get("publish", {}).get("if") or "").replace(" ", "")
+    check("github.event_name=='push'" in cond and "startsWith(github.ref,'refs/tags/core-v')" in cond
+          and "dry_run=='false'" in cond,
+          "release.yml: publish must run only for a pushed core-v* tag that is not a dry run")
+    check("DRY_RUN=1" in (jobs.get("rehearsal", {}).get("steps", [{}])[-1].get("run") or ""),
+          "release.yml: the rehearsal must run publish-release.sh with DRY_RUN=1")
+    check((jobs.get("rehearsal", {}).get("permissions") or {}) == {"contents": "read"},
+          "release.yml: the rehearsal must not be able to write")
+    for line in text.splitlines():
+        m = re.search(r"uses:\s*(\S+)", line)
+        if m and not m.group(1).startswith("./"):
+            check(re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", m.group(1)),
+                  f"release.yml: action not pinned by commit SHA: {m.group(1)}")
+    for banned in ("git tag", "git push", "gh release", "npm publish", "cargo publish"):
+        check(banned not in text, f"release.yml: must not contain '{banned}' (publishing lives in publish-release.sh)")
+    needs_order = ["build", "conformance", "seal", "sealed-verify", "pin", "attest", "verify-attestations"]
+    for before, after in zip(needs_order, needs_order[1:]):
+        check(before in str(jobs.get(after, {}).get("needs")) or after == "pin",
+              f"release.yml: {after} must come after {before}")
+    check("conformance" in str(jobs.get("pin", {}).get("needs")), "release.yml: the pin file needs conformance first")
+    check("conformance" in str(jobs.get("seal", {}).get("needs")), "release.yml: sealing needs conformance first")
+    check("pin" in str(jobs.get("attest", {}).get("needs")), "release.yml: attest needs the pin job")
+    check("verify-attestations" in str(jobs.get("publish", {}).get("needs")), "release.yml: publish needs the attestations verified")
+
+pub = ROOT / ".github" / "scripts" / "publish-release.sh"
+check(pub.exists() and "DRY_RUN" in pub.read_text(), "publish-release.sh: missing or without a DRY_RUN mode")
+
+ruleset = GOV / "rulesets" / "release-tags.json"
+if ruleset.exists():
+    rs = json.loads(ruleset.read_text())
+    check(rs.get("target") == "tag", "release-tags.json: target must be tag")
+    inc = set(rs.get("conditions", {}).get("ref_name", {}).get("include", []))
+    for ref in ("refs/tags/core-v*", "refs/tags/php-v*", "refs/tags/laravel-v*", "refs/tags/go/v*"):
+        check(ref in inc, f"release-tags.json: must restrict {ref}")
+    kinds = {r.get("type") for r in rs.get("rules", [])}
+    for kind in ("creation", "update", "deletion"):
+        check(kind in kinds, f"release-tags.json: needs the {kind} rule")
+    check(rs.get("bypass_actors"), "release-tags.json: the maintainer needs a bypass, or no one can tag")
+else:
+    failures.append("governance/rulesets/release-tags.json: missing")
+
 # --- Dependabot ----------------------------------------------------------
 dep = load(ROOT / ".github" / "dependabot.yml")
 if dep:

@@ -199,17 +199,26 @@ pub fn sealed(base: Option<String>) -> Result<(), String> {
 /// against the core's goldens. `PHP` names the binary (it needs ext-ffi; default `php`).
 /// TEMPORARY until core install (#42): the driver is pointed at `target/debug` through
 /// `SUSSURRANTE_WHISPER_CORE_DIR`.
-pub fn php() -> Result<(), String> {
+///
+/// With `core_dir` (the release workflow, #40) nothing is built: the cdylib in that directory,
+/// the one unpacked from the shared archive, is what the driver loads, and the goldens
+/// directory is the one the archive's own CLI reports (`info`).
+pub fn php(core_dir: Option<PathBuf>) -> Result<(), String> {
     let root = crate::root::find_root()?;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-    let status = Command::new(&cargo)
-        .current_dir(&root)
-        .args(["build", "--locked", "-p", "sussurrante-whisper-cdylib"])
-        .status()
-        .map_err(|e| e.to_string())?;
-    if !status.success() {
-        return Err("building the cdylib failed".into());
+    if core_dir.is_none() {
+        let status = Command::new(&cargo)
+            .current_dir(&root)
+            .args(["build", "--locked", "-p", "sussurrante-whisper-cdylib"])
+            .status()
+            .map_err(|e| e.to_string())?;
+        if !status.success() {
+            return Err("building the cdylib failed".into());
+        }
     }
+    let lib_dir = core_dir
+        .clone()
+        .unwrap_or_else(|| root.join("target/debug"));
     let php_dir = root.join("php");
     if !php_dir.join("vendor/autoload.php").is_file() {
         return Err("php/vendor is missing: run `composer install` in php/".into());
@@ -261,7 +270,7 @@ pub fn php() -> Result<(), String> {
     scrub_openmp(&mut php_cmd);
     let status = php_cmd
         .current_dir(&root)
-        .env("SUSSURRANTE_WHISPER_CORE_DIR", root.join("target/debug"))
+        .env("SUSSURRANTE_WHISPER_CORE_DIR", &lib_dir)
         .arg(php_dir.join("tests/conformance/driver.php"))
         .arg("--cases")
         .arg(spec_dir(&root).join("cases"))
@@ -281,13 +290,18 @@ pub fn php() -> Result<(), String> {
                 .into(),
         );
     }
-    let dir = driver(&root, &["--print-goldens-dir"])
-        .output()
-        .map_err(|e| e.to_string())?;
-    if !dir.status.success() {
-        return Err("the reference driver could not name the goldens directory".into());
-    }
-    let goldens = PathBuf::from(String::from_utf8_lossy(&dir.stdout).trim());
+    let goldens = match &core_dir {
+        Some(d) => artefact_goldens(&root, &d.join("sussurrante-whisper"))?,
+        None => {
+            let dir = driver(&root, &["--print-goldens-dir"])
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !dir.status.success() {
+                return Err("the reference driver could not name the goldens directory".into());
+            }
+            PathBuf::from(String::from_utf8_lossy(&dir.stdout).trim())
+        }
+    };
     let lines = fs::read_to_string(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let evidence = Evidence {
         registry,
@@ -295,6 +309,80 @@ pub fn php() -> Result<(), String> {
         mirror_log: mirror.log(),
     };
     let report = judge_with(&cases, &goldens, "php", &lines, Some(&evidence));
+    print!("{}", report.render());
+    if report.failures() == 0 {
+        Ok(())
+    } else {
+        Err(format!("{} case(s) failed", report.failures()))
+    }
+}
+
+/// The goldens directory of the Native core a CLI binary is: its own `info` names the core
+/// version and the target, so the release workflow judges an artefact by what it says it is,
+/// with no reference driver (and so no engine build) involved.
+fn artefact_goldens(root: &Path, cli: &Path) -> Result<PathBuf, String> {
+    let o = Command::new(cli)
+        .arg("info")
+        .output()
+        .map_err(|e| format!("{}: {e}", cli.display()))?;
+    if !o.status.success() {
+        return Err(format!("{} info failed", cli.display()));
+    }
+    let info: serde_json::Value =
+        serde_json::from_slice(&o.stdout).map_err(|e| format!("info: {e}"))?;
+    match (info["core_version"].as_str(), info["target"].as_str()) {
+        (Some(v), Some(t)) => Ok(spec_dir(root).join("goldens").join(v).join(t)),
+        _ => Err("info has no core_version and target".into()),
+    }
+}
+
+/// `conformance cli`: the shipped CLI itself through the `cli_driver`, judged against the
+/// goldens of the core version and target it reports (#40: conformance on the exact artefact).
+pub fn cli(cli: &Path) -> Result<(), String> {
+    let root = crate::root::find_root()?;
+    let cli = cli
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", cli.display()))?;
+    let out = root.join("target/conformance/cli.jsonl");
+    let mut c = match std::env::var_os("SUSSURRANTE_WHISPER_CLI_DRIVER") {
+        Some(bin) => Command::new(bin),
+        None => {
+            let mut c = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+            c.args([
+                "run",
+                "--locked",
+                "--quiet",
+                "-p",
+                "sussurrante-whisper-conformance",
+                "--bin",
+                "cli_driver",
+                "--",
+            ]);
+            c
+        }
+    };
+    scrub_openmp(&mut c);
+    let status = c
+        .current_dir(&root)
+        .arg("--cli")
+        .arg(&cli)
+        .arg("--cases")
+        .arg(spec_dir(&root).join("cases"))
+        .arg("--fixtures")
+        .arg(spec_dir(&root).join("fixtures"))
+        .arg("--registry")
+        .arg(root.join("spec/registry.json"))
+        .arg("--out")
+        .arg(&out)
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err("the CLI driver failed".into());
+    }
+    let goldens = artefact_goldens(&root, &cli)?;
+    let cases = load_cases(&spec_dir(&root).join("cases"))?;
+    let lines = fs::read_to_string(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let report = judge(&cases, &goldens, "cli", &lines);
     print!("{}", report.render());
     if report.failures() == 0 {
         Ok(())

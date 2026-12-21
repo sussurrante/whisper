@@ -9,6 +9,7 @@ mod fetch;
 #[path = "../../whisper-sys/partial_link.rs"]
 mod partial_link;
 mod registry;
+mod release;
 mod root;
 mod spec;
 mod static_object;
@@ -49,6 +50,11 @@ enum Command {
     Mirror {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
+    },
+    /// The Native core release pipeline's tooling (the workflow only runs it)
+    Release {
+        #[command(subcommand)]
+        task: release::ReleaseTask,
     },
     /// Keep copies of `registry.json` identical to `spec/registry.json`
     Registry {
@@ -121,7 +127,18 @@ enum ConformanceTask {
         check: bool,
     },
     /// The PHP Whisper SDK's conformance driver over the FFI adapter (`PHP` names a binary with ext-ffi)
-    Php,
+    Php {
+        /// Use the cdylib in this directory (the shared archive, unpacked) instead of building one;
+        /// the goldens are those of the core its `sussurrante-whisper info` reports
+        #[arg(long)]
+        core_dir: Option<PathBuf>,
+    },
+    /// The shipped CLI binary itself, through the process adapter's file-only surface
+    Cli {
+        /// The `sussurrante-whisper` binary (from the shared archive)
+        #[arg(long)]
+        cli: PathBuf,
+    },
     /// The Laravel provider (no driver; its smoke test is separate)
     Laravel,
     /// The Rust crate's conformance driver (not implemented yet)
@@ -212,6 +229,7 @@ fn finish(what: &str, result: Result<(), String>) -> ExitCode {
 fn main() -> ExitCode {
     let what = match Cli::parse().command {
         Command::Registry { task } => return run_registry(task),
+        Command::Release { task } => return finish("release", release::run(task)),
         Command::Spec { task } => return run_spec(task),
         Command::Core {
             task: CoreTask::Fetch { check, models },
@@ -267,7 +285,12 @@ fn main() -> ExitCode {
             ConformanceTask::Fixtures { check } => {
                 return finish("conformance fixtures", conformance::fixtures(check))
             }
-            ConformanceTask::Php => return finish("conformance php", conformance::php()),
+            ConformanceTask::Php { core_dir } => {
+                return finish("conformance php", conformance::php(core_dir))
+            }
+            ConformanceTask::Cli { cli } => {
+                return finish("conformance cli", conformance::cli(&cli))
+            }
             ConformanceTask::Laravel => "conformance laravel".to_string(),
             ConformanceTask::Rust => "conformance rust".to_string(),
             ConformanceTask::Go => "conformance go".to_string(),

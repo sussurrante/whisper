@@ -7,12 +7,14 @@ Everything here is staged in the monorepo; nothing has been created or changed o
 | `dot-github/` | root of the new `sussurrante/.github` repo | `SECURITY.md`, `CODE_OF_CONDUCT.md` (Contributor Covenant 3.0), `ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md` |
 | `split-repos/.github/workflows/close-prs.yml` | source of truth for the split repos' auto-close | already copied to `php/.github/workflows/` and `laravel/.github/workflows/`, so the split carries it (see below) |
 | `../.github/workflows/split.yml` | stays in the monorepo | subtree split to the split repos; no-op until set up |
+| `rulesets/release-tags.json` | the repo's tag ruleset (Settings, Rules, Rulesets, New tag ruleset, Import) | only the maintainer creates `core-v*`, `php-v*`, `laravel-v*` and `go/v*` tags (#40); `check.py` also asserts that only `release.yml`'s `publish` job can write |
 | `../.github/dependabot.yml` | stays in the monorepo | monthly, grouped; Symphonia and rubato get their own PRs; uses only existing labels (`core`, `php`, `laravel`) |
 
 The org's default issue forms apply to a repo only if it has no `ISSUE_TEMPLATE/` of its own. The monorepo has none, so it picks these up once `sussurrante/.github` is public.
 
 ## Maintainer checklist
 
+- [ ] Import `rulesets/release-tags.json` as a tag ruleset on the monorepo (not created through the API by the build): it blocks creating, updating and deleting the four tag families for everyone but the repository admin role. Check it by trying to push `core-v0.0.0-ruleset-test` as a non-admin (it must be refused), and delete nothing.
 - [ ] Create `sussurrante/.github` (public) and copy the contents of `dot-github/` to its root.
 - [ ] Choose the code-of-conduct alias (a project address, never a personal one), make the mailbox work, and replace the `TODO(maintainer)` in `CODE_OF_CONDUCT.md`. Then drop the `TODO(maintainer)` assertion from `governance/check.py`, which requires the marker today.
 - [ ] Create `sussurrante/whisper-php` and `sussurrante/whisper-laravel` (public, empty, no README).
