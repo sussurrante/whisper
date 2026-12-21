@@ -97,7 +97,8 @@ jobs:
         include:
           - { target: linux-x86_64-v3, runner: ubuntu-24.04, php: "8.6", ffmpeg: present, memory: true }
           - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm, php: "8.6", ffmpeg: present, memory: true }
-          - { target: macos-arm64, runner: macos-15, php: "8.6", ffmpeg: present, memory: true }
+          # The RSS checks read /proc: on macOS they would only skip.
+          - { target: macos-arm64, runner: macos-15, php: "8.6", ffmpeg: present, memory: false }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
@@ -159,13 +160,20 @@ jobs:
         working-directory: php
       # A hit on the caches `core` filled makes this a verification only.
       - run: php-core/xtask core fetch
+      # A real filesystem smaller than the test model, for `insufficient_disk_space` (DownloadTest).
+      - name: A small filesystem
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$RUNNER_TEMP/small-fs"
+          sudo mount -t tmpfs -o size=256k,mode=1777 tmpfs "$RUNNER_TEMP/small-fs"
+          echo "SUSSURRANTE_WHISPER_TEST_SMALL_FS=$RUNNER_TEMP/small-fs" >> "$GITHUB_ENV"
       - name: PHPUnit
         working-directory: php
         env:
           SUSSURRANTE_WHISPER_CORE_DIR: ${{ github.workspace }}/php-core
           SUSSURRANTE_WHISPER_MIRROR_BIN: ${{ github.workspace }}/php-core/mirror
         run: |
-          if [ "${{ matrix.memory }}" = true ]; then composer test; else composer test:fast; fi
+          if [ "${{ matrix.memory }}" = true ]; then composer test -- --display-skipped; else composer test:fast -- --display-skipped; fi
       - name: Conformance through the FFI adapter
         run: |
           set -o pipefail
