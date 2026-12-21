@@ -58,6 +58,25 @@ fn version_tags(objdump_t: &str) -> Vec<String> {
         .collect()
 }
 
+/// OpenMP runtime symbols *defined* in the dynamic symbol table (`objdump -T`): in an executable
+/// or a library they interpose over another library's libgomp (ADR 0004, ADR 0006).
+fn exported_openmp(objdump_t: &str) -> Vec<String> {
+    let mut names: Vec<String> = objdump_t
+        .lines()
+        .filter(|l| !l.contains("*UND*"))
+        .filter_map(|l| l.split_whitespace().last())
+        .filter(|n| {
+            ["GOMP_", "omp_", "ompt_", "kmp", "__kmp"]
+                .iter()
+                .any(|p| n.starts_with(p))
+        })
+        .map(String::from)
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
 /// Everything wrong with a binary, given its `readelf -d` and `objdump -T` output.
 pub fn problems(readelf_d: &str, objdump_t: &str, floor: Version) -> Vec<String> {
     let mut out = Vec::new();
@@ -85,6 +104,13 @@ pub fn problems(readelf_d: &str, objdump_t: &str, floor: Version) -> Vec<String>
         } else if tag.starts_with("GLIBCXX_") || tag.starts_with("CXXABI_") {
             out.push(format!("{tag}: libstdc++ must be linked statically"));
         }
+    }
+    let captured = exported_openmp(objdump_t);
+    if !captured.is_empty() {
+        out.push(format!(
+            "exports OpenMP symbols, which would capture another library's GOMP_* calls: {}",
+            captured.join(", ")
+        ));
     }
     if let Some(h) = highest.filter(|h| *h > floor) {
         out.push(format!(
@@ -195,6 +221,26 @@ mod tests {
         assert_eq!(p.len(), 1, "{p:?}");
         assert!(p[0].contains("GLIBC_ABI_DT_RELR"), "{p:?}");
         assert!(problems(READELF, "(GLIBC_PRIVATE) a\n(GLIBC_2.17) b\n", (2, 28)).is_empty());
+    }
+
+    #[test]
+    fn an_exported_openmp_symbol_fails_but_an_imported_one_is_not_this_checks_business() {
+        // A defined GOMP_* in the dynamic symbol table is what captures another library's calls
+        // (research/rust-static-link.md); a `*UND*` one is a different problem (NEEDED).
+        let t = "0000000000001000 g    DF .text  0000000000000010  Base  GOMP_parallel\n\
+                 0000000000002000 g    DF .text  0000000000000010  Base  omp_get_num_threads\n\
+                 0000000000003000 g    DF .text  0000000000000010  Base  __kmpc_fork_call\n\
+                 0000000000000000      DF *UND*  0000000000000000 (GLIBC_2.17) memcpy\n\
+                 0000000000000000      DF *UND*  0000000000000000  GOMP_barrier\n\
+                 0000000000004000 g    DF .text  0000000000000010  Base  wsp_info\n";
+        let p = problems(READELF, t, (2, 28));
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(
+            p[0].contains("GOMP_parallel")
+                && p[0].contains("omp_get_num_threads")
+                && p[0].contains("__kmpc_fork_call"),
+            "{p:?}"
+        );
     }
 
     #[test]

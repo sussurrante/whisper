@@ -336,4 +336,18 @@ size_t wsp_shim_profile_json(int n_threads, const char * language, const char * 
 #undef NN
 }
 
+/* Forwarders for the few whisper.cpp functions the Rust side calls. The partial link
+ * (ADR 0006) leaves only `wsp_shim_*` global, so a host that also links whisper.cpp (or
+ * whisper-rs) never meets a duplicate `whisper_*`: nothing of the engine's own is visible. */
+void wsp_shim_free(struct whisper_context * ctx) { whisper_free(ctx); }
+const char * wsp_shim_system_info(void) { return whisper_print_system_info(); }
+int wsp_shim_is_multilingual(struct whisper_context * ctx) { return whisper_is_multilingual(ctx); }
+int wsp_shim_n_segments(struct whisper_context * ctx) { return whisper_full_n_segments(ctx); }
+int64_t wsp_shim_segment_t0(struct whisper_context * ctx, int i) { return whisper_full_get_segment_t0(ctx, i); }
+int64_t wsp_shim_segment_t1(struct whisper_context * ctx, int i) { return whisper_full_get_segment_t1(ctx, i); }
+const char * wsp_shim_segment_text(struct whisper_context * ctx, int i) { return whisper_full_get_segment_text(ctx, i); }
+int wsp_shim_full_lang_id(struct whisper_context * ctx) { return whisper_full_lang_id(ctx); }
+const char * wsp_shim_lang_str(int id) { return whisper_lang_str(id); }
+int wsp_shim_lang_id(const char * lang) { return whisper_lang_id(lang); }
+
 } /* extern "C" */

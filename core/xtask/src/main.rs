@@ -6,9 +6,12 @@
 mod binary_check;
 mod conformance;
 mod fetch;
+#[path = "../../whisper-sys/partial_link.rs"]
+mod partial_link;
 mod registry;
 mod root;
 mod spec;
+mod static_object;
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -165,6 +168,26 @@ enum CoreTask {
         #[arg(required = true)]
         files: Vec<PathBuf>,
     },
+    /// Check the partially linked object `whisper-sys` builds (ADR 0006): only the shim's C
+    /// symbols global, no GOMP_* or C++ runtime symbol left to the final link
+    CheckStaticObject {
+        /// `wsp_inputs.txt` from whisper-sys's build output directory
+        #[arg(long)]
+        inputs: PathBuf,
+        /// `libwsp_engine.a`
+        archive: PathBuf,
+    },
+    /// Link the same inputs again, the shipped way or a deliberately wrong one (`no-localize`,
+    /// `no-libomp`, `no-runtime`), and check the result; exits 1 when the check finds a problem
+    RelinkStaticObject {
+        #[arg(long)]
+        inputs: PathBuf,
+        #[arg(long, default_value = "shipped")]
+        variant: String,
+        /// Scratch directory for the new object
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Fetch and verify the engine source, the `base` model and the fixture into the cache
     Fetch {
         /// Only verify what is already in the cache; download nothing
@@ -208,6 +231,27 @@ fn main() -> ExitCode {
             return finish(
                 "core check-linux-binary",
                 binary_check::run(&files, &glibc_floor),
+            )
+        }
+        Command::Core {
+            task: CoreTask::CheckStaticObject { inputs, archive },
+        } => {
+            return finish(
+                "core check-static-object",
+                static_object::check(&inputs, &archive),
+            )
+        }
+        Command::Core {
+            task:
+                CoreTask::RelinkStaticObject {
+                    inputs,
+                    variant,
+                    out,
+                },
+        } => {
+            return finish(
+                "core relink-static-object",
+                static_object::relink(&inputs, &variant, &out),
             )
         }
         Command::Core {

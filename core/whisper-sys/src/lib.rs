@@ -45,14 +45,14 @@ extern "C" {
         cap: usize,
     ) -> usize;
 
-    pub fn whisper_free(ctx: *mut whisper_context);
-    pub fn whisper_print_system_info() -> *const c_char;
-    pub fn whisper_is_multilingual(ctx: *mut whisper_context) -> c_int;
-    pub fn whisper_full_n_segments(ctx: *mut whisper_context) -> c_int;
-    pub fn whisper_full_get_segment_t0(ctx: *mut whisper_context, i: c_int) -> i64;
-    pub fn whisper_full_get_segment_t1(ctx: *mut whisper_context, i: c_int) -> i64;
-    pub fn whisper_full_get_segment_text(ctx: *mut whisper_context, i: c_int) -> *const c_char;
-    pub fn whisper_full_lang_id(ctx: *mut whisper_context) -> c_int;
-    pub fn whisper_lang_str(id: c_int) -> *const c_char;
-    pub fn whisper_lang_id(lang: *const c_char) -> c_int;
+    pub fn wsp_shim_free(ctx: *mut whisper_context);
+    pub fn wsp_shim_system_info() -> *const c_char;
+    pub fn wsp_shim_is_multilingual(ctx: *mut whisper_context) -> c_int;
+    pub fn wsp_shim_n_segments(ctx: *mut whisper_context) -> c_int;
+    pub fn wsp_shim_segment_t0(ctx: *mut whisper_context, i: c_int) -> i64;
+    pub fn wsp_shim_segment_t1(ctx: *mut whisper_context, i: c_int) -> i64;
+    pub fn wsp_shim_segment_text(ctx: *mut whisper_context, i: c_int) -> *const c_char;
+    pub fn wsp_shim_full_lang_id(ctx: *mut whisper_context) -> c_int;
+    pub fn wsp_shim_lang_str(id: c_int) -> *const c_char;
+    pub fn wsp_shim_lang_id(lang: *const c_char) -> c_int;
 }

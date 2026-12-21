@@ -143,7 +143,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: native-core-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          key: native-core-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
           restore-keys: native-core-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-
       # The External decoder (#35): the tests, the cases and the fixture check need ffmpeg.
       # Ubuntu 24.04 packages 6.1.1 on both architectures, the version the encoded fixtures were
@@ -222,8 +222,11 @@ jobs:
           path: |
             ${{ runner.temp }}/cargo
             ${{ runner.temp }}/rustup
+            ${{ runner.temp }}/cargo-alma
+            ${{ runner.temp }}/rustup-alma
             target-manylinux
-          key: manylinux-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+            target-alma
+          key: manylinux-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
           restore-keys: manylinux-${{ matrix.arch }}-
       - name: Build, floor and conformance in manylinux_2_28
         run: |
@@ -247,6 +250,40 @@ jobs:
             SUSSURRANTE_WHISPER_DRIVER="$PWD/target-manylinux/release/reference_driver" cargo xtask conformance core --check
           else
             echo "no goldens for ${{ matrix.target }} yet: the native-core job blesses them"
+          fi
+      # The partially linked object (#39, ADR 0006). In manylinux: the symbol check, the checker
+      # shown red on objects linked the wrong way, and no capture of another library's GOMP_*
+      # calls. Then the object is linked by a user's toolchain: almalinux:8, GCC 8.5, no C++
+      # compiler at all, a driver built from it and run next to the manylinux-built one.
+      - name: The partially linked object (symbol check, red cases, GOMP capture)
+        run: |
+          docker run --rm \
+            -v "$PWD":/w \
+            -v "$HOME/.cache/sussurrante-whisper":/root/.cache/sussurrante-whisper \
+            -v "${{ runner.temp }}/cargo":/root/.cargo \
+            -v "${{ runner.temp }}/rustup":/root/.rustup \
+            quay.io/pypa/manylinux_2_28_${{ matrix.arch }}@${{ matrix.manylinux }} bash /w/.github/scripts/static-object.sh
+          sudo chown -R "$USER" . "$HOME/.cache/sussurrante-whisper" "${{ runner.temp }}/cargo" "${{ runner.temp }}/rustup"
+      - name: Link the object with GCC 8 in almalinux:8 and run the driver there
+        run: |
+          mkdir -p "${{ runner.temp }}/cargo-alma" "${{ runner.temp }}/rustup-alma"
+          docker run --rm \
+            -v "$PWD":/w \
+            -v "$HOME/.cache/sussurrante-whisper":/root/.cache/sussurrante-whisper:ro \
+            -v "${{ runner.temp }}/cargo-alma":/root/.cargo \
+            -v "${{ runner.temp }}/rustup-alma":/root/.rustup \
+            almalinux:8@sha256:768bedc30fe0a536adb0a65d2eddb7caad364e514fbddd0ae9e026975f590342 bash /w/.github/scripts/static-object-alma.sh
+          sudo chown -R "$USER" . "${{ runner.temp }}/cargo-alma" "${{ runner.temp }}/rustup-alma"
+      - name: The GCC 8 driver is the manylinux driver (same glibc 2.28), meets the floor and the goldens
+        run: |
+          cargo xtask core check-linux-binary --glibc-floor 2.28 target-alma/release/reference_driver
+          # Same glibc, same inputs, a different linker driver: the Transcripts must not move.
+          python3 .github/scripts/compare-glibc-runs.py alma-manylinux.jsonl alma-static.jsonl | tee alma-compare.txt
+          n=$(sed -n 's/^\([0-9]*\) cases ran in both runs/\1/p' alma-compare.txt)
+          [ "$n" -ge 15 ]
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ -d "spec/conformance/goldens/$v/${{ matrix.target }}" ]; then
+            SUSSURRANTE_WHISPER_DRIVER="$PWD/target-alma/release/reference_driver" cargo xtask conformance core --check
           fi
       # Informational (#38): the same binary on glibc 2.28 and on the runner's glibc. The first
       # attempt to judge a debug driver inside the manylinux container (glibc 2.28) found five
@@ -315,7 +352,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: macos-release-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          key: macos-release-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
       - run: cargo xtask core fetch --model tiny
       - run: cargo build --locked --release -p sussurrante-whisper-cli -p sussurrante-whisper-cdylib
       - run: .github/scripts/macos-finish.sh target/release
@@ -339,6 +376,27 @@ jobs:
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
           test -d "spec/conformance/goldens/$v/macos-arm64"
           SUSSURRANTE_WHISPER_DRIVER="$PWD/target/release/reference_driver" cargo xtask conformance core --check
+      # The partially linked object (#39, ADR 0006): only the shim's C symbols global (through
+      # `ld -r -exported_symbols_list`, or `nmedit -s` if that leaves globals), the check red on
+      # objects linked the wrong way, and the driver linking it embeds only libomp.
+      - name: The partially linked object (symbol check, red cases, system libraries only)
+        run: |
+          out=$(dirname "$(ls -t target/release/build/sussurrante-whisper-sys*/out/wsp_inputs.txt target/release/build/sussurrante-whisper-sys*/*/out/wsp_inputs.txt 2>/dev/null | head -1)")
+          cargo xtask core check-static-object --inputs "$out/wsp_inputs.txt" "$out/libwsp_engine.a"
+          nm -m "$out/libwsp_engine.a" | grep -v 'non-external' | grep -v undefined | tee static-globals.txt
+          cargo xtask core relink-static-object --inputs "$out/wsp_inputs.txt" --variant shipped --out relink/shipped
+          for v in no-localize no-libomp; do
+            if cargo xtask core relink-static-object --inputs "$out/wsp_inputs.txt" --variant "$v" --out "relink/$v" 2>&1 | tee "relink-$v.log"; then
+              echo "the checker did not go red for $v"; exit 1
+            fi
+            grep -q "relink-static-object: $v:" "relink-$v.log"
+          done
+          d=target/release/reference_driver
+          otool -L "$d"
+          bad=$(otool -L "$d" | tail -n +2 | awk '{print $1}' | grep -v -E '^/usr/lib/[A-Za-z0-9_.+-]+\.dylib$' || true)
+          [ -z "$bad" ]
+          if otool -L "$d" | grep -E 'libomp|Accelerate'; then exit 1; fi
+          if { dyld_info -exports "$d"; } | grep -E '(^|[ \t])_*(omp_|kmp_|kmpc_|GOMP_|ompt_)'; then echo "OpenMP symbols exported"; exit 1; fi
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.5"
@@ -495,7 +553,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: php-sdk-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          key: php-sdk-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/shim/shim.cpp') }}
           restore-keys: php-sdk-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-
       # The external-decoder conformance cases run only where ffmpeg is installed (#35), at the
       # same version as the native-core job.

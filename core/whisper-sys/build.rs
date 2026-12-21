@@ -12,6 +12,10 @@ use std::{env, fs};
 #[path = "src/isa.rs"]
 mod isa;
 
+// The partial link (ADR 0006), shared with `xtask`, which checks it and builds wrong ones.
+#[path = "partial_link.rs"]
+mod partial_link;
+
 /// The macOS deployment target (ADR 0005).
 const MACOS_DEPLOYMENT_TARGET: &str = "11.0";
 
@@ -25,6 +29,7 @@ fn main() {
         "SUSSURRANTE_WHISPER_ENGINE_DIR",
         "SUSSURRANTE_WHISPER_CHECK_ONLY",
         "SUSSURRANTE_WHISPER_OPENMP",
+        "SUSSURRANTE_WHISPER_LIB_PATH",
         "HOME",
     ] {
         println!("cargo:rerun-if-env-changed={v}");
@@ -58,6 +63,24 @@ fn main() {
     if macos {
         // cc and cmake read it; the deployment target is part of the target's identity.
         env::set_var("MACOSX_DEPLOYMENT_TARGET", MACOS_DEPLOYMENT_TARGET);
+    }
+
+    // The consumer's route (ADR 0006, what the Rust crate's build script does): link a
+    // prebuilt `libwsp_engine.a` (the one partially linked object) and build nothing.
+    if let Some(dir) = env::var_os("SUSSURRANTE_WHISPER_LIB_PATH") {
+        let dir = PathBuf::from(dir);
+        let archive = dir.join("libwsp_engine.a");
+        assert!(
+            archive.exists(),
+            "SUSSURRANTE_WHISPER_LIB_PATH={}: no libwsp_engine.a there",
+            dir.display()
+        );
+        println!("cargo:rerun-if-changed={}", archive.display());
+        println!("cargo:rustc-env=WHISPER_ENGINE_SRC=");
+        println!("cargo:rustc-link-search=native={}", dir.display());
+        println!("cargo:rustc-link-lib=static=wsp_engine");
+        system_libs(macos, true);
+        return;
     }
 
     let openmp = openmp_enabled();
@@ -178,29 +201,62 @@ fn main() {
         .include(src.join("include"))
         .include(src.join("ggml/include"))
         .opt_level(2)
+        // Not linked on its own: it goes into the partially linked object.
+        .cargo_metadata(false)
         .compile("wsp_shim");
 
-    // One archive: whisper.cpp, ggml and (with OpenMP) libomp's objects, so nothing about the
-    // runtime is left to the link line and its order.
-    let parts: Vec<PathBuf> = ["whisper", "ggml", "ggml-cpu", "ggml-base"]
-        .iter()
-        .map(|l| find_lib(&dst, l))
-        .collect();
-    let omp = libomp.as_ref().map(|dir| find_lib(dir, "omp"));
+    // One object (ADR 0006): whisper.cpp, ggml, libomp's objects and, on Linux, the compiler's
+    // static libstdc++ and libgcc, partially linked, with only the shim's C symbols global.
+    // The consumer's link line then has nothing to order, nothing to capture and no
+    // `GLIBCXX` to meet.
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    merge_archives(&parts, omp.as_deref(), &out.join("libwsp_engine.a"), macos);
+    let inputs = partial_link::Inputs {
+        shim: out.join("libwsp_shim.a"),
+        engine: ["whisper", "ggml", "ggml-cpu", "ggml-base"]
+            .iter()
+            .map(|l| find_lib(&dst, l))
+            .collect(),
+        libomp: libomp.as_ref().map(|dir| find_lib(dir, "omp")),
+        runtime: if macos {
+            vec![]
+        } else {
+            vec![static_libstdcxx(), libgcc()]
+        },
+    };
+    fs::write(out.join("wsp_inputs.txt"), inputs.to_text()).unwrap();
+    let flavor = if macos {
+        partial_link::Flavor::MachO
+    } else {
+        partial_link::Flavor::Elf
+    };
+    let linked = partial_link::partial_link(
+        &inputs,
+        partial_link::Variant::Shipped,
+        flavor,
+        &out.join("partial-link"),
+    )
+    .unwrap_or_else(|e| panic!("the partial link failed: {e}"));
+    for l in linked.log.lines() {
+        println!("cargo:warning=partial link: {l}");
+    }
+    assert!(
+        linked.problems.is_empty(),
+        "the partially linked object is wrong (ADR 0006): {}",
+        linked.problems.join("; ")
+    );
+    fs::copy(&linked.archive, out.join("libwsp_engine.a")).unwrap();
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=wsp_engine");
+    system_libs(macos, openmp);
+}
+
+/// What the object leaves to the system. macOS: the system libc++ (ADR 0006: only libomp is
+/// embedded); libSystem has dl and pthread. Linux: libstdc++ and libgcc's helpers are inside
+/// the object; libgcc_s stays dynamic (Rust's std links it).
+fn system_libs(macos: bool, openmp: bool) {
     if macos {
-        // The system libc++ (ADR 0006: macOS embeds only libomp); libSystem has dl and pthread.
         println!("cargo:rustc-link-lib=dylib=c++");
     } else {
-        // libstdc++ is linked statically (ADR 0005): no GLIBCXX requirement, and nothing for
-        // another libstdc++ in the host process (intl/ICU, imagick) to meet. The cdylib's
-        // `--exclude-libs,ALL` keeps its symbols local. `libgcc_s` stays dynamic.
-        let dir = static_libstdcxx_dir();
-        println!("cargo:rustc-link-search=native={}", dir.display());
-        println!("cargo:rustc-link-lib=static=stdc++");
         // libomp loads optional tools and reads the affinity through dl; it is in glibc.
         let system: &[&str] = if openmp {
             &["m", "pthread", "dl"]
@@ -213,22 +269,38 @@ fn main() {
     }
 }
 
-/// The directory of the compiler's `libstdc++.a`.
-fn static_libstdcxx_dir() -> PathBuf {
+/// The compiler's `libstdc++.a` (a static libstdc++ in every Linux build: ADR 0005).
+fn static_libstdcxx() -> PathBuf {
+    compiler_file(
+        "libstdc++.a",
+        "install the static libstdc++ (libstdc++-dev on Debian/Ubuntu, libstdc++-static elsewhere)",
+    )
+}
+
+/// The compiler's `libgcc.a`: the helpers its own code calls (outline atomics on arm64 with
+/// GCC 10 and later, `__popcountdi2`, 128-bit float), which an older libgcc on the user's
+/// machine may lack.
+fn libgcc() -> PathBuf {
+    compiler_file(
+        "libgcc.a",
+        "install the compiler's libgcc development files",
+    )
+}
+
+fn compiler_file(name: &str, hint: &str) -> PathBuf {
     let cxx = cc::Build::new().cpp(true).get_compiler();
     let o = cxx
         .to_command()
-        .arg("-print-file-name=libstdc++.a")
+        .arg(format!("-print-file-name={name}"))
         .output()
         .expect("the C++ compiler");
     let path = PathBuf::from(String::from_utf8_lossy(&o.stdout).trim());
     assert!(
         path.is_absolute() && path.exists(),
-        "libstdc++.a not found (the C++ compiler says `{}`): install the static libstdc++ \
-         (libstdc++-dev on Debian/Ubuntu, libstdc++-static elsewhere)",
+        "{name} not found (the C++ compiler says `{}`): {hint}",
         path.display()
     );
-    path.parent().unwrap().to_path_buf()
+    path
 }
 
 fn openmp_enabled() -> bool {
@@ -319,75 +391,6 @@ fn find_lib(prefix: &Path, name: &str) -> PathBuf {
         .map(|d| prefix.join(d).join(format!("lib{name}.a")))
         .find(|p| p.exists())
         .unwrap_or_else(|| panic!("lib{name}.a not found under {}", prefix.display()))
-}
-
-/// Members of a static archive, by name.
-fn members(archive: &Path) -> Vec<String> {
-    let o = Command::new("ar")
-        .arg("t")
-        .arg(archive)
-        .output()
-        .expect("ar t");
-    assert!(o.status.success(), "ar t {}", archive.display());
-    String::from_utf8_lossy(&o.stdout)
-        .lines()
-        // BSD ar lists its symbol table (`__.SYMDEF`, `__.SYMDEF SORTED`) as a member.
-        .filter(|l| !l.starts_with("__.SYMDEF"))
-        .map(String::from)
-        .collect()
-}
-
-/// Merge static archives into one with an `ar` MRI script. `foreign` is merged in last and
-/// none of its member names may already be in the archive: a same-named member would be
-/// legal, but a merge is not meant to shadow anything (whisper.cpp's own archives repeat
-/// some names, e.g. `quants.c.o` for two architectures, which is not our concern).
-fn merge_archives(parts: &[PathBuf], foreign: Option<&Path>, to: &Path, macos: bool) {
-    use std::io::Write;
-    let _ = fs::remove_file(to);
-    if macos {
-        // BSD `ar` has no MRI scripts; Apple's `libtool -static` merges archives.
-        let ok = Command::new("libtool")
-            .args(["-static", "-o"])
-            .arg(to)
-            .args(parts)
-            .args(foreign)
-            .status()
-            .expect("libtool")
-            .success();
-        assert!(ok, "libtool could not merge {parts:?}");
-        check_no_shadowing(parts, foreign);
-        return;
-    }
-    let mut script = format!("create {}\n", to.display());
-    for p in parts.iter().map(PathBuf::as_path).chain(foreign) {
-        script.push_str(&format!("addlib {}\n", p.display()));
-    }
-    script.push_str("save\nend\n");
-    let mut ar = Command::new("ar")
-        .arg("-M")
-        .stdin(std::process::Stdio::piped())
-        .spawn()
-        .expect("ar");
-    ar.stdin
-        .take()
-        .unwrap()
-        .write_all(script.as_bytes())
-        .unwrap();
-    assert!(ar.wait().unwrap().success(), "ar could not merge {parts:?}");
-    check_no_shadowing(parts, foreign);
-}
-
-fn check_no_shadowing(parts: &[PathBuf], foreign: Option<&Path>) {
-    if let Some(f) = foreign {
-        let ours: std::collections::HashSet<String> =
-            parts.iter().flat_map(|p| members(p)).collect();
-        for n in members(f) {
-            assert!(
-                !ours.contains(&n),
-                "libomp's member {n} shadows one of whisper.cpp's"
-            );
-        }
-    }
 }
 
 fn pin_value(pin: &str, key: &str) -> String {

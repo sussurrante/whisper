@@ -50,9 +50,10 @@ pub fn is_language_code(code: &str) -> bool {
     };
     shaped
         && unsafe {
-            let id = sys::whisper_lang_id(c.as_ptr());
+            let id = sys::wsp_shim_lang_id(c.as_ptr());
             id >= 0
-                && std::ffi::CStr::from_ptr(sys::whisper_lang_str(id)).to_bytes() == code.as_bytes()
+                && std::ffi::CStr::from_ptr(sys::wsp_shim_lang_str(id)).to_bytes()
+                    == code.as_bytes()
         }
 }
 
@@ -72,7 +73,7 @@ unsafe impl Send for Context {}
 
 impl Drop for Context {
     fn drop(&mut self) {
-        unsafe { sys::whisper_free(self.ptr) }
+        unsafe { sys::wsp_shim_free(self.ptr) }
     }
 }
 
@@ -183,7 +184,7 @@ impl Context {
                 format!("the engine could not load {}", path.display()),
             ));
         }
-        let multilingual = unsafe { sys::whisper_is_multilingual(ptr) } != 0;
+        let multilingual = unsafe { sys::wsp_shim_is_multilingual(ptr) } != 0;
         Ok(Context { ptr, multilingual })
     }
 
@@ -209,7 +210,7 @@ impl Context {
                 format!("language detection failed ({id})"),
             ));
         }
-        let code = unsafe { CStr::from_ptr(sys::whisper_lang_str(id)) }
+        let code = unsafe { CStr::from_ptr(sys::wsp_shim_lang_str(id)) }
             .to_string_lossy()
             .into_owned();
         Ok((code, p))
@@ -217,9 +218,9 @@ impl Context {
 
     /// The language the engine settled on in the last `full` call (for the plain-auto guard).
     pub fn full_language(&self) -> Option<String> {
-        let id = unsafe { sys::whisper_full_lang_id(self.ptr) };
+        let id = unsafe { sys::wsp_shim_full_lang_id(self.ptr) };
         (id >= 0).then(|| {
-            unsafe { CStr::from_ptr(sys::whisper_lang_str(id)) }
+            unsafe { CStr::from_ptr(sys::wsp_shim_lang_str(id)) }
                 .to_string_lossy()
                 .into_owned()
         })
@@ -279,13 +280,13 @@ impl Context {
                 format!("whisper_full returned {rc}"),
             ));
         }
-        let n = unsafe { sys::whisper_full_n_segments(self.ptr) };
+        let n = unsafe { sys::wsp_shim_n_segments(self.ptr) };
         Ok((0..n)
             .map(|i| unsafe {
                 RawSegment {
-                    start_cs: sys::whisper_full_get_segment_t0(self.ptr, i),
-                    end_cs: sys::whisper_full_get_segment_t1(self.ptr, i),
-                    text: CStr::from_ptr(sys::whisper_full_get_segment_text(self.ptr, i))
+                    start_cs: sys::wsp_shim_segment_t0(self.ptr, i),
+                    end_cs: sys::wsp_shim_segment_t1(self.ptr, i),
+                    text: CStr::from_ptr(sys::wsp_shim_segment_text(self.ptr, i))
                         .to_bytes()
                         .to_vec(),
                 }
@@ -319,7 +320,7 @@ unsafe extern "C" fn trampoline(user_data: *mut std::ffi::c_void) -> bool {
 /// The engine's system-info line: which kernels this build runs (the "kernel path").
 pub fn kernel_path() -> String {
     init();
-    unsafe { CStr::from_ptr(sys::whisper_print_system_info()) }
+    unsafe { CStr::from_ptr(sys::wsp_shim_system_info()) }
         .to_string_lossy()
         .trim()
         .to_string()
