@@ -30,7 +30,7 @@ final class WhisperServiceProvider extends ServiceProvider
     {
         $this->publishes([__DIR__ . '/../config/whisper.php' => config_path('whisper.php')], 'whisper-config');
 
-        Ai::extend('whisper', static fn(Container $app, array $config) => new WhisperProvider(
+        Ai::extend('whisper', fn(Container $app, array $config) => new WhisperProvider(
             $config,
             $app->make(Dispatcher::class),
             new WhisperGateway(static fn() => $app->make(Transcriber::class), WhisperServiceProvider::logger($app)),
