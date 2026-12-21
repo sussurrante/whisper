@@ -190,6 +190,35 @@ pub fn problems(syms: &[Sym], allowed: &BTreeSet<String>, embedded_cxx: bool) ->
     out
 }
 
+/// Mach-O assembler that defines every common symbol in `nm -m` output for real (zero-filled,
+/// same size and alignment), or an empty string when there is none. The name is taken from the
+/// raw line, with its underscore: libomp's lock names are not ordinary C identifiers.
+pub fn common_definitions(syms: &[Sym]) -> String {
+    let mut out = String::new();
+    for s in syms
+        .iter()
+        .filter(|s| s.defined && s.raw.contains("(common)"))
+    {
+        let size = s
+            .raw
+            .split_whitespace()
+            .next()
+            .and_then(|v| u64::from_str_radix(v, 16).ok());
+        let align = s
+            .raw
+            .split("(alignment 2^")
+            .nth(1)
+            .and_then(|a| a.split(')').next())
+            .and_then(|a| a.parse::<u32>().ok());
+        let name = s.raw.split_whitespace().last();
+        if let (Some(size), Some(align), Some(name)) = (size, align, name) {
+            out +=
+                &format!(".globl \"{name}\"\n.zerofill __DATA,__bss,\"{name}\",{size},{align}\n");
+        }
+    }
+    out
+}
+
 /// What goes into the object, in link order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Inputs {
@@ -336,7 +365,7 @@ pub fn partial_link(
     let object = work.join("wsp_engine.o");
     let mut log = String::new();
 
-    let ld = |exported: Option<&Path>| -> Result<(), String> {
+    let ld = |exported: Option<&Path>, extra: &[PathBuf]| -> Result<(), String> {
         let mut c = Command::new("ld");
         c.arg("-r").arg("-o").arg(&merged);
         match flavor {
@@ -352,14 +381,13 @@ pub fn partial_link(
                     .arg("--end-group");
             }
             Flavor::MachO => {
-                // (No `-d`: this ld does not know it with -r. Common symbols cannot be made
-                // local, so the objects are compiled with -fno-common instead; see build.rs.)
+                // (No `-d`: this ld does not know it with -r.)
                 c.env("MACOSX_DEPLOYMENT_TARGET", "11.0")
                     .args(["-arch", "arm64", "-all_load"]);
                 if let Some(list) = exported {
                     c.arg("-exported_symbols_list").arg(list);
                 }
-                c.args(&shim_objs).args(&libs);
+                c.args(extra).args(&shim_objs).args(&libs);
             }
         }
         run(&mut c).map(|_| ())
@@ -375,7 +403,7 @@ pub fn partial_link(
 
     match flavor {
         Flavor::Elf => {
-            ld(None)?;
+            ld(None, &[])?;
             if variant == Variant::NoLocalize {
                 fs::copy(&merged, &object).map_err(|e| e.to_string())?;
                 log += "ld -r only (no localization)\n";
@@ -407,8 +435,26 @@ pub fn partial_link(
             }
         }
         Flavor::MachO => {
+            // Neither route can make a common symbol local, and libomp declares its
+            // `.gomp_critical_user_*` locks common on purpose (compiling it with -fno-common does
+            // not change that). A real definition of the same name wins over a common in
+            // `ld -r`, so link a generated object that defines each one first.
+            ld(None, &[])?;
+            let mut defs: Vec<PathBuf> = vec![];
+            let commons = common_definitions(&nm(std::slice::from_ref(&merged), flavor)?);
+            if !commons.is_empty() {
+                let asm = work.join("commons.s");
+                fs::write(&asm, &commons).map_err(|e| e.to_string())?;
+                let o = work.join("commons.o");
+                run(Command::new("cc")
+                    .args(["-c", "-arch", "arm64", "-o"])
+                    .arg(&o)
+                    .arg(&asm))?;
+                defs.push(o);
+                log += &format!("defined common symbols: {}\n", commons.replace('\n', "; "));
+            }
             if variant == Variant::NoLocalize {
-                ld(None)?;
+                ld(None, &defs)?;
                 fs::copy(&merged, &object).map_err(|e| e.to_string())?;
                 log += "ld -r only (no localization)\n";
             } else {
@@ -416,7 +462,7 @@ pub fn partial_link(
                 // `nmedit -s` on a plain `ld -r` object. The first is kept only if the check
                 // passes: an unlisted global may come out as a private extern, which the
                 // final link still resolves against.
-                let first = ld(Some(&keep)).and_then(|_| check(&merged));
+                let first = ld(Some(&keep), &defs).and_then(|_| check(&merged));
                 match first {
                     Ok(p) if p.is_empty() => {
                         fs::copy(&merged, &object).map_err(|e| e.to_string())?;
@@ -430,7 +476,7 @@ pub fn partial_link(
                                 Err(e) => e,
                             }
                         );
-                        ld(None)?;
+                        ld(None, &defs)?;
                         fs::copy(&merged, &object).map_err(|e| e.to_string())?;
                         run(Command::new("nmedit").arg("-s").arg(&keep).arg(&object))?;
                         log += "ld -r, then nmedit -s\n";
@@ -568,6 +614,22 @@ __gmon_start__ w
         assert_eq!(
             problems(&s, &set(&["wsp_shim_init"]), false),
             Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn common_symbols_get_real_definitions() {
+        let text = "\
+0000000000000020 (common) (alignment 2^5) private external .gomp_critical_user_
+0000000000000020 (common) (alignment 2^3) external _.gomp_critical_user_.reduction.var
+0000000000000010 (__DATA,__data) external _plain
+                 (undefined) external _x
+";
+        let asm = common_definitions(&parse_nm(text, Flavor::MachO));
+        assert_eq!(
+            asm,
+            ".globl \".gomp_critical_user_\"\n.zerofill __DATA,__bss,\".gomp_critical_user_\",32,5\n\
+             .globl \"_.gomp_critical_user_.reduction.var\"\n.zerofill __DATA,__bss,\"_.gomp_critical_user_.reduction.var\",32,3\n"
         );
     }
 
