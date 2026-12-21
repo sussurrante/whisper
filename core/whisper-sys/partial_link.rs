@@ -61,6 +61,7 @@ pub fn parse_nm(text: &str, flavor: Flavor) -> Vec<Sym> {
                     defined,
                     global,
                     unique: c == 'u',
+                    raw: line.to_string(),
                 });
             }
             Flavor::MachO => {
