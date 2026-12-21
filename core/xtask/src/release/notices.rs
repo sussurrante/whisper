@@ -92,6 +92,10 @@ pub fn check(text: &str, kind: &str, platform: &str, lock: Option<&str>) -> Resu
             text.contains("## Rust dependencies"),
         );
         need(
+            "the Rust standard library (MIT OR Apache-2.0), statically linked into the cdylib and the CLI",
+            text.contains("Rust standard library (MIT OR Apache-2.0)"),
+        );
+        need(
             "the MPL-2.0 section",
             text.contains("Mozilla Public License 2.0"),
         );

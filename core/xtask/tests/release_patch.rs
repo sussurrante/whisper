@@ -159,3 +159,14 @@ fn the_patch_is_held_to_the_highest_sealed_core_of_its_minor() {
     assert!(!o.status.success());
     assert!(err(&o).contains("1.0.1"), "{}", err(&o));
 }
+
+#[test]
+fn a_version_below_an_already_sealed_one_is_refused() {
+    let d = tempfile::tempdir().unwrap();
+    two_targets(d.path(), "1.0.0", false, A);
+    two_targets(d.path(), "1.1.0", true, A);
+    let o = check(d.path(), "1.0.0", d.path());
+    assert!(!o.status.success(), "{}", out(&o));
+    assert!(err(&o).contains("1.1.0"), "{}", err(&o));
+    assert!(err(&o).contains("sealed"), "{}", err(&o));
+}

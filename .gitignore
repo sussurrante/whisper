@@ -48,3 +48,4 @@ docs/planning/prototypes/**/manylinux-out/
 !spec/conformance/fixtures/tone_44k_stereo.opus
 !spec/conformance/fixtures/truncated.mp3
 !spec/conformance/fixtures/mp3_named_wav.wav
+*.whl

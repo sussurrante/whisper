@@ -12,6 +12,8 @@ name: Release (Native core)
 # this file is on `main` a dry run starts from a push to a `build/**` branch whose head commit
 # message contains `[release-dry-run]`; afterwards also from "Run workflow" with a
 # `core-v<version>-dryrun` tag name (a name only: nothing creates the tag).
+# A dry run does not attest unless asked to: `[release-dry-run attest]` in the message, or the
+# `attest` input. An attestation goes into the public transparency log for good.
 on:
   push:
     tags: ['core-v*']
@@ -21,6 +23,10 @@ on:
       tag:
         description: 'A dry-run tag name, core-v<workspace version>-dryrun (it is never created)'
         required: true
+      attest:
+        description: 'Also attest the archives (public, permanent transparency-log entries)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,12 +40,13 @@ env:
 
 jobs:
   plan:
-    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[release-dry-run]')
+    if: github.event_name != 'push' || startsWith(github.ref, 'refs/tags/') || contains(github.event.head_commit.message, '[release-dry-run')
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.p.outputs.tag }}
       version: ${{ steps.p.outputs.version }}
       dry_run: ${{ steps.p.outputs.dry_run }}
+      attest: ${{ steps.p.outputs.attest }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -47,6 +54,8 @@ jobs:
       - id: p
         env:
           INPUT_TAG: ${{ github.event.inputs.tag }}
+          INPUT_ATTEST: ${{ github.event.inputs.attest }}
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
             push:refs/tags/*) tag=$GITHUB_REF_NAME ;;
@@ -60,6 +69,14 @@ jobs:
           esac
           cargo run --locked --quiet -p xtask -- release plan --tag "$tag" | tee -a "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # A release always attests; a dry run only when asked.
+          attest=false
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/tags/*) attest=true ;;
+            workflow_dispatch:*) [ "$INPUT_ATTEST" = true ] && attest=true ;;
+            *) case "$COMMIT_MESSAGE" in *'[release-dry-run attest]'*) attest=true ;; esac ;;
+          esac
+          echo "attest=$attest" >> "$GITHUB_OUTPUT"
       - name: A release tag sits on main
         if: steps.p.outputs.dry_run == 'false'
         run: |
@@ -85,11 +102,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - name: cargo-deny 0.22.3 and cargo-about 0.9.3 (checksums pinned)
-        run: |
-          .github/scripts/install-tool.sh https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c "$RUNNER_TEMP/tools"
-          .github/scripts/install-tool.sh https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz 3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4 "$RUNNER_TEMP/tools"
-          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - name: cargo-deny and cargo-about (versions and checksums pinned in the script)
+        run: .github/scripts/install-licence-tools.sh
       - run: cargo-deny --manifest-path Cargo.toml check licenses
       - run: .github/scripts/deny-red.sh "$RUNNER_TEMP/tools/cargo-deny" "$PWD/deny.toml"
       - run: cargo-about generate --config about.toml --manifest-path core/whisper-cdylib/Cargo.toml core/notices/about.hbs > rust-notices.md
@@ -407,6 +421,7 @@ jobs:
   # public repository these are recorded in the public Sigstore transparency log, permanently,
   # dry run included (the report to the maintainer says so).
   attest:
+    if: needs.plan.outputs.attest == 'true'
     needs: [plan, pin]
     runs-on: ubuntu-latest
     permissions:
@@ -420,9 +435,13 @@ jobs:
           path: dist
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-path: 'dist/*.tar.gz'
+          subject-path: |
+            dist/*.tar.gz
+            dist/core-pin.json
+            dist/SHA256SUMS
 
   verify-attestations:
+    if: needs.plan.outputs.attest == 'true'
     needs: [plan, attest]
     runs-on: ubuntu-latest
     permissions:
@@ -437,16 +456,16 @@ jobs:
           path: dist
       # The exit status of `gh attestation verify` decides (never a pipe's); its JSON verdict is
       # kept and summarised so that the log shows what was verified and against which workflow run.
-      - name: gh attestation verify, on every archive
+      - name: gh attestation verify, on every archive, the pin file and the checksums
         run: |
           gh --version | head -1
-          for f in dist/*.tar.gz; do
-            echo "== gh attestation verify $f --repo $GITHUB_REPOSITORY --signer-workflow ... --source-ref $GITHUB_REF"
+          for f in dist/*.tar.gz dist/core-pin.json dist/SHA256SUMS; do
+            echo "== gh attestation verify $f --repo $GITHUB_REPOSITORY --signer-workflow ... --source-ref $GITHUB_REF --source-digest $GITHUB_SHA"
             ok=0
             for i in 1 2 3 4 5 6; do
               if gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" \
                   --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
-                  --source-ref "$GITHUB_REF" --format json > verdict.json 2> verdict.err; then ok=1; break; fi
+                  --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --format json > verdict.json 2> verdict.err; then ok=1; break; fi
               cat verdict.err
               echo "not accepted yet; retry $i"; sleep 20
             done
@@ -474,8 +493,9 @@ jobs:
   # Dry run: everything the publish job checks, and the command it would run, with a token that
   # cannot write. Nothing is created.
   rehearsal:
-    if: needs.plan.outputs.dry_run == 'true'
-    needs: [plan, verify-attestations, sealed-verify]
+    # verify-attestations is skipped in a dry run that does not attest; a failure still stops it.
+    if: ${{ !cancelled() && !contains(needs.*.result, 'failure') && needs.plan.outputs.dry_run == 'true' }}
+    needs: [plan, pin, verify-attestations, sealed-verify]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -498,6 +518,9 @@ jobs:
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/core-v') && needs.plan.outputs.dry_run == 'false'
     needs: [plan, verify-attestations, sealed-verify]
+    # The maintainer creates the `release` environment with themself as required reviewer
+    # (docs/releasing.md), so even a pushed tag waits for an approval here.
+    environment: release
     runs-on: ubuntu-latest
     permissions:
       contents: write

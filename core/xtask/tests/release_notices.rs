@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 const NATIVE: &str = "# Native\n\n## whisper.cpp and ggml (MIT)\n\nCopyright the ggml authors.\n\n## LLVM OpenMP (Apache-2.0 WITH LLVM-exception)\n\nstatically linked libomp.\n\n<!-- linux-only:start -->\n## libstdc++ and libgcc (GCC Runtime Library Exception 3.1)\n\nlinked statically.\n<!-- linux-only:end -->\n";
-const RUST: &str = "## Rust dependencies\n\n### Mozilla Public License 2.0 (MPL-2.0)\n\nUsed by:\n- symphonia 0.5.4: <https://crates.io/crates/symphonia/0.5.4>\n- symphonia-core 0.5.5: <https://crates.io/crates/symphonia-core/0.5.5>\n\n```\nMPL text\n```\n";
+const RUST: &str = "## Rust dependencies\n\n### Rust standard library (MIT OR Apache-2.0)\n\nstd.\n\n### Mozilla Public License 2.0 (MPL-2.0)\n\nUsed by:\n- symphonia 0.5.4: <https://crates.io/crates/symphonia/0.5.4>\n- symphonia-core 0.5.5: <https://crates.io/crates/symphonia-core/0.5.5>\n\n```\nMPL text\n```\n";
 const LOCK: &str = "version = 4\n\n[[package]]\nname = \"symphonia\"\nversion = \"0.5.4\"\n\n[[package]]\nname = \"symphonia-core\"\nversion = \"0.5.5\"\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n";
 const LLVM: &str = "LLVM LICENSE.TXT\n---- LLVM Exceptions to the Apache 2.0 License ----\nAs an exception, if, as a result of your compiling your source code, portions\n";
 const ENGINE: &str = "MIT License\n\nCopyright (c) 2023-2026 The ggml authors\n";
@@ -143,4 +143,15 @@ fn our_own_crates_are_not_listed_as_third_party() {
     let o = notices(&kit(NATIVE, &own, LOCK), "shared", "linux");
     assert!(!o.status.success());
     assert!(err(&o).contains("sussurrante-whisper"), "{}", err(&o));
+}
+
+#[test]
+fn the_shared_notices_name_the_rust_standard_library() {
+    let no_std = RUST.replace(
+        "Rust standard library (MIT OR Apache-2.0)",
+        "something else",
+    );
+    let o = notices(&kit(NATIVE, &no_std, LOCK), "shared", "linux");
+    assert!(!o.status.success());
+    assert!(err(&o).contains("standard library"), "{}", err(&o));
 }

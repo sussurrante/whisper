@@ -126,6 +126,15 @@ pub fn check_patch(root: &Path, version: &str, drift_dir: &Path) -> Result<(), S
             root.display()
         ));
     }
+    // Versions only go up: a core below a sealed one would reuse a number the consumers of the
+    // sealed core already know.
+    for (&hv, (hname, _)) in g.versions.range(v..) {
+        if hv != v && g.sealed(hv)? {
+            return Err(format!(
+                "core {version} is lower than the sealed {hname}: a core version must be higher than every sealed one"
+            ));
+        }
+    }
     let mut prev = None;
     for (&pv, (name, _)) in g.versions.range(..v).rev() {
         if g.sealed(pv)? {

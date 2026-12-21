@@ -9,7 +9,11 @@
   "properties": {
     "schema": { "const": 1 },
     "core_version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
-    "tag": { "type": "string", "pattern": "^core-v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(-dryrun)?$" },
+    "tag": {
+      "description": "A release tag. A `-dryrun` tag name is never a release, so a pin file naming one is refused: the pin file of a dry run is a workflow artefact and must not be committed.",
+      "type": "string",
+      "pattern": "^core-v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$"
+    },
     "repository": { "type": "string", "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
     "targets": {
       "type": "object",
@@ -40,8 +44,23 @@
       "additionalProperties": false,
       "required": ["shared", "static"],
       "properties": {
-        "shared": { "$ref": "#/$defs/archive" },
-        "static": { "$ref": "#/$defs/archive" },
+        "shared": {
+          "allOf": [{ "$ref": "#/$defs/archive" }],
+          "properties": {
+            "files": {
+              "description": "A package re-hashes the cdylib and the CLI before every load or exec, so both must be pinned.",
+              "required": ["sussurrante-whisper"],
+              "anyOf": [
+                { "required": ["libsussurrante_whisper.so"] },
+                { "required": ["libsussurrante_whisper.dylib"] }
+              ]
+            }
+          }
+        },
+        "static": {
+          "allOf": [{ "$ref": "#/$defs/archive" }],
+          "properties": { "files": { "required": ["libwsp_engine.a"] } }
+        },
         "goldens_sha256": {
           "description": "SHA-256 of the target's golden hashes (sorted `<case> <sha256>` lines): the immutable part of the seal.",
           "$ref": "#/$defs/sha256"

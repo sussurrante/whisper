@@ -126,6 +126,11 @@ if rel:
     check("github.event_name=='push'" in cond and "startsWith(github.ref,'refs/tags/core-v')" in cond
           and "dry_run=='false'" in cond,
           "release.yml: publish must run only for a pushed core-v* tag that is not a dry run")
+    check(jobs.get("publish", {}).get("environment") == "release",
+          "release.yml: publish must use the `release` environment (required reviewer)")
+    check("--source-digest" in text, "release.yml: gh attestation verify must pin --source-digest")
+    check("needs.plan.outputs.attest" in str(jobs.get("attest", {}).get("if")),
+          "release.yml: attest must be opt-in for a dry run (plan's attest output)")
     check("DRY_RUN=1" in (jobs.get("rehearsal", {}).get("steps", [{}])[-1].get("run") or ""),
           "release.yml: the rehearsal must run publish-release.sh with DRY_RUN=1")
     check((jobs.get("rehearsal", {}).get("permissions") or {}) == {"contents": "read"},
