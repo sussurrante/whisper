@@ -47,7 +47,7 @@ for pkg in php:sussurrante/whisper laravel:sussurrante/whisper-laravel; do
   dir=${pkg%%:*}; name=${pkg#*:}
   composer config --no-interaction --json "repositories.$dir" "{\"type\":\"path\",\"url\":\"$repo/$dir\",\"options\":{\"symlink\":true,\"versions\":{\"$name\":\"1.0.0\"}}}"
 done
-composer require --no-interaction --no-scripts laravel/ai sussurrante/whisper-laravel:@dev 2>&1 | tail -5
+composer require --no-interaction --no-scripts sussurrante/whisper-laravel:@dev 2>&1 | tail -5
 cp .env.example .env
 php artisan key:generate --ansi >/dev/null
 php artisan package:discover --ansi | grep -i "whisper\|ai"

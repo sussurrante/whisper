@@ -298,4 +298,92 @@ final class ProviderTest extends TestCase
         $swaps = array_filter($log->messages('info'), fn($m) => str_contains($m, 'swapped'));
         $this->assertCount(1, $swaps);
     }
+
+    public function test_a_swap_between_two_provider_entries_with_different_models_is_logged_once(): void
+    {
+        config(['ai.providers.stt-fast' => ['driver' => 'whisper', 'models' => ['transcription' => ['default' => 'tiny']]],
+            'ai.providers.stt-accurate' => ['driver' => 'whisper', 'models' => ['transcription' => ['default' => 'small']]]]);
+        $log = RecordingLog::install($this->app);
+        Whisper::fake();
+
+        foreach (['stt-fast', 'stt-accurate', 'stt-fast', 'stt-accurate'] as $name) {
+            Transcription::fromPath($this->wav())->generate(provider: $name);
+        }
+
+        $this->assertCount(1, array_filter($log->messages('info'), fn($m) => str_contains($m, 'swapped')));
+    }
+
+    // ---- failover really happens ----
+
+    private function backup(?int &$calls): void
+    {
+        $calls = 0;
+        $gateway = new class ($calls) implements \Laravel\Ai\Contracts\Gateway\TranscriptionGateway {
+            public function __construct(private int &$calls) {}
+
+            public function generateTranscription(\Laravel\Ai\Contracts\Providers\TranscriptionProvider $provider, string $model, \Laravel\Ai\Contracts\Files\TranscribableAudio $audio, ?string $language = null, bool $diarize = false, int $timeout = 30, array $providerOptions = []): \Laravel\Ai\Responses\TranscriptionResponse
+            {
+                $this->calls++;
+
+                return new \Laravel\Ai\Responses\TranscriptionResponse('from the backup', new \Illuminate\Support\Collection(), new \Laravel\Ai\Responses\Data\TranscriptionUsage(), new \Laravel\Ai\Responses\Data\Meta('backup', $model));
+            }
+        };
+        config(['ai.providers.backup' => ['driver' => 'backup']]);
+        \Laravel\Ai\Ai::extend('backup', fn($app, array $config) => new class ($config, $app->make(\Illuminate\Contracts\Events\Dispatcher::class), $gateway) extends \Laravel\Ai\Providers\Provider implements \Laravel\Ai\Contracts\Providers\TranscriptionProvider {
+            use \Laravel\Ai\Providers\Concerns\GeneratesTranscriptions;
+            use \Laravel\Ai\Providers\Concerns\HasTranscriptionGateway;
+
+            public function __construct(protected array $config, protected \Illuminate\Contracts\Events\Dispatcher $events, \Laravel\Ai\Contracts\Gateway\TranscriptionGateway $gateway)
+            {
+                $this->transcriptionGateway = $gateway;
+            }
+
+            public function defaultTranscriptionModel(): string
+            {
+                return 'backup-model';
+            }
+        });
+    }
+
+    public function test_a_failoverable_whisper_error_moves_on_to_the_next_provider_and_logs_the_failover(): void
+    {
+        $this->backup($calls);
+        $log = RecordingLog::install($this->app);
+        Whisper::fake()->queue(Failure::of(ErrorCategory::ModelMissing, 'run whisper:install'));
+
+        $response = Transcription::fromPath($this->wav())->generate(provider: ['whisper', 'backup']);
+
+        $this->assertSame('from the backup', $response->text);
+        $this->assertSame(1, $calls);
+        $this->assertCount(1, $log->messages('warning'));
+        $this->assertStringContainsString('model_missing', $log->messages('warning')[0]);
+        $this->assertNull($response->language ?? null);
+    }
+
+    public function test_diarize_moves_on_to_a_provider_that_may_support_it(): void
+    {
+        $this->backup($calls);
+        $log = RecordingLog::install($this->app);
+        $fake = Whisper::fake();
+
+        $response = Transcription::fromPath($this->wav())->diarize()->generate(provider: ['whisper', 'backup']);
+
+        $this->assertSame('from the backup', $response->text);
+        $fake->assertNothingTranscribed();
+        $this->assertStringContainsString('invalid_options', $log->messages('warning')[0]);
+    }
+
+    public function test_a_request_error_stops_the_chain_and_the_backup_is_never_called(): void
+    {
+        $this->backup($calls);
+        Whisper::fake()->queue(Failure::of(ErrorCategory::AudioCorrupt, 'corrupt'));
+
+        try {
+            Transcription::fromPath($this->wav())->generate(provider: ['whisper', 'backup']);
+            $this->fail('expected AudioException');
+        } catch (\Sussurrante\Whisper\Exception\AudioException) {
+        }
+
+        $this->assertSame(0, $calls);
+    }
 }

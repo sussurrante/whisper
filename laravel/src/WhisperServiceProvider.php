@@ -23,6 +23,7 @@ final class WhisperServiceProvider extends ServiceProvider
 
         // One Whisper per process (it holds the loaded model), bound to the Transcriber contract.
         $this->app->singleton(Whisper::class, fn(Container $app) => Whisper::fromConfig($this->sdkConfig($app)));
+        $this->app->singleton(ModelSwapLog::class, fn(Container $app) => new ModelSwapLog(self::logger($app)));
         $this->app->singleton(Transcriber::class, fn(Container $app) => $app->make(Whisper::class));
     }
 
@@ -33,7 +34,7 @@ final class WhisperServiceProvider extends ServiceProvider
         Ai::extend('whisper', fn(Container $app, array $config) => new WhisperProvider(
             $config,
             $app->make(Dispatcher::class),
-            new WhisperGateway(static fn() => $app->make(Transcriber::class), WhisperServiceProvider::logger($app)),
+            new WhisperGateway(static fn() => $app->make(Transcriber::class), $app->make(ModelSwapLog::class)),
         ));
 
         $events = $this->app->make(Dispatcher::class);
@@ -83,10 +84,11 @@ final class WhisperServiceProvider extends ServiceProvider
             coreDir: self::text($c->get('whisper.core_dir')),
             ffmpeg: $ffmpeg === false ? false : self::text($ffmpeg),
             logger: self::logger($app),
-            hfEndpoint: self::text($c->get('whisper.hf_endpoint')),
+            hfEndpoint: self::text($c->get('whisper.hf_endpoint')) ?? 'https://huggingface.co',
             hfToken: self::text($c->get('whisper.hf_token')),
-            offline: ($o = $c->get('whisper.offline')) === null || $o === '' ? null : filter_var($o, FILTER_VALIDATE_BOOLEAN),
-            mirror: self::text($c->get('whisper.mirror')),
+            offline: ($o = $c->get('whisper.offline')) === null || $o === '' ? false : filter_var($o, FILTER_VALIDATE_BOOLEAN),
+            // Explicit defaults, so the plain SDK's SUSSURRANTE_WHISPER_MIRROR does not leak into the app (#15 Q2).
+            mirror: self::text($c->get('whisper.mirror')) ?? 'https://github.com',
         );
     }
 

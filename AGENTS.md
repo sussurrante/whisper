@@ -52,6 +52,7 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | Drift report between two core versions' goldens (the maintainer signs it off) | `cargo xtask release drift --previous <v> --new <v>` |
 | Run conformance on a release artefact: the shipped CLI, the shipped cdylib (PHP driver) | `cargo xtask conformance cli --cli <path>` / `conformance php --core-dir <dir>` |
 | Release pipeline (archives, notices, pin file, sealing; dry run, tag): read before touching `release.yml` | [`docs/releasing.md`](docs/releasing.md) |
+| Pack a built core directory as its own never-published release for a test (archive under `<out>/core-v<version>/` for the fake mirror's `--core-dir`, pin file for `SUSSURRANTE_WHISPER_TEST_PIN`); the Laravel success bar uses it (`.github/scripts/laravel-success-bar.sh`) | `cargo xtask release dev-release --out <dir>` |
 | Check spec schemas against their examples | `cargo xtask spec check` |
 | Rust format check | `cargo fmt --all --check` (in `core/`) |
 | Rust lint | `cargo clippy --all-targets -- -D warnings` (in `core/`) |

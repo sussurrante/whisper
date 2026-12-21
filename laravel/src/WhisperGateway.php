@@ -33,14 +33,10 @@ use Sussurrante\Whisper\Transcriber;
  */
 final class WhisperGateway implements TranscriptionGateway
 {
-    private ?string $lastModel = null;
-
-    private bool $swapLogged = false;
-
     /** @param  Transcriber|Closure(): Transcriber  $transcriber  a closure is resolved per call, so `Whisper::fake()` takes effect */
     public function __construct(
         private readonly Transcriber|Closure $transcriber,
-        private readonly ?object $logger = null,
+        private readonly ?ModelSwapLog $swaps = null,
     ) {}
 
     public function generateTranscription(
@@ -72,7 +68,7 @@ final class WhisperGateway implements TranscriptionGateway
         $threads ??= $this->number($entry['threads'] ?? null, true);
         $effectiveTimeout = $timeout !== 30 ? (float) $timeout : $this->number($entry['timeout'] ?? null, false);
 
-        $this->noteModel($model);
+        $this->swaps?->note($model);
         $temporary = null;
         try {
             $source = $this->source($audio, $temporary);
@@ -139,15 +135,5 @@ final class WhisperGateway implements TranscriptionGateway
         }
 
         return Audio::bytes($audio->content());
-    }
-
-    /** #15 Q16: an `info` log the first time a worker swaps models. */
-    private function noteModel(string $model): void
-    {
-        if ($this->lastModel !== null && $this->lastModel !== $model && ! $this->swapLogged && $this->logger !== null && method_exists($this->logger, 'info')) {
-            $this->logger->info("whisper: this worker swapped models ({$this->lastModel} to {$model}); give each model its own queue to avoid reloading");
-            $this->swapLogged = true;
-        }
-        $this->lastModel = $model;
     }
 }
