@@ -5,3 +5,10 @@ The Laravel provider: a `laravel/ai` transcription provider over the PHP Whisper
 - Mapping, failover and timeout semantics: [#15](https://github.com/sussurrante/whisper/issues/15) and [ADR 0009](../docs/adr/0009-laravel-provider-timeout-and-failover-semantics.md).
 - It builds the SDK's `Config` from `config/ai.php` and holds no model or decoding logic of its own.
 - Format with Pint (`composer format`), syntax-lint with `composer lint`, from `laravel/`. Anything worked around in `laravel/ai` gets a row in [`docs/upstream.md`](../docs/upstream.md); never post to the `laravel/ai` tracker, draft into a file.
+
+## Layout and tests (#46)
+
+- `WhisperServiceProvider` registers `Ai::extend('whisper', ...)` (the closure is rebound to `AiManager`: it must not use `$this` or `self::`), merges `config/whisper.php`, binds one SDK `Whisper` to `Transcriber`, and listens for `WorkerStarting` (queue and Octane) and `ProviderFailedOver`. `WhisperProvider` is thin; `WhisperGateway` holds all the mapping and depends only on a `Transcriber`; `Failover` holds ADR 0009's two lists.
+- `composer.json` lists `../php` as a path repository (version pinned to `1.0.0`) so the package resolves in the monorepo; Packagist ignores a dependency's `repositories`.
+- `composer test` runs PHPUnit: `unit` (gateway against `FakeTranscriber`) and `feature` (Testbench). The real core is exercised by `.github/scripts/laravel-success-bar.sh` (CI `laravel.yml`): a fresh Laravel app, both adapters, each target; run it locally with `CORE_DIR=target/debug` after `cargo build -p sussurrante-whisper-cdylib -p sussurrante-whisper-cli -p xtask -p sussurrante-whisper-conformance --bin mirror`.
+- Artisan commands: `whisper:install` (#46); the rest are #47.

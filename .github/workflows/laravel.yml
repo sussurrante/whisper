@@ -1,0 +1,162 @@
+name: Laravel provider
+
+# The Laravel provider (#46): its PHPUnit suites on the lowest and the latest dependencies, and the
+# v1 success bar on a fresh Laravel app on each target: composer create-project, composer require
+# the two packages, `php artisan whisper:install`, then
+# `Transcription::fromStorage('x.mp3')->generate(provider: 'whisper')`, through the FFI adapter
+# and through the process adapter (.github/scripts/laravel-success-bar.sh).
+#
+# No release exists yet, so the Native core comes from the build of this commit, packed as its own
+# never-published release (`xtask release dev-release`) and served from the fake mirror.
+#
+# Every action is pinned by commit SHA (`governance/check.py` enforces it).
+
+on:
+  push:
+    branches: [main, 'build/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: laravel-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  package:
+    name: laravel php ${{ matrix.php }} (${{ matrix.deps }} dependencies)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { php: "8.3", deps: lowest }
+          - { php: "8.3", deps: latest }
+          - { php: "8.6", deps: latest }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          tools: composer
+          coverage: none
+      - name: Install (${{ matrix.deps }})
+        working-directory: laravel
+        run: |
+          if [ "${{ matrix.deps }}" = lowest ]; then
+            composer update --no-interaction --prefer-dist --prefer-lowest --prefer-stable
+          else
+            composer update --no-interaction --prefer-dist --prefer-stable
+          fi
+          composer show laravel/ai laravel/framework orchestra/testbench | grep -E '^(name|versions)'
+      - run: composer format:check
+        working-directory: laravel
+      - run: composer lint
+        working-directory: laravel
+      - run: vendor/bin/phpunit --testsuite unit,feature --display-skipped
+        working-directory: laravel
+
+  core:
+    name: core (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x86_64-v3, runner: ubuntu-24.04 }
+          - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm }
+          - { target: macos-arm64, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/sussurrante-whisper/engine
+          key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/sussurrante-whisper/libomp
+          key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/models
+            ~/.cache/sussurrante-whisper/fixtures
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - id: toolchain
+        run: echo "id=$( (rustc -V; cc --version | head -1; c++ --version | head -1) | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: php-core-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          restore-keys: php-core-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-
+      # Downloads on a cold cache (so the legs find the models and the fixture in the cache); always verifies.
+      - run: cargo xtask core fetch
+      # The dev profile: the one the goldens were made from.
+      - run: cargo build --locked -p sussurrante-whisper-cdylib -p sussurrante-whisper-cli -p xtask
+      - run: cargo build --locked -p sussurrante-whisper-conformance --bin mirror
+      - name: Stage the artefact
+        run: |
+          mkdir laravel-core
+          cp target/debug/sussurrante-whisper target/debug/xtask target/debug/mirror laravel-core/
+          cp target/debug/libsussurrante_whisper.so laravel-core/ 2>/dev/null || cp target/debug/libsussurrante_whisper.dylib laravel-core/
+          laravel-core/sussurrante-whisper info
+          ls -l php-core
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: laravel-core-${{ matrix.target }}
+          path: laravel-core
+          if-no-files-found: error
+          retention-days: 3
+
+  success-bar:
+    name: success bar (${{ matrix.target }}, ${{ matrix.adapter }} adapter)
+    needs: core
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-x86_64-v3, linux-arm64-v8.2, macos-arm64]
+        adapter: [ffi, process]
+        include:
+          - { target: linux-x86_64-v3, runner: ubuntu-24.04 }
+          - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm }
+          - { target: macos-arm64, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: "8.5"
+          extensions: ffi
+          ini-values: ffi.enable=1
+          tools: composer
+          coverage: none
+      - name: ffmpeg (makes x.mp3)
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+          else
+            command -v ffmpeg || brew install ffmpeg
+          fi
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/models
+            ~/.cache/sussurrante-whisper/fixtures
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: laravel-core-${{ matrix.target }}
+          path: laravel-core
+      - run: chmod +x laravel-core/sussurrante-whisper laravel-core/xtask laravel-core/mirror
+      - run: laravel-core/xtask core fetch
+      - name: The success bar on a fresh Laravel app
+        env:
+          CORE_DIR: ${{ github.workspace }}/laravel-core
+          ADAPTER: ${{ matrix.adapter }}
+        run: .github/scripts/laravel-success-bar.sh

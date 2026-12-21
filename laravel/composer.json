@@ -4,20 +4,55 @@
     "type": "library",
     "license": "MIT",
     "require": {
-        "php": "^8.3"
+        "php": "^8.3",
+        "illuminate/console": "^12.18|^13.0",
+        "illuminate/contracts": "^12.18|^13.0",
+        "illuminate/events": "^12.18|^13.0",
+        "illuminate/queue": "^12.18|^13.0",
+        "illuminate/support": "^12.18|^13.0",
+        "laravel/ai": "^1.0",
+        "sussurrante/whisper": "^1.0"
     },
     "require-dev": {
-        "laravel/pint": "^1.18"
+        "laravel/pint": "^1.18",
+        "league/flysystem-memory": "^3.0",
+        "orchestra/testbench": "^10.0|^11.0",
+        "phpunit/phpunit": "^11.5|^12.0"
     },
+    "repositories": [
+        {
+            "type": "path",
+            "url": "../php",
+            "options": {
+                "symlink": true,
+                "versions": {
+                    "sussurrante/whisper": "1.0.0"
+                }
+            }
+        }
+    ],
     "autoload": {
         "psr-4": {
             "Sussurrante\\Whisper\\Laravel\\": "src/"
         }
     },
+    "autoload-dev": {
+        "psr-4": {
+            "Sussurrante\\Whisper\\Laravel\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Sussurrante\\Whisper\\Laravel\\WhisperServiceProvider"
+            ]
+        }
+    },
     "scripts": {
         "format": "pint",
         "format:check": "pint --test",
-        "lint": "find src tests -name '*.php' -print0 | xargs -0 -r -n1 php -l"
+        "lint": "find src tests -name '*.php' -print0 | xargs -0 -r -n1 php -l",
+        "test": "phpunit"
     },
     "config": {
         "sort-packages": true

@@ -48,6 +48,17 @@ pub enum ReleaseTask {
         #[arg(long)]
         allow_untagged: bool,
     },
+    /// Pack a built core directory as its own never-published release for a test: the shared
+    /// archive under `<out>/core-v<version>/` (the fake mirror's `--core-dir`) and the pin file
+    /// `<out>/core-pin.json` (give it to the SDK as `SUSSURRANTE_WHISPER_TEST_PIN`). Prints
+    /// `core_dir=` and `pin=` lines. It is scratch, never a release (hard rule 6)
+    DevRelease {
+        /// The directory with the built cdylib and CLI (default: target/debug)
+        #[arg(long)]
+        lib_dir: Option<PathBuf>,
+        #[arg(long)]
+        out: PathBuf,
+    },
     /// Copy the manifests the release workflow sealed into the goldens tree (they may differ
     /// from the committed ones in `released` only)
     ApplySeal {
@@ -158,6 +169,13 @@ fn repo_path(given: Option<PathBuf>, rel: &str) -> Result<PathBuf, String> {
 pub fn run(task: ReleaseTask) -> Result<(), String> {
     match task {
         ReleaseTask::Plan { tag, manifest } => plan::run(&tag, manifest),
+        ReleaseTask::DevRelease { lib_dir, out } => {
+            let lib_dir = repo_path(lib_dir, "target/debug")?;
+            let release = conformance_release(&lib_dir, &out)?;
+            println!("core_dir={}", release.core_dir.display());
+            println!("pin={}", release.pin.display());
+            Ok(())
+        }
         ReleaseTask::ApplySeal {
             goldens_root,
             bundle,

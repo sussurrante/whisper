@@ -185,6 +185,20 @@ if phpwf:
 else:
     failures.append(".github/workflows/php.yml: missing")
 
+# --- Laravel provider workflow (#46) -------------------------------------
+lv_path = ROOT / ".github" / "workflows" / "laravel.yml"
+lvwf = load(lv_path)
+if lvwf:
+    check((lvwf.get("permissions") or {}) == {"contents": "read"}, "laravel.yml: top-level permissions must be contents: read only")
+    check("pull_request_target" not in (on_block(lvwf) or {}), "laravel.yml: must not use pull_request_target")
+    for line in lv_path.read_text().splitlines():
+        m = re.search(r"uses:\s*(\S+)", line)
+        if m and not m.group(1).startswith("./"):
+            check(re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", m.group(1)),
+                  f"laravel.yml: action not pinned by commit SHA: {m.group(1)}")
+else:
+    failures.append(".github/workflows/laravel.yml: missing")
+
 # --- Dependabot ----------------------------------------------------------
 dep = load(ROOT / ".github" / "dependabot.yml")
 if dep:
