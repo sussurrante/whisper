@@ -11,6 +11,8 @@ use Illuminate\Support\ServiceProvider;
 use Laravel\Ai\Ai;
 use Laravel\Ai\Events\ProviderFailedOver;
 use Sussurrante\Whisper\Config;
+use Sussurrante\Whisper\ErrorCategory;
+use Sussurrante\Whisper\Exception\Failure;
 use Sussurrante\Whisper\Exception\WhisperException;
 use Sussurrante\Whisper\Transcriber;
 use Sussurrante\Whisper\Whisper;
@@ -78,8 +80,8 @@ final class WhisperServiceProvider extends ServiceProvider
         return new Config(
             adapter: self::text($c->get('whisper.adapter')) ?? 'auto',
             model: self::text($c->get('whisper.model')),
-            threads: ($t = self::text($c->get('whisper.threads'))) === null ? null : (int) $t,
-            timeout: ($t = self::text($c->get('whisper.timeout'))) === null ? null : (float) $t,
+            threads: self::number($c->get('whisper.threads'), 'threads', true),
+            timeout: self::number($c->get('whisper.timeout'), 'timeout', false),
             cacheRoot: self::text($c->get('whisper.cache_root')) ?? storage_path('whisper'),
             coreDir: self::text($c->get('whisper.core_dir')),
             ffmpeg: $ffmpeg === false ? false : self::text($ffmpeg),
@@ -90,6 +92,19 @@ final class WhisperServiceProvider extends ServiceProvider
             // Explicit defaults, so the plain SDK's SUSSURRANTE_WHISPER_MIRROR does not leak into the app (#15 Q2).
             mirror: self::text($c->get('whisper.mirror')) ?? 'https://github.com',
         );
+    }
+
+    private static function number(mixed $value, string $name, bool $integer): int|float|null
+    {
+        $text = self::text($value);
+        if ($text === null) {
+            return null;
+        }
+        if (! is_numeric($text)) {
+            throw Failure::of(ErrorCategory::InvalidOptions, "whisper.$name (WHISPER_" . strtoupper($name) . ") must be a number, got '$text'");
+        }
+
+        return $integer ? (int) $text : (float) $text;
     }
 
     /** An unset or empty environment value is "not set". */

@@ -65,6 +65,19 @@ final class ProviderTest extends TestCase
         $this->assertSame('process', $whisper->environment()->adapter);
     }
 
+    public function test_a_non_numeric_threads_or_timeout_setting_is_invalid_options_not_zero(): void
+    {
+        config(['whisper.threads' => 'many']);
+
+        try {
+            $this->app->make(Sdk::class);
+            $this->fail('expected InvalidUsage');
+        } catch (InvalidUsage $e) {
+            $this->assertSame(ErrorCategory::InvalidOptions, $e->category());
+            $this->assertStringContainsString('WHISPER_THREADS', $e->getMessage());
+        }
+    }
+
     public function test_the_config_file_is_publishable(): void
     {
         $this->artisan('vendor:publish', ['--tag' => 'whisper-config', '--force' => true])->assertSuccessful();
