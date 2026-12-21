@@ -105,7 +105,7 @@ jobs:
           cp target/debug/sussurrante-whisper target/debug/xtask target/debug/mirror laravel-core/
           cp target/debug/libsussurrante_whisper.so laravel-core/ 2>/dev/null || cp target/debug/libsussurrante_whisper.dylib laravel-core/
           laravel-core/sussurrante-whisper info
-          ls -l php-core
+          ls -l laravel-core
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: laravel-core-${{ matrix.target }}
