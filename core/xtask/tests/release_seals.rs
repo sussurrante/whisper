@@ -180,6 +180,10 @@ fn the_scratch_check_does_not_claim_a_release_tag() {
         "--allow-untagged",
     ]);
     assert!(o.status.success());
-    assert!(!out(&o).contains("each with its release tag"), "{}", out(&o));
+    assert!(
+        !out(&o).contains("each with its release tag"),
+        "{}",
+        out(&o)
+    );
     assert!(out(&o).contains("tag not checked"), "{}", out(&o));
 }
