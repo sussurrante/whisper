@@ -7,7 +7,7 @@
 set -euxo pipefail
 r=${1:?release directory}
 # shellcheck disable=SC2012
-inputs=$(ls -t "$r"/build/sussurrante-whisper-sys*/out/wsp_inputs.txt "$r"/build/sussurrante-whisper-sys*/*/out/wsp_inputs.txt 2>/dev/null | head -1)
+inputs=$(ls -t "$r"/build/sussurrante-whisper-sys*/out/wsp_inputs.txt "$r"/build/sussurrante-whisper-sys*/*/out/wsp_inputs.txt 2>/dev/null | head -1 || true)
 out=$(dirname "$inputs")
 cargo xtask core check-static-object --inputs "$inputs" "$out/libwsp_engine.a"
 nm -m "$out/libwsp_engine.a" | grep -v 'non-external' | grep -v undefined | tee static-globals.txt
