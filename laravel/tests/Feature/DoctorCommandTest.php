@@ -108,13 +108,14 @@ final class DoctorCommandTest extends TestCase
     {
         $this->host(['probe' => new Probe(threads: 1, availableCores: 8, wallMs: 800), 'hostEnv' => ['OMP_THREAD_LIMIT' => '1']]);
 
-        $this->artisan('whisper:doctor')
-            ->assertExitCode(0)
-            ->expectsOutputToContain('OMP_THREAD_LIMIT')
-            ->expectsOutputToContain('KMP_ALL_THREADS')
-            ->expectsOutputToContain('KMP_DEVICE_THREAD_LIMIT')
-            ->expectsOutputToContain('OMP_DYNAMIC')
-            ->expectsOutputToContain('OMP_MAX_ACTIVE_LEVELS')
-            ->expectsOutputToContain('Result: warn');
+        // One output line holds every name, and a pending command's expectations match one each
+        // on Laravel 12.77, so read the whole output.
+        $exit = Artisan::call('whisper:doctor');
+        $output = Artisan::output();
+
+        $this->assertSame(0, $exit);
+        foreach (['OMP_THREAD_LIMIT', 'KMP_ALL_THREADS', 'KMP_DEVICE_THREAD_LIMIT', 'OMP_DYNAMIC', 'OMP_MAX_ACTIVE_LEVELS', 'Result: warn'] as $text) {
+            $this->assertStringContainsString($text, $output);
+        }
     }
 }

@@ -46,13 +46,14 @@ final class ModelsCommandTest extends TestCase
     {
         $path = $this->presentBase();
 
-        $this->artisan('whisper:models')
-            ->assertExitCode(0)
-            ->expectsOutputToContain('large-v3-turbo')
-            ->expectsOutputToContain('present')
-            ->expectsOutputToContain('missing')
-            ->expectsOutputToContain($path)
-            ->expectsOutputToContain("Cache root: {$this->root}");
+        // A table row holds the id, state and file: read the whole output (one expectation per output write on Laravel 12.77).
+        $exit = Artisan::call('whisper:models');
+        $output = Artisan::output();
+
+        $this->assertSame(0, $exit);
+        $this->assertMatchesRegularExpression('~\\| base +\\| present +\\| 148\\.0 MB +\\| ' . preg_quote($path, '~') . ' +\\|~', $output);
+        $this->assertMatchesRegularExpression('~\\| large-v3-turbo +\\| missing~', $output);
+        $this->assertStringContainsString("Cache root: {$this->root}", $output);
     }
 
     public function test_listing_creates_nothing(): void
