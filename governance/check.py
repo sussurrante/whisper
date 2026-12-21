@@ -168,6 +168,23 @@ if ruleset.exists():
 else:
     failures.append("governance/rulesets/release-tags.json: missing")
 
+# --- PHP SDK matrix workflow (#45) ---------------------------------------
+php_path = ROOT / ".github" / "workflows" / "php.yml"
+phpwf = load(php_path)
+if phpwf:
+    check((phpwf.get("permissions") or {}) == {"contents": "read"}, "php.yml: top-level permissions must be contents: read only")
+    check("pull_request_target" not in (on_block(phpwf) or {}), "php.yml: must not use pull_request_target")
+    for line in php_path.read_text().splitlines():
+        m = re.search(r"uses:\s*(\S+)", line)
+        if m and not m.group(1).startswith("./"):
+            check(re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", m.group(1)),
+                  f"php.yml: action not pinned by commit SHA: {m.group(1)}")
+    matrix = ((phpwf.get("jobs") or {}).get("php") or {}).get("strategy", {}).get("matrix", {})
+    check(matrix.get("php") == ["8.3", "8.4", "8.5", "8.6"], "php.yml: the x86-64 matrix must be PHP 8.3 to 8.6")
+    check(matrix.get("ffmpeg") == ["present", "absent"], "php.yml: the x86-64 matrix must run with ffmpeg present and absent")
+else:
+    failures.append(".github/workflows/php.yml: missing")
+
 # --- Dependabot ----------------------------------------------------------
 dep = load(ROOT / ".github" / "dependabot.yml")
 if dep:

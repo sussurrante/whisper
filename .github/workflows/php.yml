@@ -1,0 +1,189 @@
+name: PHP SDK
+
+# The PHP SDK across its support matrix (#45, docs/support-matrix.md): PHP 8.3 to 8.6 on Linux
+# x86-64 with ffmpeg present and absent, and the newest PHP on Linux arm64 and macOS arm64. Every
+# leg runs the PHPUnit suites and the whole conformance suite through both adapters (FFI, then
+# process), then proves the two agree case for case.
+#
+# The Native core is built once per target (`core`), not once per leg, and passed on as the
+# `php-core-<target>` artifact: the cdylib, the CLI, the fake mirror and the xtask binary. A leg
+# builds nothing and needs no Rust: `xtask conformance php --core-dir` packs that cdylib and CLI as
+# the target's own never-published release, pins it, serves it from the fake mirror and judges the
+# JSONL against the goldens of the core version and target the CLI's `info` reports.
+#
+# Every action is pinned by commit SHA (`governance/check.py` enforces it).
+
+on:
+  push:
+    branches: [main, 'build/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: php-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  core:
+    name: core (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: linux-x86_64-v3, runner: ubuntu-24.04 }
+          - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm }
+          - { target: macos-arm64, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/sussurrante-whisper/engine
+          key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/sussurrante-whisper/libomp
+          key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/models
+            ~/.cache/sussurrante-whisper/fixtures
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - id: toolchain
+        run: echo "id=$( (rustc -V; cc --version | head -1; c++ --version | head -1) | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: php-core-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          restore-keys: php-core-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-
+      # Downloads on a cold cache (so the legs find the models and the fixture in the cache); always verifies.
+      - run: cargo xtask core fetch
+      # The dev profile: the one the goldens were made from.
+      - run: cargo build --locked -p sussurrante-whisper-cdylib -p sussurrante-whisper-cli -p xtask
+      - run: cargo build --locked -p sussurrante-whisper-conformance --bin mirror
+      - name: Stage the artefact
+        run: |
+          mkdir php-core
+          cp target/debug/sussurrante-whisper target/debug/xtask target/debug/mirror php-core/
+          cp target/debug/libsussurrante_whisper.so php-core/ 2>/dev/null || cp target/debug/libsussurrante_whisper.dylib php-core/
+          php-core/sussurrante-whisper info
+          ls -l php-core
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: php-core-${{ matrix.target }}
+          path: php-core
+          if-no-files-found: error
+          retention-days: 3
+
+  php:
+    name: php ${{ matrix.php }} (${{ matrix.target }}, ffmpeg ${{ matrix.ffmpeg }})
+    needs: core
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [linux-x86_64-v3]
+        runner: [ubuntu-24.04]
+        php: ["8.3", "8.4", "8.5", "8.6"]
+        ffmpeg: [present, absent]
+        # `memory` adds the 200-run RSS checks (minutes long) to the leg: one x86-64 leg, and the arm64 and macOS legs.
+        include:
+          - { target: linux-x86_64-v3, runner: ubuntu-24.04, php: "8.6", ffmpeg: present, memory: true }
+          - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm, php: "8.6", ffmpeg: present, memory: true }
+          - { target: macos-arm64, runner: macos-15, php: "8.6", ffmpeg: present, memory: true }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: ffi
+          ini-values: ffi.enable=1
+          tools: composer
+          coverage: none
+      - name: The PHP the leg asked for is the PHP it got
+        run: |
+          got=$(php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;')
+          echo "php $got ($(php -r 'echo PHP_VERSION;')) on $(uname -sm)"
+          [ "$got" = "${{ matrix.php }}" ]
+          php -r 'exit(extension_loaded("ffi") && ini_get("ffi.enable") !== "0" ? 0 : 1);'
+      # ffmpeg: the encoded fixtures and the external-decoder verdicts are tied to the Ubuntu
+      # package (6.1.1) on both architectures; macOS gets Homebrew's current ffmpeg (the cases
+      # run under their tolerance classes there).
+      - name: ffmpeg present
+        if: matrix.ffmpeg == 'present' && runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -1
+          ffmpeg -version | head -1 | grep -q 'version 6.1.1-3ubuntu5'
+      - name: ffmpeg present
+        if: matrix.ffmpeg == 'present' && runner.os == 'macOS'
+        run: |
+          command -v ffmpeg || brew install ffmpeg
+          ffmpeg -version | head -1
+      - name: ffmpeg absent
+        if: matrix.ffmpeg == 'absent'
+        run: |
+          sudo apt-get remove -y --purge ffmpeg || true
+          sudo rm -f /usr/local/bin/ffmpeg /usr/local/bin/ffprobe
+          hash -r
+          if command -v ffmpeg; then echo "::error::ffmpeg is still on PATH"; exit 1; fi
+          echo "ffmpeg is absent"
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/sussurrante-whisper/engine
+          key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/sussurrante-whisper/libomp
+          key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/models
+            ~/.cache/sussurrante-whisper/fixtures
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: php-core-${{ matrix.target }}
+          path: php-core
+      - run: chmod +x php-core/sussurrante-whisper php-core/xtask php-core/mirror
+      - run: composer install --no-interaction --prefer-dist
+        working-directory: php
+      # A hit on the caches `core` filled makes this a verification only.
+      - run: php-core/xtask core fetch
+      - name: PHPUnit
+        working-directory: php
+        env:
+          SUSSURRANTE_WHISPER_CORE_DIR: ${{ github.workspace }}/php-core
+          SUSSURRANTE_WHISPER_MIRROR_BIN: ${{ github.workspace }}/php-core/mirror
+        run: |
+          if [ "${{ matrix.memory }}" = true ]; then composer test; else composer test:fast; fi
+      - name: Conformance through the FFI adapter
+        run: |
+          set -o pipefail
+          php-core/xtask conformance php --core-dir "$PWD/php-core" | tee conformance-ffi.txt
+      - name: Conformance through the process adapter
+        run: |
+          set -o pipefail
+          php-core/xtask conformance php --core-dir "$PWD/php-core" --adapter process | tee conformance-process.txt
+      - name: The two adapters agree
+        run: php php/tests/conformance/adapters_agree.php target/conformance/php.jsonl target/conformance/php-process.jsonl
+      - name: ffmpeg ${{ matrix.ffmpeg }}, proved
+        run: .github/scripts/php-ffmpeg-proof.py ${{ matrix.ffmpeg }} spec/conformance/cases target/conformance/php.jsonl target/conformance/php-process.jsonl
+      - name: Per-leg numbers
+        if: always()
+        run: |
+          {
+            echo "### php ${{ matrix.php }}, ${{ matrix.target }}, ffmpeg ${{ matrix.ffmpeg }}"
+            for f in conformance-ffi.txt conformance-process.txt; do
+              [ -f "$f" ] && echo "- ${f%.txt}: $(tail -1 "$f")"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
