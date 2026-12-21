@@ -2,6 +2,8 @@
 # Sourced by the container scripts: rustup-init at a fixed version, checked against its published
 # SHA-256 (not the moving sh.rustup.rs script), unless cargo is already there.
 set -euxo pipefail
+# shellcheck disable=SC1091
+[ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 if ! command -v cargo >/dev/null 2>&1; then
   # rustup-init at a fixed version, checked against its published SHA-256 (not the moving
   # sh.rustup.rs script).

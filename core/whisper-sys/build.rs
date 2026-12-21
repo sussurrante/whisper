@@ -236,8 +236,9 @@ fn main() {
         &out.join("partial-link"),
     )
     .unwrap_or_else(|e| panic!("the partial link failed: {e}"));
+    // Plain output (cargo shows it with -vv and in the build script's output file).
     for l in linked.log.lines() {
-        println!("cargo:warning=partial link: {l}");
+        println!("partial link: {l}");
     }
     assert!(
         linked.problems.is_empty(),
@@ -379,12 +380,10 @@ fn build_libomp(version: &str, macos: bool) -> PathBuf {
         .define("LIBOMP_OMPD_SUPPORT", "OFF")
         .define("LIBOMP_INSTALL_ALIASES", "OFF");
     if macos {
-        // Common symbols (`.gomp_critical_user_*`, ggml's tables) cannot be made local by
-        // `ld -r -exported_symbols_list` or `nmedit`; real definitions can (probed in CI, #39).
+        // (No -fno-common here: libomp's `.gomp_critical_user_*` locks stay common with it, and
+        // `partial_link.rs` defines them instead.)
         cfg.define("CMAKE_OSX_DEPLOYMENT_TARGET", MACOS_DEPLOYMENT_TARGET)
-            .define("CMAKE_OSX_ARCHITECTURES", "arm64")
-            .cflag("-fno-common")
-            .cxxflag("-fno-common");
+            .define("CMAKE_OSX_ARCHITECTURES", "arm64");
     }
     cfg.build()
 }

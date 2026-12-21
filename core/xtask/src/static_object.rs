@@ -38,6 +38,10 @@ pub fn check(inputs_file: &Path, archive: &Path) -> Result<(), String> {
     // The shim archive's own members: its global C symbols are what may stay global.
     let shim = partial_link::parse_nm(&nm(&[&inputs.shim])?, flavor());
     let allowed = partial_link::c_symbols(&shim);
+    let stray = partial_link::shim_prefix_problems(&allowed);
+    if !stray.is_empty() {
+        return Err(stray.join("; "));
+    }
     let obj = partial_link::parse_nm(&nm(&[archive])?, flavor());
     let found = partial_link::problems(&obj, &allowed, flavor() == Flavor::Elf);
     if found.is_empty() {

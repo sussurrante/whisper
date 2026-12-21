@@ -97,6 +97,19 @@ pub fn c_symbols(syms: &[Sym]) -> BTreeSet<String> {
         .collect()
 }
 
+/// Every global the shim defines must be a `wsp_shim_*`: a stray `extern "C"` function in
+/// `shim.cpp` would otherwise become part of the object's surface (and could collide).
+pub fn shim_prefix_problems(allowed: &BTreeSet<String>) -> Vec<String> {
+    let stray: Vec<&str> = allowed
+        .iter()
+        .map(String::as_str)
+        .filter(|n| !n.starts_with("wsp_shim_"))
+        .collect();
+    listed("shim globals not named wsp_shim_*", stray)
+        .into_iter()
+        .collect()
+}
+
 /// Names that must be resolved inside the object: the OpenMP runtime (a GOMP_* call left
 /// undefined binds to whatever the final link or the loader finds) and the engine.
 fn is_engine_or_openmp(name: &str) -> bool {
@@ -345,6 +358,10 @@ pub fn partial_link(
     if allowed.is_empty() {
         return Err("the shim defines no global C symbol".into());
     }
+    let stray = shim_prefix_problems(&allowed);
+    if !stray.is_empty() {
+        return Err(stray.join("; "));
+    }
     let prefix = if flavor == Flavor::MachO { "_" } else { "" };
     let keep = work.join("keep.txt");
     let list: String = allowed.iter().map(|n| format!("{prefix}{n}\n")).collect();
@@ -435,9 +452,9 @@ pub fn partial_link(
             }
         }
         Flavor::MachO => {
-            // Neither route can make a common symbol local, and libomp declares its
-            // `.gomp_critical_user_*` locks common on purpose (compiling it with -fno-common does
-            // not change that). A real definition of the same name wins over a common in
+            // Neither route can make a common symbol local. ggml's are avoided with
+            // -fno-common (build.rs); libomp's `.gomp_critical_user_*` locks stay common even
+            // with it (CI). A real definition of the same name wins over a common in
             // `ld -r`, so link a generated object that defines each one first.
             ld(None, &[])?;
             let mut defs: Vec<PathBuf> = vec![];
@@ -553,6 +570,13 @@ __gmon_start__ w
                 && p[0].contains("_ZN3fooEv"),
             "{p:?}"
         );
+    }
+
+    #[test]
+    fn a_shim_global_without_the_prefix_is_a_problem() {
+        assert!(shim_prefix_problems(&set(&["wsp_shim_init", "wsp_shim_x"])).is_empty());
+        let p = shim_prefix_problems(&set(&["wsp_shim_init", "whisper_extra"]));
+        assert!(p.len() == 1 && p[0].contains("whisper_extra"), "{p:?}");
     }
 
     #[test]
