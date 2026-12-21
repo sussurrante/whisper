@@ -1,5 +1,5 @@
 ---
-status: accepted (2026-12-19, ticket 18); amended for Go (2026-12-19, ticket 26)
+status: accepted (2026-12-19, ticket 18); amended for Go (2026-12-19, ticket 26); partial link verified and amended (2026-12-21, ticket 39)
 ---
 
 # PHP fetches the Native core with an explicit verified install step; Rust links a partially linked static object
@@ -39,5 +39,24 @@ Hashing ~5 MB costs milliseconds, next to 58 ms or more to load even `base`. The
 
 - `composer install` alone doesn't give a working install. Deploys must provision the cache root, which they already do for models.
 - Two copies of libomp in one process still abort with `OMP: Error #15`, so the Rust docs must say so.
-- The build effort must verify the partial link on the full archive, in `almalinux:8` with GCC 8, and on macOS, where it is so far untested. If verification fails, the fallbacks above apply.
+- The partial link was verified in the build effort (#39, amendment below). Neither fallback was needed in its named form; the links needed four additions the research did not foresee.
 - A core is released only when its bytes change, and conformance runs on the exact release artefacts before anything is published.
+
+## Amendment (2026-12-21, ticket 39): the partial link, verified
+
+The object is made by `core/whisper-sys/partial_link.rs`, which `whisper-sys/build.rs` runs on every build, so the reference driver, the CLI and the cdylib all link the same `libwsp_engine.a` (one `ld -r` object) and the existing per-target checks cover it. The build fails if the symbol check finds anything wrong. `cargo xtask core check-static-object` re-runs the check, and `relink-static-object` links the same inputs the wrong way to show the check go red.
+
+**What it verifies, and how.**
+- *Linux, no `GLIBCXX`.* The object embeds the compiler's `libstdc++.a`, and the check fails on any C++ runtime symbol left undefined, so the final link cannot bring a `GLIBCXX` or `CXXABI` requirement. This is stricter than "nothing above the floor": a linked binary may need none (`cargo xtask core check-linux-binary`, which now also fails on an exported `GOMP_*`, `omp_*` or `kmp*` symbol).
+- *No captured `GOMP_*`.* Only the shim's `wsp_shim_*` symbols are global, and no OpenMP or engine symbol stays undefined. A behavioural test links the object next to a library built with `-fopenmp`: that library's `GOMP_parallel` binds to `libgomp.so.1`, and with the object linked without localization it binds to the executable's libomp (the research's measurement, repeated on the full object).
+- *The checker can go red.* The same inputs linked three wrong ways (no localization, no libomp, no libstdc++) are each rejected. Unit tests cover the same on canned `nm` output and on small real objects.
+- *Linked by a user's toolchain.* In `almalinux:8` with GCC 8.5, with no C++ compiler installed, the reference driver is built against the object that the GCC 14 `manylinux_2_28` build produced (`SUSSURRANTE_WHISPER_LIB_PATH`, the consumer's route). It runs next to the manylinux-built driver on the same glibc 2.28, with identical Transcripts, and it passes the goldens on the host.
+- *macOS* (system libc++, only libomp embedded). `ld -r -exported_symbols_list` is the route that shipped: the check finds exactly the 19 `wsp_shim_*` symbols global, `nmedit -s` stayed unused (the build falls back to it only if the first route leaves a global). The check goes red for the object linked without localization and without libomp. The reference driver that links it loads only `/usr/lib/libc++` and `libiconv`, exports no OpenMP symbol, and passes the goldens after being stripped and re-signed.
+
+**What changed from the research.**
+1. *Only the shim's symbols global* meant the shim must also forward the ten `whisper_*` calls Rust made directly (`wsp_shim_free`, `wsp_shim_lang_str` and the rest). Keeping `whisper_*` global would collide with a second whisper.cpp or `whisper-rs` in the same link.
+2. `objcopy --keep-global-symbols` leaves two kinds of symbol global: GNU unique symbols (libstdc++'s inline statics), which `--weaken-symbols` turns into weak ones first, and common symbols (GCC's `.gomp_critical_user_*` locks), which `ld -r -d` defines first. On macOS neither `-exported_symbols_list` nor `nmedit` localizes a common symbol (and `ld -r` rejects `-d`), so ggml is built with `-fno-common` and a generated assembler object defines libomp's two lock symbols (`.gomp_critical_user_`, `.gomp_critical_user_.reduction.var`) for real first.
+3. libstdc++ refers to `__cxa_pure_virtual` only weakly, which pulls nothing from an archive: `-u __cxa_pure_virtual`.
+4. The Linux object also embeds the compiler's `libgcc.a`. GCC 10 and later emit arm64 outline atomics that GCC 8's `libgcc.a` lacks (the object is the one place the compiler version is known).
+
+Every workaround is a row in `docs/upstream.md`. Not covered: a user's executable that embeds a second libomp (still `OMP: Error #15`, above); the glibc-dependent Transcripts of ADR 0005, which this link neither causes nor fixes.
