@@ -585,3 +585,6 @@ jobs:
           SUSSURRANTE_WHISPER_CORE_DIR: ${{ github.workspace }}/target/debug
           SUSSURRANTE_WHISPER_MIRROR_BIN: ${{ github.workspace }}/target/debug/mirror
       - run: cargo xtask conformance php
+      # The same cases through the process adapter (#44), then the proof that the two agree case for case.
+      - run: cargo xtask conformance php --adapter process
+      - run: php php/tests/conformance/adapters_agree.php target/conformance/php.jsonl target/conformance/php-process.jsonl

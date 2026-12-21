@@ -196,7 +196,10 @@ pub fn sealed(base: Option<String>) -> Result<(), String> {
 
 /// `conformance php`: build the cdylib (dev profile, the one the goldens came from), run the PHP
 /// SDK's conformance driver over the FFI adapter, then judge its JSONL with the comparator
-/// against the core's goldens. `PHP` names the binary (it needs ext-ffi; default `php`).
+/// against the core's goldens. `PHP` names the binary (the FFI adapter needs ext-ffi; default
+/// `php`). With `adapter` `process` the driver runs the same cases through the process adapter
+/// (#44), which execs the pinned CLI and needs no ext-ffi, into `php-process.jsonl`: the two runs'
+/// JSONL files are compared case for case by `php/tests/conformance/adapters_agree.php`.
 /// The core is not released, so the run makes its own release (#42): the built cdylib and CLI
 /// are packed as the target's shared archive, a pin file is generated from it with the release
 /// tooling, and the fake mirror serves the archive. The driver gets the pin
@@ -207,7 +210,7 @@ pub fn sealed(base: Option<String>) -> Result<(), String> {
 /// With `core_dir` (the release workflow, #40) nothing is built: the cdylib in that directory,
 /// the one unpacked from the shared archive, is what the driver loads, and the goldens
 /// directory is the one the archive's own CLI reports (`info`).
-pub fn php(core_dir: Option<PathBuf>) -> Result<(), String> {
+pub fn php(core_dir: Option<PathBuf>, adapter: &str) -> Result<(), String> {
     let root = crate::root::find_root()?;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     if core_dir.is_none() {
@@ -249,7 +252,11 @@ pub fn php(core_dir: Option<PathBuf>) -> Result<(), String> {
         return Err(format!("{}: {e}", manifest_path.display()));
     }
 
-    let out = root.join("target/conformance/php.jsonl");
+    let out = root.join(if adapter == "ffi" {
+        "target/conformance/php.jsonl".to_string()
+    } else {
+        format!("target/conformance/php-{adapter}.jsonl")
+    });
     let release =
         crate::release::conformance_release(&lib_dir, &root.join("target/conformance/php-core"))?;
     let library = ["libsussurrante_whisper.so", "libsussurrante_whisper.dylib"]
@@ -310,13 +317,15 @@ pub fn php(core_dir: Option<PathBuf>) -> Result<(), String> {
         .arg(&roots)
         .arg("--core-pin")
         .arg(&release.pin)
+        .arg("--adapter")
+        .arg(adapter)
         .arg("--out")
         .arg(&out)
         .status()
         .map_err(|e| format!("{}: {e}", php.to_string_lossy()))?;
     if !status.success() {
         return Err(
-            "the PHP conformance driver failed (it needs ext-ffi; set PHP to a binary that has it)"
+            "the PHP conformance driver failed (the ffi adapter needs ext-ffi; set PHP to a binary that has it)"
                 .into(),
         );
     }

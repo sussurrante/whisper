@@ -126,8 +126,12 @@ enum ConformanceTask {
         #[arg(long)]
         check: bool,
     },
-    /// The PHP Whisper SDK's conformance driver over the FFI adapter (`PHP` names a binary with ext-ffi)
+    /// The PHP Whisper SDK's conformance driver over the FFI adapter (`PHP` names a binary with
+    /// ext-ffi) or, with `--adapter process`, over the process adapter (any `PHP`)
     Php {
+        /// The adapter the driver runs every transcription with
+        #[arg(long, value_parser = ["ffi", "process"], default_value = "ffi")]
+        adapter: String,
         /// Use the cdylib in this directory (the shared archive, unpacked) instead of building one;
         /// the goldens are those of the core its `sussurrante-whisper info` reports
         #[arg(long)]
@@ -285,8 +289,8 @@ fn main() -> ExitCode {
             ConformanceTask::Fixtures { check } => {
                 return finish("conformance fixtures", conformance::fixtures(check))
             }
-            ConformanceTask::Php { core_dir } => {
-                return finish("conformance php", conformance::php(core_dir))
+            ConformanceTask::Php { core_dir, adapter } => {
+                return finish("conformance php", conformance::php(core_dir, &adapter))
             }
             ConformanceTask::Cli { cli } => {
                 return finish("conformance cli", conformance::cli(&cli))
