@@ -259,7 +259,11 @@ pub fn check_seals(root: &Path, git_dir: &Path, allow_untagged: bool) -> Result<
         }
     }
     if problems.is_empty() {
-        println!("{sealed} sealed core version(s), each with its release tag and matching hashes");
+        if allow_untagged {
+            println!("{sealed} sealed core version(s), every target sealed, golden hashes matching (release tag not checked)");
+        } else {
+            println!("{sealed} sealed core version(s), each with its release tag, every target sealed and golden hashes matching");
+        }
         Ok(())
     } else {
         Err(problems.join("\n  "))

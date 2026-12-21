@@ -136,3 +136,11 @@ fn linux_without_the_libstdcxx_entry_fails() {
     assert!(!o.status.success());
     assert!(err(&o).contains("libstdc++"), "{}", err(&o));
 }
+
+#[test]
+fn our_own_crates_are_not_listed_as_third_party() {
+    let own = format!("{RUST}- sussurrante-whisper-core 0.0.0: <https://crates.io/crates/sussurrante-whisper-core/0.0.0>\n");
+    let o = notices(&kit(NATIVE, &own, LOCK), "shared", "linux");
+    assert!(!o.status.success());
+    assert!(err(&o).contains("sussurrante-whisper"), "{}", err(&o));
+}

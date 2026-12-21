@@ -19,3 +19,6 @@ accepted = [
 # Only what ships: not the dev-dependencies of the crates under test.
 ignore-dev-dependencies = true
 ignore-build-dependencies = true
+# Our own crates are `publish = false` (the sys and core crates are published at the Rust crate
+# ticket), so crates.io has no page for them: they are not third-party code.
+private = { ignore = true }

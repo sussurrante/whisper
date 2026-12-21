@@ -164,3 +164,22 @@ fn allow_untagged_checks_a_scratch_copy_without_the_tag_but_not_the_hashes() {
     fs::write(g.join("0.1.0/macos-arm64/en_clean.json"), "edited\n").unwrap();
     assert!(!args(&["--allow-untagged"]).status.success());
 }
+
+#[test]
+fn the_scratch_check_does_not_claim_a_release_tag() {
+    let d = repo();
+    let g = d.path().join("goldens");
+    goldens(&g, "0.1.0", "macos-arm64", true, &[("en_clean", A)]);
+    let o = xtask(&[
+        "release",
+        "check-seals",
+        "--goldens-root",
+        g.to_str().unwrap(),
+        "--git-dir",
+        d.path().to_str().unwrap(),
+        "--allow-untagged",
+    ]);
+    assert!(o.status.success());
+    assert!(!out(&o).contains("each with its release tag"), "{}", out(&o));
+    assert!(out(&o).contains("tag not checked"), "{}", out(&o));
+}

@@ -82,6 +82,10 @@ pub fn check(text: &str, kind: &str, platform: &str, lock: Option<&str>) -> Resu
             text.contains("libstdc++") && text.contains("GCC Runtime Library Exception"),
         );
     }
+    need(
+        "no crates.io/crates/sussurrante-whisper* entry: our own crates are not third-party code and have no crates.io page",
+        !text.contains("https://crates.io/crates/sussurrante-whisper"),
+    );
     if kind == "shared" {
         need(
             "cargo-about's Rust dependencies",
