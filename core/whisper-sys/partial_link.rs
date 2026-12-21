@@ -26,6 +26,8 @@ pub struct Sym {
     /// `STB_GNU_UNIQUE` (`u` in `nm`): the C++ statics GCC emits for inline variables. `objcopy`
     /// can't localize one, but `--weaken-symbols` turns it into a plain weak symbol.
     pub unique: bool,
+    /// The `nm` line, for messages.
+    pub raw: String,
 }
 
 /// The symbols of `nm -P` (ELF) or `nm -m` (Mach-O) output. Archive member headers
@@ -76,6 +78,7 @@ pub fn parse_nm(text: &str, flavor: Flavor) -> Vec<Sym> {
                     defined: !section.contains("undefined"),
                     global: !flags.contains("non-external"),
                     unique: false,
+                    raw: line.to_string(),
                 });
             }
         }
@@ -151,7 +154,18 @@ pub fn problems(syms: &[Sym], allowed: &BTreeSet<String>, embedded_cxx: bool) ->
         .copied()
         .filter(|n| !allowed.contains(*n))
         .collect();
-    out.extend(listed("global symbols besides the shim's", extra));
+    // The nm line says how a stubborn symbol is defined (common, weak, private extern).
+    let described: Vec<String> = extra
+        .iter()
+        .map(|n| {
+            let raw = syms.iter().find(|s| s.defined && s.global && s.name == *n);
+            format!("{n} [{}]", raw.map(|s| s.raw.as_str()).unwrap_or(""))
+        })
+        .collect();
+    out.extend(listed(
+        "global symbols besides the shim's",
+        described.iter().map(String::as_str).collect(),
+    ));
     let missing: Vec<&str> = allowed
         .iter()
         .map(String::as_str)
@@ -337,16 +351,10 @@ pub fn partial_link(
                     .arg("--end-group");
             }
             Flavor::MachO => {
-                // -d: tentative (common) definitions get space now. They cannot be made
-                // local otherwise: ld -r left `.gomp_critical_user_*` and ggml's
-                // `ggml_table_*` global with both `-exported_symbols_list` and `nmedit -s`
-                // (CI, #39).
-                c.env("MACOSX_DEPLOYMENT_TARGET", "11.0").args([
-                    "-arch",
-                    "arm64",
-                    "-all_load",
-                    "-d",
-                ]);
+                // (No `-d`: this ld does not know it with -r. Common symbols cannot be made
+                // local, so the objects are compiled with -fno-common instead; see build.rs.)
+                c.env("MACOSX_DEPLOYMENT_TARGET", "11.0")
+                    .args(["-arch", "arm64", "-all_load"]);
                 if let Some(list) = exported {
                     c.arg("-exported_symbols_list").arg(list);
                 }

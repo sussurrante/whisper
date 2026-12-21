@@ -131,7 +131,7 @@ fn main() {
             // `omp.h`, which our own libomp build installs; the runtime is linked later,
             // from the merged archive. ggml's own OpenMP switch is `GGML_USE_OPENMP`.
             let flags = format!(
-                "-Xpreprocessor -fopenmp -I{} -DGGML_USE_OPENMP",
+                "-fno-common -Xpreprocessor -fopenmp -I{} -DGGML_USE_OPENMP",
                 libomp.join("include").display()
             );
             cfg.define("CMAKE_C_FLAGS", &flags)
@@ -379,8 +379,12 @@ fn build_libomp(version: &str, macos: bool) -> PathBuf {
         .define("LIBOMP_OMPD_SUPPORT", "OFF")
         .define("LIBOMP_INSTALL_ALIASES", "OFF");
     if macos {
+        // Common symbols (`.gomp_critical_user_*`, ggml's tables) cannot be made local by
+        // `ld -r -exported_symbols_list` or `nmedit`; real definitions can (probed in CI, #39).
         cfg.define("CMAKE_OSX_DEPLOYMENT_TARGET", MACOS_DEPLOYMENT_TARGET)
-            .define("CMAKE_OSX_ARCHITECTURES", "arm64");
+            .define("CMAKE_OSX_ARCHITECTURES", "arm64")
+            .cflag("-fno-common")
+            .cxxflag("-fno-common");
     }
     cfg.build()
 }
