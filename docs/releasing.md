@@ -31,11 +31,11 @@ Each archive, `core-pin.json` and `SHA256SUMS` get a build-provenance attestatio
 
 ## Committing the pin file
 
-The PHP SDK reads its pin from `php/resources/core-pin.json` (`SUSSURRANTE_WHISPER_CORE_PIN` names another file; the tests and the conformance run use it). There is no committed copy before the first release: a development checkout has none, and the SDK says so (`internal`, naming the file) instead of installing anything. At the first real release (and at every core bump), after the `release` workflow has published and its checks have passed:
+The PHP SDK reads its pin from `php/resources/core-pin.json` (the SDK has no production override: the tests and the conformance driver replace it in process, and a test's subprocess may name a file under the temp directory). There is no committed copy before the first release: a development checkout has none, and the SDK says so (`internal`, naming the file) instead of installing anything. At the first real release (and at every core bump), after the `release` workflow has published and its checks have passed:
 
 1. Download `core-pin.json` from the Release (or the workflow's artefact) and `gh attestation verify` it the way the release notes say (`--source-ref refs/tags/core-v<version>`). A pin of a dry run names a `-dryrun` tag and the SDK refuses it.
 2. Copy it, untouched, to `php/resources/core-pin.json` in a branch and commit it. The pin file lists three targets; the SDK pins them all.
-3. Check it against the archives: `cargo xtask release pin-file --check --dir <dir holding the Release's archives> --version <version> --tag core-v<version> --goldens-root spec/conformance/goldens --out php/resources/core-pin.json` (the workflow's own flags; the goldens digest does not depend on the seal). It must say it matches.
+3. Get the Release's archives (`gh release download core-v<version> --pattern '*.tar.gz' --dir <dir>`) and check the pin against them: `cargo xtask release pin-file --check --dir <dir holding the Release's archives> --version <version> --tag core-v<version> --goldens-root spec/conformance/goldens --out php/resources/core-pin.json` (the workflow's own flags; the goldens digest does not depend on the seal). It must say it matches.
 4. Only then tag the SDK (`php-v…`). The SDK's CI cannot install the real core until this file is there; until then its install tests use a synthetic release and its conformance run a release it makes of the core it built (`conformance_release`, never published).
 
 Go reuses the same file ([ADR 0006](adr/0006-native-core-delivery.md)).

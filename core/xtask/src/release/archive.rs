@@ -227,7 +227,7 @@ pub fn pin_file(p: &Pin, out: &Path, check: bool) -> Result<(), String> {
 pub struct ConformanceRelease {
     /// The fake mirror's `--core-dir`.
     pub core_dir: PathBuf,
-    /// The pin file for the SDK (`SUSSURRANTE_WHISPER_CORE_PIN`).
+    /// The pin file for the SDK (the PHP driver's `--core-pin`).
     pub pin: PathBuf,
     pub version: String,
     pub target: String,

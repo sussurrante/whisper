@@ -22,6 +22,8 @@ The Native core is built for three targets ([ADR 0005](adr/0005-v1-targets.md)).
 - **macOS versions:** supported on the CI version (`macos-15`; `macos-14`, the ADR's first choice, is no longer offered to this repository's runners). Other versions from 11.0 up are **unverified**.
 - **arm64 hosts:** Raspberry Pi 5, Graviton 2+, Ampere Altra/One, and Docker Desktop or Sail on Apple Silicon all meet the baseline.
 - **Hosts with no matching target, and CPUs below the baseline,** get a typed error before loading: `platform_unsupported` or `cpu_unsupported`. They never get a loader failure or a SIGILL.
+- **When `/proc/cpuinfo` cannot be read** (open_basedir, a sandbox) the PHP pre-check has nothing to go on and does not guess: the hashed Native core checks the CPU itself, in Rust, before any ggml call, and answers `cpu_unsupported` from `wsp_info` / the model load. There is no fallback to the process adapter.
+- **Hash, then load (PHP, FFI).** On Linux the cdylib is hashed through an open file descriptor and `dlopen`ed as `/proc/self/fd/N`, so replacing it *by name* after the check (rename, new symlink) changes nothing. Writing into the same inode between the hash and the load, by someone who can already write to the cache directory, is not closed (the core is mapped after the check); where `/proc/self/fd` is absent (macOS) the plain path is loaded and a replacement in that window is possible. The cache directory is the trust boundary: keep it writable only by the user that runs PHP.
 
 ## Unsupported platforms
 

@@ -200,7 +200,7 @@ pub fn sealed(base: Option<String>) -> Result<(), String> {
 /// The core is not released, so the run makes its own release (#42): the built cdylib and CLI
 /// are packed as the target's shared archive, a pin file is generated from it with the release
 /// tooling, and the fake mirror serves the archive. The driver gets the pin
-/// (`SUSSURRANTE_WHISPER_CORE_PIN`) and `SUSSURRANTE_WHISPER_CORE_DIR` (verified against the pin
+/// (`--core-pin`, handed to the SDK in process: it has no production override) and `SUSSURRANTE_WHISPER_CORE_DIR` (verified against the pin
 /// like any override) for the transcription cases; the core-install cases install from the
 /// mirror into their own cache root.
 ///
@@ -299,7 +299,6 @@ pub fn php(core_dir: Option<PathBuf>) -> Result<(), String> {
     let status = php_cmd
         .current_dir(&root)
         .env("SUSSURRANTE_WHISPER_CORE_DIR", &lib_dir)
-        .env("SUSSURRANTE_WHISPER_CORE_PIN", &release.pin)
         .arg(php_dir.join("tests/conformance/driver.php"))
         .arg("--cases")
         .arg(spec_dir(&root).join("cases"))
@@ -309,6 +308,8 @@ pub fn php(core_dir: Option<PathBuf>) -> Result<(), String> {
         .arg(format!("http://{}", mirror.addr()))
         .arg("--cache-roots")
         .arg(&roots)
+        .arg("--core-pin")
+        .arg(&release.pin)
         .arg("--out")
         .arg(&out)
         .status()

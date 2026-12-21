@@ -1,6 +1,6 @@
 {
   "id": "install_fresh",
-  "spec": "conformance.md#model-management-and-core-install",
+  "spec": "conformance.md#core-install-cases",
   "since": "1.0",
   "op": "core_install",
   "requires": [
