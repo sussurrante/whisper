@@ -13,6 +13,7 @@ sha2 = "0.10"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 tar = { version = "0.4", default-features = false }
 sussurrante-whisper-conformance = { path = "../conformance" }
+sussurrante-whisper-bench = { path = "../../bench" }
 
 [dev-dependencies]
 tempfile = "3"

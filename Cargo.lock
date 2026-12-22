@@ -1420,6 +1420,7 @@ dependencies = [
  "jsonschema",
  "serde_json",
  "sha2",
+ "sussurrante-whisper-bench",
  "sussurrante-whisper-conformance",
  "tar",
  "tempfile",

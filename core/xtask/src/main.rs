@@ -3,6 +3,7 @@
 //! `registry` and `spec` do real work; the other subcommands are stubs until
 //! their tickets land.
 
+mod bench;
 mod binary_check;
 mod conformance;
 mod fetch;
@@ -55,6 +56,37 @@ enum Command {
     Release {
         #[command(subcommand)]
         task: release::ReleaseTask,
+    },
+    /// The benchmark (#48): one local command; its output is INDICATIVE unless `--publish`
+    /// (the maintainer, named idle hardware, the whole plan). See bench/README.md
+    Bench {
+        /// The hardware's name, as it will be published
+        #[arg(long)]
+        machine: Option<String>,
+        /// Write bench/results/<core version>/<target>/<date>.{jsonl,md}: needs --machine, the whole plan, at least 5 repeats, an idle machine, never CI
+        #[arg(long)]
+        publish: bool,
+        /// Repeats per cell (default: the plan's 5)
+        #[arg(long)]
+        repeats: Option<u32>,
+        /// Only this plan model (repeatable)
+        #[arg(long = "model")]
+        models: Vec<String>,
+        /// Only this plan fixture (repeatable)
+        #[arg(long = "fixture")]
+        fixtures: Vec<String>,
+        /// Only this adapter: library, ffi, process, whisper-cli (repeatable)
+        #[arg(long = "adapter")]
+        adapters: Vec<String>,
+        /// Skip the queue-throughput shapes
+        #[arg(long)]
+        no_queue: bool,
+        /// A smoke run: tiny, en_clean, 2 repeats, no queue
+        #[arg(long)]
+        quick: bool,
+        /// Write the run here instead of target/bench/<timestamp>
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// Keep copies of `registry.json` identical to `spec/registry.json`
     Registry {
@@ -234,6 +266,37 @@ fn main() -> ExitCode {
     let what = match Cli::parse().command {
         Command::Registry { task } => return run_registry(task),
         Command::Release { task } => return finish("release", release::run(task)),
+        Command::Bench {
+            machine,
+            publish,
+            repeats,
+            models,
+            fixtures,
+            adapters,
+            no_queue,
+            quick,
+            out,
+        } => {
+            return finish(
+                "bench",
+                root::find_root().and_then(|r| {
+                    bench::run_bench(
+                        &r,
+                        bench::Options {
+                            machine,
+                            publish,
+                            repeats,
+                            models,
+                            fixtures,
+                            adapters,
+                            no_queue,
+                            quick,
+                            out,
+                        },
+                    )
+                }),
+            )
+        }
         Command::Spec { task } => return run_spec(task),
         Command::Core {
             task: CoreTask::Fetch { check, models },

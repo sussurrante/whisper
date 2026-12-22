@@ -1,0 +1,14 @@
+{
+  "$comment": "The published benchmark plan (#22 Q10, Q11). `cargo xtask bench` runs it, filtered by flags for indicative runs; a published run is this plan unfiltered, with at least 5 repeats.",
+  "repeats": 5,
+  "models": ["tiny", "base", "small", "large-v3-turbo", "large-v3-turbo-q5_0"],
+  "fixtures": [
+    {"name": "en_clean", "file": "jfk.wav", "where": "fetched", "language": "en", "note": "11 s, overhead-dominated; the engine's own jfk.wav, fetched by `cargo xtask core fetch`"},
+    {"name": "en_long_3m", "file": "en_long_3m.wav", "where": "supplied", "language": "en", "fallback": {"repeat_of": "en_clean", "seconds": 180}, "note": "180 s of English speech, sizing; supplied by the maintainer (16 kHz mono WAV). An indicative run without it repeats en_clean to 180 s (labelled synthetic); a published run refuses that"},
+    {"name": "it_30s", "file": "it_30s.wav", "where": "supplied", "language": null, "note": "30 s of Italian speech with no language set, the cost of detection; supplied by the maintainer (16 kHz mono WAV)"},
+    {"name": "en_long_3m_mp3", "file": "en_long_3m.mp3", "where": "derived", "from": "en_long_3m", "language": "en", "note": "en_long_3m encoded to MP3 (128 kbit/s, libmp3lame) for the built-in decoder's cost; the external decoder is never measured"}
+  ],
+  "threads": ["default", "all"],
+  "adapters": ["library", "ffi", "process", "whisper-cli"],
+  "queue": {"models": ["base", "large-v3-turbo"], "fixture": "en_long_3m", "workers": [1, 2, 4]}
+}
