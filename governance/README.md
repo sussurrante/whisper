@@ -14,6 +14,8 @@ The org's default issue forms apply to a repo only if it has no `ISSUE_TEMPLATE/
 
 ## Maintainer checklist
 
+`governance/split-setup-wizard.sh` walks through the token, secret, first split, test PRs and settings checks of this list (it never writes the token to disk). The org, the three repos, the tag ruleset and the `release` environment were already created on 2026-12-22.
+
 - [ ] Import `rulesets/release-tags.json` as a tag ruleset on the monorepo (not created through the API by the build): it blocks creating, updating and deleting the four tag families for everyone but the repository admin role. **Do this before `release.yml` reaches `main`.** Check it by trying to push `core-v0.0.0-ruleset-test` as a non-admin (it must be refused), and delete nothing. Two facts of the file were not confirmed in GitHub's documentation: `actor_id: 5` as the *Repository admin* role (the docs name no role ids), so after the import open the ruleset and check that its bypass list shows "Repository admin" and nobody else; and `non_fast_forward` (the REST name of "Block force pushes", which GitHub's rules page says applies to targeted branches *or tags*).
 - [ ] Create the Actions environment `release` on the monorepo (Settings, Environments) with the maintainer as a required reviewer, also before `release.yml` reaches `main`: the `publish` job uses it, so a pushed `core-v*` tag still waits for an approval.
 - [ ] Create `sussurrante/.github` (public) and copy the contents of `dot-github/` to its root.
