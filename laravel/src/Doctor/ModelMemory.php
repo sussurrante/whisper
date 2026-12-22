@@ -24,6 +24,12 @@ final class ModelMemory
         'large-v3' => 3914,
     ];
 
+    /** @return list<string> */
+    public static function measuredIds(): array
+    {
+        return array_keys(self::AFTER_FIRST_CALL_MB);
+    }
+
     public static function megabytes(string $model): ?int
     {
         return self::AFTER_FIRST_CALL_MB[$model] ?? null;

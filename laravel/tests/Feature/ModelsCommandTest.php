@@ -6,6 +6,7 @@ namespace Sussurrante\Whisper\Laravel\Tests\Feature;
 
 use Illuminate\Support\Facades\Artisan;
 use Sussurrante\Whisper\Laravel\Tests\TestCase;
+use Sussurrante\Whisper\Models\Registry;
 
 final class ModelsCommandTest extends TestCase
 {
@@ -27,11 +28,11 @@ final class ModelsCommandTest extends TestCase
     /** The registry's `base`: a sparse file of the right size is "present" (listing checks the size, a verify re-hashes). */
     private function presentBase(): string
     {
-        $sha = '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe';
+        $base = Registry::embedded()->require('base');
         mkdir("{$this->root}/models/base", 0775, true);
-        $path = "{$this->root}/models/base/$sha.bin";
+        $path = "{$this->root}/models/base/{$base['sha256']}.bin";
         $f = fopen($path, 'w');
-        ftruncate($f, 147951465);
+        ftruncate($f, $base['size']);
         fclose($f);
 
         return $path;

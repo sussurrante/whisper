@@ -49,13 +49,7 @@ final class WhisperHostFacts implements HostFacts
         } elseif ($environment->adapter === null) {
             $skipped = 'no adapter can work here';
         } else {
-            try {
-                $probed = ProbeRunner::run($this->transcriber, $threads);
-            } catch (WhisperException $e) {
-                $failure = "{$e->category()->value}: {$e->getMessage()}";
-            } finally {
-                $this->transcriber->release();
-            }
+            [$probed, $failure] = ProbeRunner::attempt($this->transcriber, $threads);
         }
         [$memory, $memorySource] = HostMemory::available();
         $hostEnv = [];

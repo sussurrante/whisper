@@ -7,6 +7,7 @@ namespace Sussurrante\Whisper\Laravel\Doctor;
 use Sussurrante\Whisper\Audio;
 use Sussurrante\Whisper\ErrorCategory;
 use Sussurrante\Whisper\Exception\Failure;
+use Sussurrante\Whisper\Exception\WhisperException;
 use Sussurrante\Whisper\Transcriber;
 
 /**
@@ -31,6 +32,33 @@ final class ProbeRunner
         }
 
         return new Probe($diagnostics['threads'], $diagnostics['available_cores'], $wallMs);
+    }
+
+    /**
+     * Runs the probe and frees the model, and turns anything that goes wrong (an SDK exception, any
+     * other Throwable, a release() that throws) into a failure text for doctor to report.
+     *
+     * @return array{?Probe, ?string} the probe, or the failure as `category: message` / `Class: message`
+     */
+    public static function attempt(Transcriber $transcriber, ?int $threads): array
+    {
+        $probe = null;
+        $failure = null;
+        try {
+            $probe = self::run($transcriber, $threads);
+        } catch (WhisperException $e) {
+            $failure = "{$e->category()->value}: {$e->getMessage()}";
+        } catch (\Throwable $e) {
+            $failure = (new \ReflectionClass($e))->getShortName() . ": {$e->getMessage()}";
+        }
+        try {
+            $transcriber->release();
+        } catch (\Throwable $e) {
+            $probe = null;
+            $failure ??= (new \ReflectionClass($e))->getShortName() . ": {$e->getMessage()}";
+        }
+
+        return [$probe, $failure];
     }
 
     /** One second, 16 kHz, mono, 16-bit PCM. */

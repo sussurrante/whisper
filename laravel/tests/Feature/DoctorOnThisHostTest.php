@@ -6,6 +6,7 @@ namespace Sussurrante\Whisper\Laravel\Tests\Feature;
 
 use Illuminate\Support\Facades\Artisan;
 use Sussurrante\Whisper\Laravel\Tests\TestCase;
+use Sussurrante\Whisper\Models\Registry;
 
 /**
  * The real gatherer over a temp cache root. There is no pin file in a development checkout, so
@@ -84,10 +85,10 @@ final class DoctorOnThisHostTest extends TestCase
     public function test_a_whisper_provider_entry_with_its_own_default_model_is_checked_too(): void
     {
         // base is in the cache (a sparse file of the registry's size); the entry asks for small.
-        $sha = '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe';
+        $base = Registry::embedded()->require('base');
         mkdir("{$this->root}/models/base", 0775, true);
-        $f = fopen("{$this->root}/models/base/$sha.bin", 'w');
-        ftruncate($f, 147951465);
+        $f = fopen("{$this->root}/models/base/{$base['sha256']}.bin", 'w');
+        ftruncate($f, $base['size']);
         fclose($f);
 
         $this->assertSame('ok', $this->run_()['model']['status']);
