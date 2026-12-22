@@ -63,7 +63,9 @@ pub struct Group {
     /// threads and mode.
     pub vs_whisper_cli_ms: Option<f64>,
     /// Queue groups: audio hours transcribed per wall-clock hour over the concurrent window.
-    pub audio_hours_per_hour: Option<f64>,
+    pub audio_hours_per_hour: Option<Stat>,
+    /// Queue groups: independent windows (the repeats of a queue shape); `n` counts records.
+    pub windows: usize,
 }
 
 type Key = (String, String, String, String, u32, Option<u32>);
@@ -106,12 +108,28 @@ pub fn summarise(records: &[Record]) -> Vec<Group> {
                 .then(|| stat(&|r| Some(r.wall_ms / r.duration_ms as f64)))
                 .flatten()
                 .map(|s| s.median);
-            let audio_hours_per_hour = k.5.and_then(|_| {
-                let start = rs.iter().filter_map(|r| r.start_unix_ms).min()?;
-                let end = rs.iter().filter_map(|r| r.end_unix_ms).max()?;
-                let audio: u64 = rs.iter().map(|r| r.duration_ms).sum();
-                (end > start).then(|| audio as f64 / (end - start) as f64)
-            });
+            // One figure per independent window: audio over the window in which the workers
+            // ran together. The repeats of a queue shape are its windows, not its records.
+            let mut by_run: BTreeMap<u32, Vec<&Record>> = BTreeMap::new();
+            if k.5.is_some() {
+                for r in rs.iter() {
+                    by_run
+                        .entry(r.queue.as_ref().map_or(0, |q| q.run))
+                        .or_default()
+                        .push(r);
+                }
+            }
+            let window_figures: Vec<f64> = by_run
+                .values()
+                .filter_map(|w| {
+                    let start = w.iter().filter_map(|r| r.start_unix_ms).min()?;
+                    let end = w.iter().filter_map(|r| r.end_unix_ms).max()?;
+                    let audio: u64 = w.iter().map(|r| r.duration_ms).sum();
+                    (end > start).then(|| audio as f64 / (end - start) as f64)
+                })
+                .collect();
+            let audio_hours_per_hour = Stat::of(window_figures);
+            let windows = by_run.len();
             Group {
                 package: first.package.clone(),
                 adapter: k.0.clone(),
@@ -145,6 +163,7 @@ pub fn summarise(records: &[Record]) -> Vec<Group> {
                 rtf,
                 vs_whisper_cli_ms: None,
                 audio_hours_per_hour,
+                windows,
             }
         })
         .collect();

@@ -55,6 +55,9 @@ pub struct Queue {
     pub workers: u32,
     #[serde(default)]
     pub worker: u32,
+    /// Which independent window of this shape (each repeat is a fresh start of all workers).
+    #[serde(default)]
+    pub run: u32,
 }
 
 /// One timed public call.

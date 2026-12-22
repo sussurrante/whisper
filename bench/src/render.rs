@@ -105,10 +105,10 @@ pub fn render(records: &[Record]) -> String {
     table(
         &mut s,
         "Sizing on a Loaded model",
-        "Real-time factor = host wall time ÷ the audio's duration. Peak RSS is the process that held the model (under the process adapter, the child).",
+        "Real-time factor = host wall time ÷ the audio's duration. The peak RSS column is the process's maximum up to that cell (`ru_maxrss` never falls, so a later cell includes an earlier, larger one); the per-model peaks below are the honest figures.",
         "loaded",
         &|g| vec![g.model.clone(), g.fixture.clone(), format!("{}", g.threads), g.adapter.clone(), g.n.to_string(), ms(&Some(g.wall_ms.clone())), ms(&g.cpu_ms), g.rtf.map_or("-".into(), |r| format!("{r:.3}")), mb(g.peak_rss_kb)],
-        "| model | fixture | threads | adapter | n | wall ms | CPU ms | RTF | peak RSS MiB |",
+        "| model | fixture | threads | adapter | n | wall ms | CPU ms | RTF | process peak so far MiB |",
     );
     table(
         &mut s,
@@ -116,8 +116,27 @@ pub fn render(records: &[Record]) -> String {
         "Load time is `load_ms`, model initialisation only. The process adapter loads on every call, so all its calls are First transcriptions.",
         "first",
         &|g| vec![g.model.clone(), g.fixture.clone(), format!("{}", g.threads), g.adapter.clone(), g.n.to_string(), ms(&Some(g.wall_ms.clone())), ms(&g.cpu_ms), ms(&g.load_ms), mb(g.peak_rss_kb), g.vs_whisper_cli_ms.map_or("-".into(), |d| format!("{d:+.0}"))],
-        "| model | fixture | threads | adapter | n | wall ms | CPU ms | load ms | peak RSS MiB | wall vs whisper-cli ms |",
+        "| model | fixture | threads | adapter | n | wall ms | CPU ms | load ms | process peak so far MiB | wall vs whisper-cli ms |",
     );
+    {
+        let mut peaks: std::collections::BTreeMap<(String, String), u64> =
+            std::collections::BTreeMap::new();
+        for g in groups.iter().filter(|g| g.workers.is_none()) {
+            if let Some(k) = g.peak_rss_kb {
+                let e = peaks
+                    .entry((g.model.clone(), g.adapter.clone()))
+                    .or_insert(0);
+                *e = (*e).max(k);
+            }
+        }
+        if !peaks.is_empty() {
+            writeln!(s, "## Peak RSS per model and adapter\n\nThe largest resident set the process holding the model reached over all its jobs (the longest fixture, the most threads): the host's under `library` and `ffi`, the child's under `process` and `whisper-cli`.\n\n| model | adapter | peak RSS MiB |\n|---|---|---|").unwrap();
+            for ((m, a), k) in peaks {
+                writeln!(s, "| {m} | {a} | {} |", mb(Some(k))).unwrap();
+            }
+            writeln!(s).unwrap();
+        }
+    }
     let overhead: Vec<&Group> = groups
         .iter()
         .filter(|g| g.package_overhead_ms.is_some() && g.workers.is_none())
@@ -144,8 +163,8 @@ pub fn render(records: &[Record]) -> String {
     }
     let queue: Vec<&Group> = groups.iter().filter(|g| g.workers.is_some()).collect();
     if !queue.is_empty() {
-        writeln!(s, "## Queue throughput\n\nW concurrent workers × T threads, each on a Loaded model. Audio hours transcribed per wall-clock hour over the window in which the workers ran together.\n").unwrap();
-        writeln!(s, "| model | fixture | workers × threads | adapter | jobs | audio h per h |\n|---|---|---|---|---|---|").unwrap();
+        writeln!(s, "## Queue throughput\n\nW concurrent workers × T threads, each on a Loaded model. Audio hours transcribed per wall-clock hour over the window in which the workers ran together. Each repeat is an independent window: all workers start afresh and run together.\n").unwrap();
+        writeln!(s, "| model | fixture | workers × threads | adapter | windows | audio h per h, median (min–max) |\n|---|---|---|---|---|---|").unwrap();
         for g in queue {
             writeln!(
                 s,
@@ -155,9 +174,13 @@ pub fn render(records: &[Record]) -> String {
                 g.workers.unwrap(),
                 g.threads,
                 g.adapter,
-                g.n,
+                g.windows,
                 g.audio_hours_per_hour
-                    .map_or("-".into(), |v| format!("{v:.1}"))
+                    .as_ref()
+                    .map_or("-".into(), |v| format!(
+                        "{:.1} ({:.1}–{:.1})",
+                        v.median, v.min, v.max
+                    ))
             )
             .unwrap();
         }

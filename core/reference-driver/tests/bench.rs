@@ -68,6 +68,27 @@ fn bench_refuses_to_bless_seal_or_check_goldens() {
 }
 
 #[test]
+fn bench_refuses_the_conformance_inputs_too() {
+    let d = tempfile::tempdir().unwrap();
+    for (flag, value) in [
+        ("--cases", "x"),
+        ("--fixtures", "x"),
+        ("--goldens-root", "x"),
+        ("--print-goldens-dir", ""),
+    ] {
+        let extra: Vec<&str> = if value.is_empty() {
+            vec![flag]
+        } else {
+            vec![flag, value]
+        };
+        let o = driver(&bench_args(d.path(), "1", &extra));
+        assert!(!o.status.success(), "{flag}");
+        let err = String::from_utf8_lossy(&o.stderr);
+        assert!(err.contains("--bench") && err.contains(flag), "{err}");
+    }
+}
+
+#[test]
 fn bench_needs_at_least_one_repeat() {
     let d = tempfile::tempdir().unwrap();
     let o = driver(&bench_args(d.path(), "0", &[]));

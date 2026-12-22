@@ -85,7 +85,10 @@ pub fn cmake_options(os: &str, arch: &str, libomp_dir: &Path) -> Result<Vec<Stri
     Ok(o)
 }
 
-/// The newest `libomp-build` directory of the core's own release build of `whisper-sys`. Cargo
+/// The newest `libomp-build` directory of the core's own release build of `whisper-sys`. Newest
+/// is the choice, documented rather than asserted: `cargo xtask bench` has just run `cargo build
+/// --release`, and every `whisper-sys` build verifies its libomp tarballs against `libomp.pin`,
+/// so all candidates are the same pinned libomp 20.1.8; the one the cdylib linked is the newest. Cargo
 /// puts build output at `build/<package>-<hash>/out` or `build/<package>/<hash>/out`, by version.
 pub fn find_libomp(root: &Path) -> Result<PathBuf, String> {
     let build = root.join("target/release/build");

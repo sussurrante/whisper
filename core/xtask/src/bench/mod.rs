@@ -278,11 +278,6 @@ pub fn run_bench(root: &Path, mut o: Options) -> Result<(), String> {
             skipped.join("\n  ")
         ));
     }
-    let cores = host::capture(None, true).host["affinity_cores"]
-        .as_u64()
-        .or(host::capture(None, true).host["cores"].as_u64())
-        .unwrap_or(1) as u32;
-
     // 5. The adapters' tools.
     let mut adapters = adapters;
     let php = std::env::var_os("PHP")
@@ -334,6 +329,10 @@ pub fn run_bench(root: &Path, mut o: Options) -> Result<(), String> {
         )?;
         facts.insert("load1_before".into(), json!(load));
     }
+    let cores = facts["affinity_cores"]
+        .as_u64()
+        .or(facts["cores"].as_u64())
+        .unwrap_or(1) as u32;
     for k in ["target", "core_version"] {
         facts.insert(k.into(), info[k].clone());
     }
@@ -419,19 +418,22 @@ pub fn run_bench(root: &Path, mut o: Options) -> Result<(), String> {
                         &jobs,
                         &jobs_json(model, path, sha, std::slice::from_ref(qf), &[t]),
                     )?;
-                    outputs.extend(run_queue(
-                        root,
-                        &php,
-                        &release,
-                        pin.as_ref().expect("pinned"),
-                        &jobs,
-                        &host_json,
-                        &run_dir,
-                        model,
-                        w,
-                        t,
-                        repeats,
-                    )?);
+                    // Each repeat is an independent window: every worker starts afresh (loads
+                    // its model, one discarded call), then all run one job together.
+                    for run in 0..repeats {
+                        outputs.extend(run_queue(
+                            root,
+                            &php,
+                            &release,
+                            pin.as_ref().expect("pinned"),
+                            &jobs,
+                            &host_json,
+                            &run_dir,
+                            model,
+                            (w, t),
+                            run,
+                        )?);
+                    }
                 }
             }
         } else {
@@ -502,35 +504,28 @@ fn run_queue(
     host: &Path,
     run_dir: &Path,
     model: &str,
-    w: u32,
-    t: u32,
-    repeats: u32,
+    (w, t): (u32, u32),
+    run: u32,
 ) -> Result<Vec<PathBuf>, String> {
-    eprintln!("bench: queue {model} {w}x{t}");
-    let sync = run_dir.join(format!("sync-{model}-{w}x{t}"));
+    eprintln!("bench: queue {model} {w}x{t}, window {run}");
+    let sync = run_dir.join(format!("sync-{model}-{w}x{t}-{run}"));
     let _ = fs::remove_dir_all(&sync);
     fs::create_dir_all(&sync).map_err(|e| e.to_string())?;
     let mut kids: Vec<(Child, PathBuf)> = Vec::new();
     for k in 0..w {
-        let out = run_dir.join(format!("{model}-queue-{w}x{t}-{k}.jsonl"));
+        let out = run_dir.join(format!("{model}-queue-{w}x{t}-w{run}-{k}.jsonl"));
         let mut c = Command::new(php);
         c.current_dir(root)
             .env("SUSSURRANTE_WHISPER_CORE_DIR", release)
             .arg(root.join("php/tests/conformance/driver.php"))
-            .args([
-                "--bench",
-                &repeats.to_string(),
-                "--adapter",
-                "ffi",
-                "--jobs",
-            ])
+            .args(["--bench", "1", "--adapter", "ffi", "--jobs"])
             .arg(jobs)
             .arg("--host")
             .arg(host)
             .arg("--core-pin")
             .arg(pin)
             .arg("--queue")
-            .arg(format!("{w}:{k}"))
+            .arg(format!("{w}:{k}:{run}"))
             .arg("--sync")
             .arg(&sync)
             .arg("--out")

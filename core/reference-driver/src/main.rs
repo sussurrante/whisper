@@ -136,6 +136,10 @@ fn run() -> Result<(), String> {
             (args.bless, "--bless"),
             (args.seal, "--seal"),
             (args.check, "--check"),
+            (args.print_goldens_dir, "--print-goldens-dir"),
+            (!args.cases.as_os_str().is_empty(), "--cases"),
+            (!args.fixtures.as_os_str().is_empty(), "--fixtures"),
+            (!args.goldens_root.as_os_str().is_empty(), "--goldens-root"),
         ] {
             if set {
                 return Err(format!(

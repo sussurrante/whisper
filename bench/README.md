@@ -21,7 +21,7 @@ The README may state only measured figures from `bench/results/`, each with its 
 
 ## What it measures
 
-Package overhead = **host wall time − `core_ms`**, where `core_ms` is the core's own wall time from receiving the call to returning the envelope ([#22](https://github.com/sussurrante/whisper/issues/22) Q6). Under the process adapter it includes process start-up, a real cost of that adapter. `core_ms − (load_ms + decode_ms + inference_ms)` is reported as its own column. Under `ffi` the SDK loads the model itself before it calls the core, so the core sees a loaded model and `core_ms` excludes the load: the report subtracts the SDK's `load_ms` there, so the load is not counted as overhead.
+Package overhead = **host wall time − `core_ms`**, where `core_ms` is the core's own wall time from receiving the call to returning the envelope ([#22](https://github.com/sussurrante/whisper/issues/22) Q6). Under the process adapter it includes process start-up, a real cost of that adapter. `core_ms − (load_ms + decode_ms + inference_ms)` is reported as its own column. Under `ffi` the SDK loads the model itself before it calls the core, so the core sees a loaded model and `core_ms` excludes the load: the report subtracts the SDK's `load_ms` there, so the load is not counted as overhead. This refines #22 Q6's literal "wall − `core_ms`", and it slightly understates the `ffi` First-transcription overhead: the SDK's `load_ms` is an integer-truncated measurement (up to 1 ms), and the marshalling of the load call itself is subtracted with it.
 
 | Per cell (adapter, mode, model, fixture, threads) | |
 |---|---|
@@ -29,8 +29,8 @@ Package overhead = **host wall time − `core_ms`**, where `core_ms` is the core
 | `load_ms`, `decode_ms`, `inference_ms`, `core_ms` | the Diagnostics the core returned |
 | Package overhead | wall − `core_ms` (see above) |
 | RTF | wall ÷ the audio's duration, on a Loaded model |
-| peak RSS | the process that held the model: `ru_maxrss` of the host under `library` and `ffi` (and the host's RSS before the load); of the child (`RUSAGE_CHILDREN`, `wait4` for `whisper-cli`) under `process` |
-| queue throughput | W concurrent PHP workers × T threads, W × T = available cores (1×C, 2×C/2, 4×C/4; a shape that does not divide is dropped), `en_long_3m`, `base` and `large-v3-turbo`: audio hours transcribed per wall-clock hour over the window in which the workers ran together |
+| peak RSS | the largest resident set of the process that held the model over all its jobs (the table column is labelled "process peak so far", because `ru_maxrss` never falls; the per-model, per-adapter section is the figure to quote): `ru_maxrss` of the host under `library` and `ffi` (and the host's RSS before the load); of the child (`RUSAGE_CHILDREN`, `wait4` for `whisper-cli`) under `process` |
+| queue throughput | W concurrent PHP workers × T threads, W × T = available cores (1×C, 2×C/2, 4×C/4; a shape that does not divide is dropped), `en_long_3m`, `base` and `large-v3-turbo`: audio hours transcribed per wall-clock hour over the window in which the workers ran together. Every repeat is an independent window (all workers start afresh, load, make a discarded call, then run one job together), so the figure is the median of at least 5 windows with min and max; the publish gate counts windows, not records |
 
 The plan ([`plan.json`](plan.json)): models `tiny`, `base`, `small`, `large-v3-turbo`, `large-v3-turbo-q5_0`; fixtures `en_clean` (11 s, language forced), `en_long_3m` (180 s, forced), `it_30s` (no language set: the cost of detection) and an MP3 copy of `en_long_3m` (the built-in decoder; the external decoder is never measured); threads `min(4, available cores)` and all available cores; adapters `library`, `ffi`, `process` and `whisper-cli`. bucky and whisper-rs are not benchmarked.
 
@@ -90,7 +90,7 @@ Published figures are the maintainer's: an agent never runs, signs off or commit
 | `../core/xtask/src/bench/` | `cargo xtask bench`: the plan, the fixtures, the host's facts, building `whisper-cli`, running everything, publishing |
 | `results/` | published runs only (empty until the maintainer commits one) |
 
-A bench mode is not a conformance run: every driver refuses `--bench` together with a conformance flag (`--bless`, `--seal`, `--check`, `--cases`, ...) and writes no golden.
+A bench mode is not a conformance run: both drivers (the core reference driver and the PHP driver) refuse `--bench` together with a conformance flag or input (`--bless`, `--seal`, `--check`, `--print-goldens-dir`, `--cases`, `--fixtures`, `--goldens-root`, `--mirror`, `--cache-roots`) and write no golden.
 
 ## Records
 
@@ -103,5 +103,6 @@ One JSON object per timed call (JSONL): `package`, `adapter`, `mode` (`first` or
 - **Discarded calls**: one per Loaded-model job, one per process/baseline job (above).
 - **`en_long_3m` and `it_30s`** are supplied by the maintainer; the record names no source for them. An indicative run stands in for `en_long_3m` by repeating `en_clean`, labelled synthetic, and skips `it_30s`.
 - **Under `ffi` the SDK's load is not Package overhead** (above).
+- **`whisper-cli`'s libomp** is the newest `libomp-build` under the core's release build output; every `whisper-sys` build checks the same pinned tarballs, so the candidates are the same libomp 20.1.8.
 - **The baseline's OpenMP** is the core's pinned libomp, found in the core's own release build output, so the baseline and the core run the same runtime. On macOS the baseline's build follows `build.rs`'s hand-passed flags and has not been run there yet.
 - **`core_ms` is whole milliseconds**, so Package overhead has a resolution of about 1 ms; the report says so.

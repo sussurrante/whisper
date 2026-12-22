@@ -37,7 +37,12 @@ pub fn publishable(records: &[Record]) -> Vec<String> {
         ));
     }
     for g in summarise(records) {
-        if g.n < MIN_REPEATS {
+        if g.workers.is_some() && g.windows < MIN_REPEATS {
+            p.push(format!(
+                "queue {} {} {}x{}: {} independent windows, a published figure needs at least {MIN_REPEATS} repeats",
+                g.model, g.fixture, g.workers.unwrap_or(0), g.threads, g.windows
+            ));
+        } else if g.workers.is_none() && g.n < MIN_REPEATS {
             p.push(format!(
                 "{} {} {} {} threads={}: {} records, a published figure needs at least {MIN_REPEATS} repeats",
                 g.adapter, g.mode, g.model, g.fixture, g.threads, g.n

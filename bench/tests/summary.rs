@@ -230,35 +230,112 @@ fn a_group_is_keyed_by_model_fixture_threads_and_adapter() {
 }
 
 #[test]
-fn queue_throughput_is_audio_hours_per_wall_hour_over_the_concurrent_window() {
-    // Two workers, each two 180 s jobs, all inside a 360 s window: 720 s audio / 360 s wall = 2x.
+fn queue_throughput_is_one_figure_per_independent_window_with_median_min_max() {
+    // Two independent windows of 2 workers each running one 180 s job: window 0 takes 180 s
+    // (360 s of audio: 2.0x), window 1 takes 360 s (1.0x). Median 1.5, min 1.0, max 2.0.
     let h = host(Some("box"), false);
     let mut v = vec![];
-    for w in 0..2u32 {
-        for j in 0..2u32 {
+    for (run, wall_ms, start) in [(0u32, 180_000u64, 1_000_000u64), (1, 360_000, 9_000_000)] {
+        for w in 0..2u32 {
             let mut r: Value = serde_json::from_str(&rec(
                 "ffi",
                 "loaded",
                 "base",
                 "en_long_3m",
-                180_000.0,
+                wall_ms as f64,
                 179_000,
                 None,
-                j,
+                0,
                 h.clone(),
             ))
             .unwrap();
             r["duration_ms"] = json!(180_000);
-            r["queue"] = json!({"workers": 2, "worker": w});
-            r["start_unix_ms"] = json!(1_000_000u64 + j as u64 * 180_000);
-            r["end_unix_ms"] = json!(1_000_000u64 + (j as u64 + 1) * 180_000);
+            r["queue"] = json!({"workers": 2, "worker": w, "run": run});
+            r["start_unix_ms"] = json!(start);
+            r["end_unix_ms"] = json!(start + wall_ms);
             v.push(r.to_string());
         }
     }
     let gs = summarise(&parse(&lines(&v)).unwrap());
     let g = &gs[0];
     assert_eq!(g.workers, Some(2));
-    assert_eq!(g.audio_hours_per_hour.unwrap(), 2.0);
+    assert_eq!(g.windows, 2);
+    let t = g.audio_hours_per_hour.as_ref().unwrap();
+    assert_eq!((t.median, t.min, t.max), (1.5, 1.0, 2.0));
+}
+
+#[test]
+fn many_workers_in_one_window_are_one_repeat_not_five() {
+    let h = host(Some("box"), false);
+    let mut v: Vec<String> = (0..5)
+        .map(|i| {
+            rec(
+                "whisper-cli",
+                "first",
+                "base",
+                "en_long_3m",
+                1.0,
+                0,
+                None,
+                i,
+                h.clone(),
+            )
+        })
+        .collect();
+    for w in 0..5u32 {
+        let mut r: Value = serde_json::from_str(&rec(
+            "ffi",
+            "loaded",
+            "base",
+            "en_long_3m",
+            1.0,
+            1,
+            None,
+            0,
+            h.clone(),
+        ))
+        .unwrap();
+        r["queue"] = json!({"workers": 5, "worker": w, "run": 0});
+        r["start_unix_ms"] = json!(1000);
+        r["end_unix_ms"] = json!(2000);
+        v.push(r.to_string());
+    }
+    let problems = publishable(&parse(&lines(&v)).unwrap());
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("5 repeats") && p.contains("queue")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn the_sizing_table_says_what_its_peak_rss_column_is_and_adds_a_per_model_peak() {
+    let h = host(None, true);
+    let mut v = vec![];
+    for (fixture, rss) in [("en_clean", 300_000u64), ("en_long_3m", 500_000)] {
+        let mut r: Value = serde_json::from_str(&rec(
+            "ffi",
+            "loaded",
+            "tiny",
+            fixture,
+            1000.0,
+            990,
+            None,
+            0,
+            h.clone(),
+        ))
+        .unwrap();
+        r["peak_rss_kb"] = json!(rss);
+        v.push(r.to_string());
+    }
+    let md = render(&parse(&lines(&v)).unwrap());
+    assert!(md.contains("process peak so far"), "{md}");
+    assert!(md.contains("Peak RSS per model and adapter"), "{md}");
+    assert!(
+        md.contains("| tiny | ffi | 488 |"),
+        "500000 KiB is 488 MiB: {md}"
+    );
 }
 
 #[test]
