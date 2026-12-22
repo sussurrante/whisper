@@ -79,6 +79,17 @@ fn key(r: &Record) -> Key {
     )
 }
 
+/// The PHP SDK loads the model itself before it calls the core, so under `ffi` the core sees a
+/// loaded model: `core_ms` excludes the load, and `load_ms` is the SDK's own measurement of work
+/// the core did for it. That load is not Package overhead. Under `library` and `process` the load
+/// happens inside the core's call and is in `core_ms`.
+fn load_outside_core_ms(r: &Record) -> f64 {
+    match (&r.diag, r.adapter.as_str()) {
+        (Some(d), "ffi") => d.load_ms.unwrap_or(0) as f64,
+        _ => 0.0,
+    }
+}
+
 pub fn summarise(records: &[Record]) -> Vec<Group> {
     let mut cells: BTreeMap<Key, Vec<&Record>> = BTreeMap::new();
     for r in records {
@@ -120,12 +131,14 @@ pub fn summarise(records: &[Record]) -> Vec<Group> {
                 inference_ms: stat(&|r| r.diag.as_ref().map(|d| d.inference_ms as f64)),
                 core_residual_ms: stat(&|r| {
                     r.diag.as_ref().map(|d| {
-                        d.core_ms as f64
-                            - (d.load_ms.unwrap_or(0) + d.decode_ms + d.inference_ms) as f64
+                        let load_in_core = d.load_ms.unwrap_or(0) as f64 - load_outside_core_ms(r);
+                        d.core_ms as f64 - (load_in_core + (d.decode_ms + d.inference_ms) as f64)
                     })
                 }),
                 package_overhead_ms: stat(&|r| {
-                    r.diag.as_ref().map(|d| r.wall_ms - d.core_ms as f64)
+                    r.diag
+                        .as_ref()
+                        .map(|d| r.wall_ms - d.core_ms as f64 - load_outside_core_ms(r))
                 }),
                 peak_rss_kb: rs.iter().filter_map(|r| r.peak_rss_kb).max(),
                 rss_before_load_kb: rs.iter().filter_map(|r| r.rss_before_load_kb).min(),

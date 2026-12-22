@@ -501,3 +501,60 @@ fn a_malformed_record_is_an_error_naming_its_line() {
     let e = parse("{\"kind\":\"bench\"}\n").unwrap_err();
     assert!(e.contains("line 1"), "{e}");
 }
+
+#[test]
+fn under_ffi_the_sdk_loads_the_model_before_the_core_call_so_the_load_is_not_package_overhead() {
+    // The PHP SDK loads the model itself and the core sees it loaded: core_ms excludes the load,
+    // and `load_ms` is the SDK's own measurement. wall 1010 = load 200 + core 800 + overhead 10.
+    let h = host(None, true);
+    let mut r: Value = serde_json::from_str(&rec(
+        "ffi",
+        "first",
+        "tiny",
+        "en_clean",
+        1010.0,
+        800,
+        Some(200),
+        0,
+        h,
+    ))
+    .unwrap();
+    r["diag"]["decode_ms"] = json!(100);
+    r["diag"]["inference_ms"] = json!(690);
+    let gs = summarise(&parse(&lines(&[r.to_string()])).unwrap());
+    let g = find(&gs, "ffi", "first");
+    assert_eq!(g.package_overhead_ms.as_ref().unwrap().median, 10.0);
+    assert_eq!(
+        g.core_residual_ms.as_ref().unwrap().median,
+        10.0,
+        "800 - (100 + 690), the load is not in core_ms"
+    );
+}
+
+#[test]
+fn under_the_library_and_process_adapters_core_ms_includes_the_load() {
+    // wall 1300 = core 1200 (load 200 inside) + overhead 100.
+    let h = host(None, true);
+    let mut r: Value = serde_json::from_str(&rec(
+        "process",
+        "first",
+        "tiny",
+        "en_clean",
+        1300.0,
+        1200,
+        Some(200),
+        0,
+        h,
+    ))
+    .unwrap();
+    r["diag"]["decode_ms"] = json!(100);
+    r["diag"]["inference_ms"] = json!(890);
+    let gs = summarise(&parse(&lines(&[r.to_string()])).unwrap());
+    let g = find(&gs, "process", "first");
+    assert_eq!(g.package_overhead_ms.as_ref().unwrap().median, 100.0);
+    assert_eq!(
+        g.core_residual_ms.as_ref().unwrap().median,
+        10.0,
+        "1200 - (200 + 100 + 890)"
+    );
+}
