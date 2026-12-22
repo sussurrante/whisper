@@ -1,0 +1,503 @@
+//! The summariser is pure: records in, statistics and a table out. Test through its public
+//! interface (`parse`, `summarise`, `render`, `publishable`), never its internals.
+use bench::{parse, publishable, render, summarise, Group};
+use serde_json::{json, Value};
+
+fn host(machine: Option<&str>, indicative: bool) -> Value {
+    json!({
+        "machine": machine, "indicative": indicative, "ci": false,
+        "cpu_model": "Test CPU @ 3.0GHz", "os": "Linux", "kernel": "6.8.0",
+        "cores": 8, "affinity_cores": 8, "load1_before": 0.05, "runtime": "rustc 1.100",
+        "target": "linux-x86_64-v3", "core_version": "0.0.0", "engine_commit": "96ec4d98"
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rec(
+    adapter: &str,
+    mode: &str,
+    model: &str,
+    fixture: &str,
+    wall: f64,
+    core: u64,
+    load: Option<u64>,
+    repeat: u32,
+    h: Value,
+) -> String {
+    let diag = if adapter == "whisper-cli" {
+        Value::Null
+    } else {
+        json!({"adapter": adapter, "target": "linux-x86_64-v3", "core_version": "0.0.0",
+               "engine_commit": "96ec4d98", "threads": 4, "available_cores": 8,
+               "load_ms": load, "decode_ms": 10, "inference_ms": core.saturating_sub(30 + load.unwrap_or(0)), "core_ms": core})
+    };
+    json!({
+        "kind": "bench", "package": if adapter == "whisper-cli" { "whisper-cli" } else { "core" },
+        "adapter": adapter, "mode": mode, "model": model, "fixture": fixture,
+        "duration_ms": 10_000, "threads": 4, "repeat": repeat, "wall_ms": wall,
+        "cpu_ms": wall * 3.0, "peak_rss_kb": 400_000, "rss_before_load_kb": 20_000,
+        "diag": diag, "host": h
+    })
+    .to_string()
+}
+
+fn lines(v: &[String]) -> String {
+    v.join("\n") + "\n"
+}
+
+fn find<'a>(gs: &'a [Group], adapter: &str, mode: &str) -> &'a Group {
+    gs.iter()
+        .find(|g| g.adapter == adapter && g.mode == mode)
+        .expect("group")
+}
+
+#[test]
+fn median_min_max_over_repeats_and_package_overhead_is_wall_minus_core_ms() {
+    let h = host(None, true);
+    // wall 1000..1004 (median 1002), core_ms 990 each: overhead median 12.
+    let recs: Vec<String> = (0..5)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1000.0 + i as f64,
+                990,
+                None,
+                i,
+                h.clone(),
+            )
+        })
+        .collect();
+    let gs = summarise(&parse(&lines(&recs)).unwrap());
+    let g = find(&gs, "ffi", "loaded");
+    assert_eq!(g.n, 5);
+    assert_eq!(g.wall_ms.median, 1002.0);
+    assert_eq!((g.wall_ms.min, g.wall_ms.max), (1000.0, 1004.0));
+    assert_eq!(g.package_overhead_ms.as_ref().unwrap().median, 12.0);
+    assert_eq!(g.package_overhead_ms.as_ref().unwrap().min, 10.0);
+}
+
+#[test]
+fn even_count_median_is_the_mean_of_the_middle_two() {
+    let h = host(None, true);
+    let recs: Vec<String> = [10.0, 20.0, 30.0, 100.0]
+        .iter()
+        .enumerate()
+        .map(|(i, w)| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                *w,
+                5,
+                None,
+                i as u32,
+                h.clone(),
+            )
+        })
+        .collect();
+    let gs = summarise(&parse(&lines(&recs)).unwrap());
+    assert_eq!(find(&gs, "ffi", "loaded").wall_ms.median, 25.0);
+}
+
+#[test]
+fn rtf_is_wall_over_audio_duration_and_only_for_a_loaded_model() {
+    let h = host(None, true);
+    let loaded = rec(
+        "ffi",
+        "loaded",
+        "tiny",
+        "en_clean",
+        2500.0,
+        2490,
+        None,
+        0,
+        h.clone(),
+    );
+    let first = rec(
+        "ffi",
+        "first",
+        "tiny",
+        "en_clean",
+        3500.0,
+        3490,
+        Some(900),
+        0,
+        h,
+    );
+    let gs = summarise(&parse(&lines(&[loaded, first])).unwrap());
+    assert_eq!(find(&gs, "ffi", "loaded").rtf.unwrap(), 0.25);
+    assert!(
+        find(&gs, "ffi", "first").rtf.is_none(),
+        "RTF is a Loaded-model figure"
+    );
+    assert_eq!(
+        find(&gs, "ffi", "first").load_ms.as_ref().unwrap().median,
+        900.0
+    );
+}
+
+#[test]
+fn the_unaccounted_core_time_is_its_own_line() {
+    // core_ms - (load + decode + inference): JSON parsing, annotation filter, lock wait.
+    let h = host(None, true);
+    let r = rec(
+        "library", "loaded", "tiny", "en_clean", 1000.0, 1000, None, 0, h,
+    );
+    let gs = summarise(&parse(&lines(&[r])).unwrap());
+    assert_eq!(
+        find(&gs, "library", "loaded")
+            .core_residual_ms
+            .as_ref()
+            .unwrap()
+            .median,
+        20.0
+    );
+}
+
+#[test]
+fn whisper_cli_has_no_package_overhead_and_is_the_baseline_delta() {
+    let h = host(None, true);
+    let mut v = vec![];
+    for i in 0..5 {
+        v.push(rec(
+            "process",
+            "first",
+            "tiny",
+            "en_clean",
+            1300.0,
+            1200,
+            Some(200),
+            i,
+            h.clone(),
+        ));
+        v.push(rec(
+            "whisper-cli",
+            "first",
+            "tiny",
+            "en_clean",
+            1250.0,
+            0,
+            None,
+            i,
+            h.clone(),
+        ));
+    }
+    let gs = summarise(&parse(&lines(&v)).unwrap());
+    let cli = find(&gs, "whisper-cli", "first");
+    assert!(cli.package_overhead_ms.is_none());
+    let p = find(&gs, "process", "first");
+    assert_eq!(p.package_overhead_ms.as_ref().unwrap().median, 100.0);
+    assert_eq!(
+        p.vs_whisper_cli_ms,
+        Some(50.0),
+        "wall delta against whisper-cli, same model/fixture/threads"
+    );
+}
+
+#[test]
+fn a_group_is_keyed_by_model_fixture_threads_and_adapter() {
+    let h = host(None, true);
+    let v = vec![
+        rec(
+            "ffi",
+            "loaded",
+            "tiny",
+            "en_clean",
+            1.0,
+            1,
+            None,
+            0,
+            h.clone(),
+        ),
+        rec(
+            "ffi",
+            "loaded",
+            "base",
+            "en_clean",
+            1.0,
+            1,
+            None,
+            0,
+            h.clone(),
+        ),
+        rec("process", "loaded", "tiny", "en_clean", 1.0, 1, None, 0, h),
+    ];
+    assert_eq!(summarise(&parse(&lines(&v)).unwrap()).len(), 3);
+}
+
+#[test]
+fn queue_throughput_is_audio_hours_per_wall_hour_over_the_concurrent_window() {
+    // Two workers, each two 180 s jobs, all inside a 360 s window: 720 s audio / 360 s wall = 2x.
+    let h = host(Some("box"), false);
+    let mut v = vec![];
+    for w in 0..2u32 {
+        for j in 0..2u32 {
+            let mut r: Value = serde_json::from_str(&rec(
+                "ffi",
+                "loaded",
+                "base",
+                "en_long_3m",
+                180_000.0,
+                179_000,
+                None,
+                j,
+                h.clone(),
+            ))
+            .unwrap();
+            r["duration_ms"] = json!(180_000);
+            r["queue"] = json!({"workers": 2, "worker": w});
+            r["start_unix_ms"] = json!(1_000_000u64 + j as u64 * 180_000);
+            r["end_unix_ms"] = json!(1_000_000u64 + (j as u64 + 1) * 180_000);
+            v.push(r.to_string());
+        }
+    }
+    let gs = summarise(&parse(&lines(&v)).unwrap());
+    let g = &gs[0];
+    assert_eq!(g.workers, Some(2));
+    assert_eq!(g.audio_hours_per_hour.unwrap(), 2.0);
+}
+
+#[test]
+fn an_unnamed_or_indicative_run_is_not_publishable() {
+    let recs: Vec<String> = (0..5)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1.0,
+                1,
+                None,
+                i,
+                host(None, true),
+            )
+        })
+        .collect();
+    let problems = publishable(&parse(&lines(&recs)).unwrap());
+    assert!(
+        problems.iter().any(|p| p.contains("named hardware")),
+        "{problems:?}"
+    );
+    assert!(
+        problems.iter().any(|p| p.contains("indicative")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn fewer_than_five_repeats_is_not_publishable() {
+    let recs: Vec<String> = (0..4)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1.0,
+                1,
+                None,
+                i,
+                host(Some("box"), false),
+            )
+        })
+        .collect();
+    let problems = publishable(&parse(&lines(&recs)).unwrap());
+    assert!(
+        problems.iter().any(|p| p.contains("5 repeats")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_named_idle_run_with_five_repeats_and_one_engine_commit_is_publishable() {
+    let mut recs: Vec<String> = (0..5)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1.0,
+                1,
+                None,
+                i,
+                host(Some("box"), false),
+            )
+        })
+        .collect();
+    recs.extend((0..5).map(|i| {
+        rec(
+            "whisper-cli",
+            "first",
+            "tiny",
+            "en_clean",
+            1.0,
+            0,
+            None,
+            i,
+            host(Some("box"), false),
+        )
+    }));
+    assert_eq!(
+        publishable(&parse(&lines(&recs)).unwrap()),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn records_that_disagree_on_the_engine_commit_are_not_publishable() {
+    let mut a: Value = serde_json::from_str(&rec(
+        "ffi",
+        "loaded",
+        "tiny",
+        "en_clean",
+        1.0,
+        1,
+        None,
+        0,
+        host(Some("box"), false),
+    ))
+    .unwrap();
+    a["diag"]["engine_commit"] = json!("deadbeef");
+    let mut v: Vec<String> = (1..5)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1.0,
+                1,
+                None,
+                i,
+                host(Some("box"), false),
+            )
+        })
+        .collect();
+    v.push(a.to_string());
+    let problems = publishable(&parse(&lines(&v)).unwrap());
+    assert!(
+        problems.iter().any(|p| p.contains("engine commit")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_busy_machine_is_not_publishable() {
+    let mut h = host(Some("box"), false);
+    h["load1_before"] = json!(3.2);
+    let recs: Vec<String> = (0..5)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1.0,
+                1,
+                None,
+                i,
+                h.clone(),
+            )
+        })
+        .collect();
+    let problems = publishable(&parse(&lines(&recs)).unwrap());
+    assert!(problems.iter().any(|p| p.contains("idle")), "{problems:?}");
+}
+
+#[test]
+fn a_ci_run_is_never_publishable() {
+    let mut h = host(Some("runner"), false);
+    h["ci"] = json!(true);
+    let recs: Vec<String> = (0..5)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1.0,
+                1,
+                None,
+                i,
+                h.clone(),
+            )
+        })
+        .collect();
+    let problems = publishable(&parse(&lines(&recs)).unwrap());
+    assert!(problems.iter().any(|p| p.contains("CI")), "{problems:?}");
+}
+
+#[test]
+fn the_table_carries_hardware_engine_commit_and_the_indicative_banner() {
+    let recs: Vec<String> = (0..5)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1000.0,
+                990,
+                None,
+                i,
+                host(None, true),
+            )
+        })
+        .collect();
+    let md = render(&parse(&lines(&recs)).unwrap());
+    assert!(md.contains("INDICATIVE"), "{md}");
+    assert!(md.contains("Test CPU @ 3.0GHz"), "{md}");
+    assert!(md.contains("96ec4d98"), "{md}");
+    assert!(md.contains("linux-x86_64-v3"), "{md}");
+    assert!(md.contains("Package overhead"), "{md}");
+    assert!(!md.to_lowercase().contains("faster"), "no speed claims");
+    let lower = md.to_lowercase();
+    for avoided in [
+        "cold start",
+        "cold run",
+        "warm model",
+        "warm/cold",
+        "warm run",
+    ] {
+        assert!(!lower.contains(avoided), "glossary _Avoid_: {avoided}");
+    }
+    assert!(
+        md.contains("page cache"),
+        "the report says model files are read from a warm page cache"
+    );
+    assert!(md.contains("Loaded model") && md.contains("First transcription"));
+}
+
+#[test]
+fn a_named_run_is_rendered_under_its_machine_name_without_the_banner() {
+    let recs: Vec<String> = (0..5)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1000.0,
+                990,
+                None,
+                i,
+                host(Some("Hetzner AX42"), false),
+            )
+        })
+        .collect();
+    let md = render(&parse(&lines(&recs)).unwrap());
+    assert!(md.contains("Hetzner AX42"), "{md}");
+    assert!(!md.contains("INDICATIVE"), "{md}");
+}
+
+#[test]
+fn a_malformed_record_is_an_error_naming_its_line() {
+    let e = parse("{\"kind\":\"bench\"}\n").unwrap_err();
+    assert!(e.contains("line 1"), "{e}");
+}

@@ -1,0 +1,137 @@
+use crate::record::Record;
+use crate::summary::{summarise, Group, Stat};
+use std::fmt::Write;
+
+fn ms(s: &Option<Stat>) -> String {
+    s.as_ref().map_or("-".into(), |s| {
+        format!("{:.0} ({:.0}–{:.0})", s.median, s.min, s.max)
+    })
+}
+
+fn mb(kb: Option<u64>) -> String {
+    kb.map_or("-".into(), |k| format!("{:.0}", k as f64 / 1024.0))
+}
+
+/// The report: a header that attaches the hardware and the engine commit, then the tables.
+/// Median with (min–max) over the repeats, in milliseconds unless stated.
+pub fn render(records: &[Record]) -> String {
+    let groups = summarise(records);
+    let h = &records.first().expect("records").host;
+    let mut s = String::new();
+    let indicative = records
+        .iter()
+        .any(|r| r.host.indicative || r.host.machine.as_deref().map_or(true, str::is_empty));
+    writeln!(s, "# Benchmark results\n").unwrap();
+    if indicative {
+        writeln!(s, "> **INDICATIVE: not for publication.** This run is not a published run (it was not made on named, idle hardware as a published run, or it is a CI smoke run). Do not quote these figures.\n").unwrap();
+    }
+    writeln!(s, "| | |\n|---|---|").unwrap();
+    writeln!(
+        s,
+        "| Machine | {} |",
+        h.machine.as_deref().unwrap_or("(unnamed)")
+    )
+    .unwrap();
+    writeln!(s, "| CPU | {} |", h.cpu_model).unwrap();
+    writeln!(
+        s,
+        "| Cores | {} available, {} in the affinity mask |",
+        h.cores,
+        h.affinity_cores.map_or("?".into(), |a| a.to_string())
+    )
+    .unwrap();
+    writeln!(s, "| OS, kernel | {} {} |", h.os, h.kernel).unwrap();
+    writeln!(s, "| Target | {} |", h.target).unwrap();
+    writeln!(s, "| Native core version | {} |", h.core_version).unwrap();
+    writeln!(s, "| Engine commit | {} |", h.engine_commit).unwrap();
+    writeln!(s, "| Host runtime | {} |", h.runtime).unwrap();
+    writeln!(
+        s,
+        "| Load average before the run | {} |",
+        h.load1_before.map_or("?".into(), |l| format!("{l:.2}"))
+    )
+    .unwrap();
+    writeln!(s, "\nA First transcription loads its model (the load is in its time); a transcription on a Loaded model does not. Times are the median over the repeats, with (min–max). Model files are read from a warm page cache: page-cache coldness is never measured. `whisper-cli` is the engine's own CLI built from the same engine commit.\n").unwrap();
+
+    let table = |s: &mut String,
+                 title: &str,
+                 note: &str,
+                 mode: &str,
+                 f: &dyn Fn(&Group) -> Vec<String>,
+                 head: &str| {
+        let rows: Vec<&Group> = groups
+            .iter()
+            .filter(|g| g.mode == mode && g.workers.is_none())
+            .collect();
+        if rows.is_empty() {
+            return;
+        }
+        writeln!(s, "## {title}\n\n{note}\n\n{head}").unwrap();
+        writeln!(s, "{}", "|---".repeat(head.matches('|').count() - 1) + "|").unwrap();
+        for g in rows {
+            writeln!(s, "| {} |", f(g).join(" | ")).unwrap();
+        }
+        writeln!(s).unwrap();
+    };
+    table(
+        &mut s,
+        "Sizing on a Loaded model",
+        "Real-time factor = host wall time ÷ the audio's duration. Peak RSS is the process that held the model (under the process adapter, the child).",
+        "loaded",
+        &|g| vec![g.model.clone(), g.fixture.clone(), format!("{}", g.threads), g.adapter.clone(), g.n.to_string(), ms(&Some(g.wall_ms.clone())), g.rtf.map_or("-".into(), |r| format!("{r:.3}")), mb(g.peak_rss_kb)],
+        "| model | fixture | threads | adapter | n | wall ms | RTF | peak RSS MiB |",
+    );
+    table(
+        &mut s,
+        "First transcription (the load is included)",
+        "Load time is `load_ms`, model initialisation only. The process adapter loads on every call, so all its calls are First transcriptions.",
+        "first",
+        &|g| vec![g.model.clone(), g.fixture.clone(), format!("{}", g.threads), g.adapter.clone(), g.n.to_string(), ms(&Some(g.wall_ms.clone())), ms(&g.load_ms), mb(g.peak_rss_kb), g.vs_whisper_cli_ms.map_or("-".into(), |d| format!("{d:+.0}"))],
+        "| model | fixture | threads | adapter | n | wall ms | load ms | peak RSS MiB | wall vs whisper-cli ms |",
+    );
+    let overhead: Vec<&Group> = groups
+        .iter()
+        .filter(|g| g.package_overhead_ms.is_some() && g.workers.is_none())
+        .collect();
+    if !overhead.is_empty() {
+        writeln!(s, "## Package overhead\n\nHost wall time − `core_ms`. Under the process adapter it includes process start-up, a real cost of that adapter. The last column is `core_ms − (load + decode + inference)`: JSON parsing, the annotation filter and waiting for the lock, reported on its own.\n").unwrap();
+        writeln!(s, "| model | fixture | threads | adapter | mode | n | Package overhead ms | core ms not in load/decode/inference |\n|---|---|---|---|---|---|---|---|").unwrap();
+        for g in overhead {
+            writeln!(
+                s,
+                "| {} | {} | {} | {} | {} | {} | {} | {} |",
+                g.model,
+                g.fixture,
+                g.threads,
+                g.adapter,
+                g.mode,
+                g.n,
+                ms(&g.package_overhead_ms),
+                ms(&g.core_residual_ms)
+            )
+            .unwrap();
+        }
+        writeln!(s).unwrap();
+    }
+    let queue: Vec<&Group> = groups.iter().filter(|g| g.workers.is_some()).collect();
+    if !queue.is_empty() {
+        writeln!(s, "## Queue throughput\n\nW concurrent workers × T threads, each on a Loaded model. Audio hours transcribed per wall-clock hour over the window in which the workers ran together.\n").unwrap();
+        writeln!(s, "| model | fixture | workers × threads | adapter | jobs | audio h per h |\n|---|---|---|---|---|---|").unwrap();
+        for g in queue {
+            writeln!(
+                s,
+                "| {} | {} | {}×{} | {} | {} | {} |",
+                g.model,
+                g.fixture,
+                g.workers.unwrap(),
+                g.threads,
+                g.adapter,
+                g.n,
+                g.audio_hours_per_hour
+                    .map_or("-".into(), |v| format!("{v:.1}"))
+            )
+            .unwrap();
+        }
+    }
+    s
+}

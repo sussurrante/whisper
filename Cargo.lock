@@ -1002,6 +1002,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sussurrante-whisper-bench"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "sussurrante-whisper-cdylib"
 version = "0.0.0"
 dependencies = [

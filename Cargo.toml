@@ -8,6 +8,7 @@ members = [
     "core/xtask",
     "core/conformance",
     "core/reference-driver",
+    "bench",
 ]
 
 [workspace.package]
