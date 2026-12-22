@@ -15,7 +15,7 @@ fn fake_cli(dir: &Path) -> std::path::PathBuf {
         r#"#!/bin/sh
 echo "$@" >> "$0.calls"
 while [ $# -gt 0 ]; do case "$1" in -of) OF="$2"; shift;; esac; shift; done
-printf '{"transcription":[{"text":" Hello,"},{"text":" world."}]}' > "$OF.json"
+printf '{"transcription":[{"text":" Hello,"},{"text":" [BLANK_AUDIO]"},{"text":" (music)"},{"text":" \u266a"},{"text":" world."}]}' > "$OF.json"
 "#,
     )
     .unwrap();
@@ -112,6 +112,15 @@ fn it_runs_the_pinned_flags_and_records_each_run_as_a_first_transcription() {
         assert_eq!(r["host"]["cpu_model"], "X");
     }
     assert!(bench::parse(&std::fs::read_to_string(d.path().join("out.jsonl")).unwrap()).is_ok());
+}
+
+#[test]
+fn the_annotation_filter_of_adr_0007_is_applied_to_the_cli_output() {
+    // `[BLANK_AUDIO]`, `(music)` and a lone note are not speech: the core drops them, so the
+    // baseline's text must too before anyone compares the two.
+    let d = tempfile::tempdir().unwrap();
+    let (_, recs) = run(d.path(), "1", json!("en"));
+    assert_eq!(recs[0]["text"], "Hello, world.");
 }
 
 #[test]

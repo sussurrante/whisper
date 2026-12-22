@@ -10,11 +10,13 @@
 //! its time), a transcription on a **Loaded model** does not. Page-cache coldness is never
 //! measured: the model file is read from a warm page cache, and the rendered report says so.
 
+mod annotation;
 mod publish;
 mod record;
 mod render;
 mod summary;
 
+pub use annotation::{annotation_filtered_text, is_annotation_only};
 pub use publish::{publishable, IDLE_LOAD1_MAX, MIN_REPEATS};
 pub use record::{parse, Diag, Host, Queue, Record};
 pub use render::render;

@@ -35,9 +35,10 @@ pub fn render(records: &[Record]) -> String {
     writeln!(s, "| CPU | {} |", h.cpu_model).unwrap();
     writeln!(
         s,
-        "| Cores | {} available, {} in the affinity mask |",
+        "| Cores | {} in the machine, {} in the affinity mask (`{}`) |",
         h.cores,
-        h.affinity_cores.map_or("?".into(), |a| a.to_string())
+        h.affinity_cores.map_or("?".into(), |a| a.to_string()),
+        h.affinity_list.as_deref().unwrap_or("?")
     )
     .unwrap();
     writeln!(s, "| OS, kernel | {} {} |", h.os, h.kernel).unwrap();
@@ -106,16 +107,16 @@ pub fn render(records: &[Record]) -> String {
         "Sizing on a Loaded model",
         "Real-time factor = host wall time ÷ the audio's duration. Peak RSS is the process that held the model (under the process adapter, the child).",
         "loaded",
-        &|g| vec![g.model.clone(), g.fixture.clone(), format!("{}", g.threads), g.adapter.clone(), g.n.to_string(), ms(&Some(g.wall_ms.clone())), g.rtf.map_or("-".into(), |r| format!("{r:.3}")), mb(g.peak_rss_kb)],
-        "| model | fixture | threads | adapter | n | wall ms | RTF | peak RSS MiB |",
+        &|g| vec![g.model.clone(), g.fixture.clone(), format!("{}", g.threads), g.adapter.clone(), g.n.to_string(), ms(&Some(g.wall_ms.clone())), ms(&g.cpu_ms), g.rtf.map_or("-".into(), |r| format!("{r:.3}")), mb(g.peak_rss_kb)],
+        "| model | fixture | threads | adapter | n | wall ms | CPU ms | RTF | peak RSS MiB |",
     );
     table(
         &mut s,
         "First transcription (the load is included)",
         "Load time is `load_ms`, model initialisation only. The process adapter loads on every call, so all its calls are First transcriptions.",
         "first",
-        &|g| vec![g.model.clone(), g.fixture.clone(), format!("{}", g.threads), g.adapter.clone(), g.n.to_string(), ms(&Some(g.wall_ms.clone())), ms(&g.load_ms), mb(g.peak_rss_kb), g.vs_whisper_cli_ms.map_or("-".into(), |d| format!("{d:+.0}"))],
-        "| model | fixture | threads | adapter | n | wall ms | load ms | peak RSS MiB | wall vs whisper-cli ms |",
+        &|g| vec![g.model.clone(), g.fixture.clone(), format!("{}", g.threads), g.adapter.clone(), g.n.to_string(), ms(&Some(g.wall_ms.clone())), ms(&g.cpu_ms), ms(&g.load_ms), mb(g.peak_rss_kb), g.vs_whisper_cli_ms.map_or("-".into(), |d| format!("{d:+.0}"))],
+        "| model | fixture | threads | adapter | n | wall ms | CPU ms | load ms | peak RSS MiB | wall vs whisper-cli ms |",
     );
     let overhead: Vec<&Group> = groups
         .iter()

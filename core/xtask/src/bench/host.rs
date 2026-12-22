@@ -38,6 +38,14 @@ pub fn allowed_cpus(status_text: &str) -> Option<u32> {
     Some(n)
 }
 
+/// The `Cpus_allowed_list:` value as written (`0-7`): the pinning, as `taskset` set it.
+pub fn allowed_list(status_text: &str) -> Option<String> {
+    status_text
+        .lines()
+        .find_map(|l| l.strip_prefix("Cpus_allowed_list:"))
+        .map(|v| v.trim().to_string())
+}
+
 /// The one-minute load average from `/proc/loadavg` text.
 pub fn load1(text: &str) -> Option<f64> {
     text.split_whitespace().next()?.parse().ok()
@@ -48,6 +56,52 @@ fn run(cmd: &str, args: &[&str]) -> Option<String> {
     o.status
         .success()
         .then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+/// The one-minute load average now.
+pub fn read_load1() -> Option<f64> {
+    if cfg!(target_os = "macos") {
+        run("sysctl", &["-n", "vm.loadavg"]).and_then(|v| {
+            v.trim_matches(|c| c == '{' || c == '}' || c == ' ')
+                .split_whitespace()
+                .next()
+                .and_then(|x| x.parse().ok())
+        })
+    } else {
+        fs::read_to_string("/proc/loadavg")
+            .ok()
+            .and_then(|t| load1(&t))
+    }
+}
+
+/// Waits until the one-minute load average is at most `max`, so that a run does not start while
+/// the tool's own preparation (the release build, hashing models, the baseline build) is still
+/// in the average. Returns the load it started at. The reader and the sleeper are injected.
+pub fn wait_until_idle(
+    mut read: impl FnMut() -> Option<f64>,
+    mut sleep: impl FnMut(std::time::Duration),
+    max: f64,
+    timeout: std::time::Duration,
+    step: std::time::Duration,
+) -> Result<f64, String> {
+    let mut waited = std::time::Duration::ZERO;
+    loop {
+        let Some(load) = read() else {
+            return Err("cannot read the load average on this system".into());
+        };
+        if load <= max {
+            return Ok(load);
+        }
+        if waited >= timeout {
+            return Err(format!(
+                "the machine is not idle: the one-minute load average is {load:.2} after waiting {}s, a published run needs at most {max}. Stop what else is running",
+                waited.as_secs()
+            ));
+        }
+        eprintln!("bench: waiting for the machine to go idle (one-minute load average {load:.2}, need {max} or less)");
+        sleep(step);
+        waited += step;
+    }
 }
 
 pub struct Facts {
@@ -78,6 +132,8 @@ pub fn capture(machine: Option<&str>, indicative: bool) -> Facts {
     })
     .unwrap_or(1);
     let affinity = if mac { None } else { allowed_cpus(&status) };
+    // The mask itself, not only its size: on a hybrid CPU "8 cores" does not say which.
+    let affinity_list = if mac { None } else { allowed_list(&status) };
     let load1 = if mac {
         run("sysctl", &["-n", "vm.loadavg"]).and_then(|v| {
             v.trim_matches(|c| c == '{' || c == '}' || c == ' ')
@@ -104,6 +160,7 @@ pub fn capture(machine: Option<&str>, indicative: bool) -> Facts {
         ("kernel", json!(run("uname", &["-r"]).unwrap_or_default())),
         ("cores", json!(cores)),
         ("affinity_cores", json!(affinity)),
+        ("affinity_list", json!(affinity_list)),
         ("load1_before", json!(load1)),
         (
             "runtime_rust",
@@ -143,6 +200,72 @@ mod tests {
             "a taskset to one core"
         );
         assert_eq!(allowed_cpus("no such line"), None);
+    }
+
+    #[test]
+    fn the_pinning_is_kept_as_a_list() {
+        assert_eq!(
+            allowed_list("Cpus_allowed_list:\t0-3,8\n").as_deref(),
+            Some("0-3,8")
+        );
+        assert_eq!(allowed_list("x"), None);
+    }
+
+    #[test]
+    fn it_waits_for_the_load_to_fall_and_returns_the_load_it_started_at() {
+        use std::time::Duration;
+        let mut loads = vec![3.0, 2.0, 0.4].into_iter();
+        let mut slept = 0;
+        let got = wait_until_idle(
+            || loads.next(),
+            |_| slept += 1,
+            0.5,
+            Duration::from_secs(900),
+            Duration::from_secs(15),
+        );
+        assert_eq!(got, Ok(0.4));
+        assert_eq!(slept, 2);
+    }
+
+    #[test]
+    fn it_gives_up_after_the_timeout_naming_the_load() {
+        use std::time::Duration;
+        let mut slept = 0;
+        let e = wait_until_idle(
+            || Some(2.5),
+            |_| slept += 1,
+            0.5,
+            Duration::from_secs(60),
+            Duration::from_secs(15),
+        )
+        .unwrap_err();
+        assert!(
+            e.contains("not idle") && e.contains("2.50") && e.contains("0.5"),
+            "{e}"
+        );
+        assert_eq!(slept, 4);
+        let e = wait_until_idle(
+            || None,
+            |_| {},
+            0.5,
+            Duration::from_secs(60),
+            Duration::from_secs(15),
+        )
+        .unwrap_err();
+        assert!(e.contains("cannot read"), "{e}");
+    }
+
+    #[test]
+    fn it_does_not_wait_on_an_idle_machine() {
+        use std::time::Duration;
+        let got = wait_until_idle(
+            || Some(0.1),
+            |_| panic!("no sleep needed"),
+            0.5,
+            Duration::from_secs(60),
+            Duration::from_secs(15),
+        );
+        assert_eq!(got, Ok(0.1));
     }
 
     #[test]

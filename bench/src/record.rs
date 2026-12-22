@@ -30,6 +30,9 @@ pub struct Host {
     pub cores: u32,
     #[serde(default)]
     pub affinity_cores: Option<u32>,
+    /// The affinity mask as written (`0-7`): the pinning, as `taskset` set it.
+    #[serde(default)]
+    pub affinity_list: Option<String>,
     /// One-minute load average read just before the run started.
     #[serde(default)]
     pub load1_before: Option<f64>,

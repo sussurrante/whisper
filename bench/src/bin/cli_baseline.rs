@@ -65,7 +65,8 @@ fn read_json(p: &Path) -> Result<Value, String> {
         .map_err(|e| format!("{}: {e}", p.display()))
 }
 
-/// The text of `-oj` output: the segments' texts, joined and trimmed.
+/// The text of `-oj` output: the segments' texts after the core's annotation filter (ADR 0007),
+/// joined and trimmed.
 fn text_of(json_file: &Path) -> Result<String, String> {
     let v = read_json(json_file)?;
     let parts: Vec<&str> = v["transcription"]
@@ -74,7 +75,7 @@ fn text_of(json_file: &Path) -> Result<String, String> {
         .iter()
         .filter_map(|s| s["text"].as_str())
         .collect();
-    Ok(parts.concat().trim().to_string())
+    Ok(bench::annotation_filtered_text(&parts))
 }
 
 fn go() -> Result<(), String> {

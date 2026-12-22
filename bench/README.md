@@ -25,7 +25,7 @@ Package overhead = **host wall time − `core_ms`**, where `core_ms` is the core
 
 | Per cell (adapter, mode, model, fixture, threads) | |
 |---|---|
-| host wall time, CPU time | from outside each public call |
+| host wall time, CPU time (user + system) | from outside each public call |
 | `load_ms`, `decode_ms`, `inference_ms`, `core_ms` | the Diagnostics the core returned |
 | Package overhead | wall − `core_ms` (see above) |
 | RTF | wall ÷ the audio's duration, on a Loaded model |
@@ -34,7 +34,7 @@ Package overhead = **host wall time − `core_ms`**, where `core_ms` is the core
 
 The plan ([`plan.json`](plan.json)): models `tiny`, `base`, `small`, `large-v3-turbo`, `large-v3-turbo-q5_0`; fixtures `en_clean` (11 s, language forced), `en_long_3m` (180 s, forced), `it_30s` (no language set: the cost of detection) and an MP3 copy of `en_long_3m` (the built-in decoder; the external decoder is never measured); threads `min(4, available cores)` and all available cores; adapters `library`, `ffi`, `process` and `whisper-cli`. bucky and whisper-rs are not benchmarked.
 
-**The baseline** is the engine's own `whisper-cli`, built from the same engine commit (`core/whisper-sys/engine.pin`), out of tree in `~/.cache/sussurrante-whisper/bench/`, with the ISA flags of the core's own build and the same pinned libomp, run as [ADR 0010](../docs/adr/0010-beam5-decoding-profile-pinned-explicitly.md) says: `-m <model> -f <audio> -t <threads> -l <lang|auto> -ng -fa -oj -np`, no decoding flag (its beam-5 default is the core's Decoding profile). Every record keeps the transcript text, and the report flags any cell where the adapters (the baseline included) produced different text, ignoring case and punctuation: a comparison of different decodings is not like for like, and such a run is not publishable.
+**The baseline** is the engine's own `whisper-cli`, built from the same engine commit (`core/whisper-sys/engine.pin`), out of tree in `~/.cache/sussurrante-whisper/bench/`, with the ISA flags of the core's own build and the same pinned libomp, run as [ADR 0010](../docs/adr/0010-beam5-decoding-profile-pinned-explicitly.md) says: `-m <model> -f <audio> -t <threads> -l <lang|auto> -ng -fa -oj -np`, no decoding flag (its beam-5 default is the core's Decoding profile). Every record keeps the transcript text (the baseline's after the core's annotation filter of ADR 0007, a copy of its rule pinned to the core's source by a test), and the report flags any cell where the adapters (the baseline included) produced different text, ignoring case and punctuation: a comparison of different decodings is not like for like, and such a run is not publishable. This is how the bench asserts what ADR 0010 says it asserts: the CLI's empty initial prompt and the core's NULL one decode alike.
 
 How a cell is timed:
 
@@ -57,8 +57,8 @@ PHP=/usr/bin/php cargo xtask bench --quick
 
 Published figures are the maintainer's: an agent never runs, signs off or commits them. One machine per v1 target (`linux-x86_64-v3`, `linux-arm64-v8.2`, `macos-arm64`); a target without one has no published numbers.
 
-1. **Pick and name the hardware.** The name goes into every record and the report, so make it checkable: the machine and its CPU, e.g. `Hetzner AX42 (AMD Ryzen 7 PRO 8700GE)` or `MacBook Pro 14 (M3 Pro)`. The tool also records the CPU model, cores, the affinity mask, OS and kernel, the load average before the run, the host runtimes, the core version, the engine commit and every fixture's SHA-256 and provenance.
-2. **Get the machine idle.** Nothing else running (no builds, no browser, no sync client, no CI runner, no desktop on a server); on a laptop, AC power and no thermal throttling; Linux: governor `performance`. The tool refuses to start when the one-minute load average is above 0.5 (check with `uptime` after a few minutes of quiet). To measure a smaller machine, pin it and the pin is recorded (and available cores follow it): `taskset -c 0-7 cargo xtask bench --publish ...` (not on macOS).
+1. **Pick and name the hardware.** The name goes into every record and the report, so make it checkable: the machine and its CPU, e.g. `Hetzner AX42 (AMD Ryzen 7 PRO 8700GE)` or `MacBook Pro 14 (M3 Pro)`. The tool also records the CPU model, cores, the affinity mask as a list (`Cpus_allowed_list`), OS and kernel, the load average before the run, the host runtimes, the core version, the engine commit and every fixture's SHA-256 and provenance.
+2. **Get the machine idle.** Nothing else running (no builds, no browser, no sync client, no CI runner, no desktop on a server); on a laptop, AC power and no thermal throttling; Linux: governor `performance`. The tool does its own heavy work first (the release build, hashing models, building `whisper-cli`), then waits up to 20 minutes for the one-minute load average to fall to 0.5 or less and refuses to start if it does not (check with `uptime`; the figure is recorded). To measure a smaller machine, pin it and the pin is recorded (and available cores follow it): `taskset -c 0-7 cargo xtask bench --publish ...` (not on macOS).
 3. **Fetch what the plan needs:**
    ```sh
    cargo xtask core fetch --model tiny --model small --model large-v3-turbo --model large-v3-turbo-q5_0   # base is always fetched
@@ -98,7 +98,7 @@ One JSON object per timed call (JSONL): `package`, `adapter`, `mode` (`first` or
 
 ## Decisions #48 took where #22 was silent
 
-- **Idle** is a one-minute load average of at most 0.5 before the run ([`IDLE_LOAD1_MAX`](src/publish.rs)); it is read once, at the start.
+- **Idle** is a one-minute load average of at most 0.5 ([`IDLE_LOAD1_MAX`](src/publish.rs)), read once, after the tool's own preparation has settled; the run is not watched afterwards.
 - **Peak RSS** of a model is the largest `ru_maxrss` over all its jobs (the longest fixture, the most threads), in one process per model and adapter.
 - **Discarded calls**: one per Loaded-model job, one per process/baseline job (above).
 - **`en_long_3m` and `it_30s`** are supplied by the maintainer; the record names no source for them. An indicative run stands in for `en_long_3m` by repeating `en_clean`, labelled synthetic, and skips `it_30s`.

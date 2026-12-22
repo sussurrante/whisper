@@ -676,3 +676,30 @@ fn a_synthetic_fixture_is_never_publishable() {
         "{problems:?}"
     );
 }
+
+#[test]
+fn the_report_shows_the_pinning_and_cpu_time() {
+    let mut h = host(None, true);
+    h["affinity_list"] = json!("0-7");
+    let recs: Vec<String> = (0..5)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1000.0,
+                990,
+                None,
+                i,
+                h.clone(),
+            )
+        })
+        .collect();
+    let md = render(&parse(&lines(&recs)).unwrap());
+    assert!(md.contains("`0-7`"), "{md}");
+    assert!(
+        md.contains("CPU ms") && md.contains("3000"),
+        "cpu_ms is 3 x wall in the helper: {md}"
+    );
+}

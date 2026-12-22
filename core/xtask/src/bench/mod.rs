@@ -283,23 +283,6 @@ pub fn run_bench(root: &Path, mut o: Options) -> Result<(), String> {
         .or(host::capture(None, true).host["cores"].as_u64())
         .unwrap_or(1) as u32;
 
-    // 4. The host's facts, attached to every record.
-    let mut facts = host::capture(o.machine.as_deref(), indicative).host;
-    if o.publish {
-        let l = facts["load1_before"].as_f64();
-        if l.is_none_or(|l| l > bench::IDLE_LOAD1_MAX) {
-            return Err(format!("the machine is not idle: one-minute load average {l:?}, a published run needs at most {}", bench::IDLE_LOAD1_MAX));
-        }
-    }
-    for k in ["target", "core_version"] {
-        facts.insert(k.into(), info[k].clone());
-    }
-    facts.insert("engine_commit".into(), json!(commit));
-    facts.insert(
-        "fixtures".into(),
-        measured.iter().map(|r| (r.name.clone(), json!({"sha256": r.sha256, "duration_ms": r.duration_ms, "provenance": r.provenance.label()}))).collect::<serde_json::Map<_, _>>().into(),
-    );
-
     // 5. The adapters' tools.
     let mut adapters = adapters;
     let php = std::env::var_os("PHP")
@@ -337,11 +320,37 @@ pub fn run_bench(root: &Path, mut o: Options) -> Result<(), String> {
     } else {
         None
     };
+    // 6. The host's facts, attached to every record. Read last, after the tool's own heavy work
+    // (the release build, hashing the models, the baseline build), because a published run needs
+    // an idle machine and that work is still in the load average for a few minutes.
+    let mut facts = host::capture(o.machine.as_deref(), indicative).host;
+    if o.publish {
+        let load = host::wait_until_idle(
+            host::read_load1,
+            std::thread::sleep,
+            bench::IDLE_LOAD1_MAX,
+            std::time::Duration::from_secs(20 * 60),
+            std::time::Duration::from_secs(15),
+        )?;
+        facts.insert("load1_before".into(), json!(load));
+    }
+    for k in ["target", "core_version"] {
+        facts.insert(k.into(), info[k].clone());
+    }
+    facts.insert("engine_commit".into(), json!(commit));
+    facts.insert(
+        "fixtures".into(),
+        measured
+            .iter()
+            .map(|r| (r.name.clone(), json!({"sha256": r.sha256, "duration_ms": r.duration_ms, "provenance": r.provenance.label()})))
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+    );
     facts.insert("skipped".into(), json!(skipped));
     let host_json = run_dir.join("host.json");
     write_json(&host_json, &Value::Object(facts))?;
 
-    // 6. Per model, per adapter.
+    // 7. Per model, per adapter.
     let threads = plan::thread_counts(&plan.threads, cores);
     let mut outputs: Vec<PathBuf> = Vec::new();
     for (model, path, sha) in &model_files {
@@ -396,7 +405,7 @@ pub fn run_bench(root: &Path, mut o: Options) -> Result<(), String> {
         }
     }
 
-    // 7. Queue throughput: W concurrent PHP workers x T threads, W x T = available cores.
+    // 8. Queue throughput: W concurrent PHP workers x T threads, W x T = available cores.
     let queue_fixture = measured.iter().find(|f| f.name == plan.queue.fixture);
     if !o.no_queue && adapters.iter().any(|a| a == "ffi") {
         if let Some(qf) = queue_fixture {
@@ -433,7 +442,7 @@ pub fn run_bench(root: &Path, mut o: Options) -> Result<(), String> {
         }
     }
 
-    // 8. Summarise.
+    // 9. Summarise.
     let records = run_dir.join("records.jsonl");
     let mut all = String::new();
     for p in &outputs {
