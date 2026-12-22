@@ -85,7 +85,8 @@ jobs:
       - run: cargo xtask registry check
 
   spec-schemas:
-    runs-on: ubuntu-latest
+    # Pinned: the ffmpeg below must be Ubuntu 24.04's 6.1.1 (ubuntu-latest has moved on).
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       # The benchmark's fixture tests cut audio with ffmpeg (the plan's WAV reference is 6.1.1's).
