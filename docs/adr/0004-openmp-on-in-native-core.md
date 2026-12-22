@@ -68,4 +68,4 @@ The maintainer accepted it, documented, not open. A forked child that uses the N
 
 - **Documented, not fixed.** The advice, in [`operations.md`](../operations.md), the support matrix and the READMEs: do not fork after the model has been loaded (load in the child, or fork first); a host that must fork can set `KMP_BLOCKTIME=0` in the environment of the whole process, which made the child as fast as its parent in #38's controlled run.
 - **No `pthread_atfork` handler and no OpenMP-off fallback on macOS in v1.** Either is a core change, and any core change after the first release is a core minor with a drift report (hard rule 3), however small its effect on output is believed to be.
-- Linux is not affected: the child there is as fast as its parent.
+- Only macOS was observed: the Linux fork check (`openmp_checks.php`) asserts that the child completes with the parent's Transcript, and no fork timing was measured on Linux.

@@ -39,6 +39,7 @@ final class ResponseLanguageTest extends TestCase
         $this->assertSame(0.9, $out['probability']);
         $this->assertSame('it', $out['transcript_language']);
         $this->assertSame('ciao', $out['text']);
+        $this->assertSame('it', $out['json_language'], 'json_encode($response) still has `language`');
         $this->assertSame('it', $out['roundtrip_language']);
         $this->assertSame($parentDeclares, $out['parent_declares_language'], 'the probe ran against the parent it claims');
     }

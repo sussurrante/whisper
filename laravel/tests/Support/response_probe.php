@@ -34,6 +34,7 @@ echo json_encode([
     'probability' => $r->languageProbability,
     'transcript_language' => $r->transcript->language,
     'text' => (string) $r,
+    'json_language' => json_decode(json_encode($r), true)['language'] ?? 'absent',
     'roundtrip_language' => $copy->language,
     'parent_declares_language' => property_exists(get_parent_class($r), 'language'),
 ], JSON_THROW_ON_ERROR), "\n";

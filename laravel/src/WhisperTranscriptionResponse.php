@@ -25,8 +25,11 @@ use Sussurrante\Whisper\Transcript;
  *   parent's property when it has one without; or
  * - read from the Transcript through `__get`, while the parent has no such property.
  * Read-only either way: setting it is an Error when the parent has no property for it.
+ * `json_encode($response)` has `language` as before (`jsonSerialize()`).
+ *
+ * @property-read ?string $language The detected (or requested) language, null when unknown.
  */
-final class WhisperTranscriptionResponse extends TranscriptionResponse
+final class WhisperTranscriptionResponse extends TranscriptionResponse implements \JsonSerializable
 {
     /** Whether the parent's constructor takes `language`, decided once. */
     private static ?bool $parentTakesLanguage = null;
@@ -78,6 +81,23 @@ final class WhisperTranscriptionResponse extends TranscriptionResponse
         }
 
         $this->$name = $value;
+    }
+
+    /** @return array<string, mixed> the public properties, `language` included whatever the parent declares */
+    public function jsonSerialize(): array
+    {
+        $out = [];
+
+        foreach (get_object_vars($this) as $name => $value) {
+            if ($name === 'languageProbability') {
+                $out['language'] = $this->language;
+            }
+            $out[$name] = $value;
+        }
+
+        $out['language'] ??= $this->language;
+
+        return $out;
     }
 
     private static function parentConstructorTakesLanguage(): bool
