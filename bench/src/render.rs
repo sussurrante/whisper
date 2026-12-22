@@ -53,6 +53,31 @@ pub fn render(records: &[Record]) -> String {
     .unwrap();
     writeln!(s, "\nA First transcription loads its model (the load is in its time); a transcription on a Loaded model does not. Times are the median over the repeats, with (min–max). Model files are read from a warm page cache: page-cache coldness is never measured. `whisper-cli` is the engine's own CLI built from the same engine commit.\n").unwrap();
 
+    if !h.fixtures.is_empty() {
+        writeln!(
+            s,
+            "\n| Fixture | Duration | Provenance | SHA-256 |\n|---|---|---|---|"
+        )
+        .unwrap();
+        for (name, f) in &h.fixtures {
+            writeln!(
+                s,
+                "| {name} | {} s | {} | `{}` |",
+                f["duration_ms"].as_u64().unwrap_or(0) as f64 / 1000.0,
+                f["provenance"].as_str().unwrap_or("?"),
+                f["sha256"].as_str().unwrap_or("?")
+            )
+            .unwrap();
+        }
+        writeln!(s).unwrap();
+    }
+    if !h.skipped.is_empty() {
+        writeln!(s, "**Not measured:**\n").unwrap();
+        for k in &h.skipped {
+            writeln!(s, "- {k}").unwrap();
+        }
+        writeln!(s).unwrap();
+    }
     for d in text_disagreements(records) {
         writeln!(s, "> **Text disagreement** (the adapters did not produce the same text, so this cell is not like for like): {d}\n").unwrap();
     }

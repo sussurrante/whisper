@@ -605,3 +605,74 @@ fn a_baseline_that_decodes_differently_is_reported() {
     assert!(problems.iter().any(|p| p.contains("text")), "{problems:?}");
     assert!(render(&parse(&lines(&v)).unwrap()).contains("Text disagreement"));
 }
+
+#[test]
+fn the_report_lists_fixture_provenance_and_what_was_not_measured() {
+    let mut h = host(None, true);
+    h["fixtures"] = json!({"en_long_3m": {"sha256": "abc123", "duration_ms": 180000, "provenance": "synthetic: en_clean repeated to 180 s"}});
+    h["skipped"] = json!(["fixture it_30s: it_30s is not supplied"]);
+    let recs: Vec<String> = (0..5)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1000.0,
+                990,
+                None,
+                i,
+                h.clone(),
+            )
+        })
+        .collect();
+    let md = render(&parse(&lines(&recs)).unwrap());
+    assert!(
+        md.contains("synthetic: en_clean repeated to 180 s") && md.contains("abc123"),
+        "{md}"
+    );
+    assert!(
+        md.contains("Not measured") && md.contains("it_30s is not supplied"),
+        "{md}"
+    );
+}
+
+#[test]
+fn a_synthetic_fixture_is_never_publishable() {
+    let mut h = host(Some("box"), false);
+    h["fixtures"] =
+        json!({"en_long_3m": {"sha256": "a", "duration_ms": 1, "provenance": "synthetic: x"}});
+    let mut v: Vec<String> = (0..5)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1.0,
+                1,
+                None,
+                i,
+                h.clone(),
+            )
+        })
+        .collect();
+    v.extend((0..5).map(|i| {
+        rec(
+            "whisper-cli",
+            "first",
+            "tiny",
+            "en_clean",
+            1.0,
+            0,
+            None,
+            i,
+            h.clone(),
+        )
+    }));
+    let problems = publishable(&parse(&lines(&v)).unwrap());
+    assert!(
+        problems.iter().any(|p| p.contains("synthetic")),
+        "{problems:?}"
+    );
+}

@@ -96,6 +96,16 @@ pub fn publishable(records: &[Record]) -> Vec<String> {
             .collect(),
         &mut p,
     );
+    for r in records.iter().take(1) {
+        for (name, f) in &r.host.fixtures {
+            let provenance = f["provenance"].as_str().unwrap_or_default();
+            if provenance.starts_with("synthetic") {
+                p.push(format!(
+                    "fixture {name} is {provenance}: a published run uses real audio"
+                ));
+            }
+        }
+    }
     for d in text_disagreements(records) {
         p.push(format!(
             "text disagreement, the comparison is not like for like: {d}"
