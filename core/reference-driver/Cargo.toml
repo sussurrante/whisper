@@ -16,8 +16,10 @@ sussurrante-whisper-conformance = { path = "../conformance" }
 serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
 serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
-
+libc = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
 sha2 = "0.10"
+serde_json = "1"
+sussurrante-whisper-bench = { path = "../../bench" }

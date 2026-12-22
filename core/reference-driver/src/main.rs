@@ -19,6 +19,7 @@
 //! hard failure, never a skip: a skip would pass a case nobody ran. A case whose environment
 //! is unmet (`external_decoder` without ffmpeg installed) is a reported skip; a case that
 //! requires `no_external_decoder` runs with `external_decoder: false`.
+mod bench;
 use conformance::judge::{load_cases, Case};
 use serde_json::{json, value::RawValue, Map, Value};
 use sha2::{Digest, Sha256};
@@ -43,6 +44,9 @@ struct Args {
     seal: bool,
     check: bool,
     print_goldens_dir: bool,
+    bench: Option<String>,
+    jobs: Option<PathBuf>,
+    host: Option<PathBuf>,
 }
 
 fn parse_args() -> Result<Args, String> {
@@ -64,6 +68,9 @@ fn parse_args() -> Result<Args, String> {
             "--seal" => a.seal = true,
             "--check" => a.check = true,
             "--print-goldens-dir" => a.print_goldens_dir = true,
+            "--bench" => a.bench = Some(val()?.display().to_string()),
+            "--jobs" => a.jobs = Some(val()?),
+            "--host" => a.host = Some(val()?),
             other => return Err(format!("unknown argument '{other}'")),
         }
     }
@@ -123,6 +130,33 @@ fn fixture_path(args: &Args, name: &str) -> Result<PathBuf, String> {
 
 fn run() -> Result<(), String> {
     let args = parse_args()?;
+    if let Some(repeats) = &args.bench {
+        // Bench mode (#48) is not conformance: it never judges, never writes a golden.
+        for (set, flag) in [
+            (args.bless, "--bless"),
+            (args.seal, "--seal"),
+            (args.check, "--check"),
+        ] {
+            if set {
+                return Err(format!(
+                    "--bench and {flag} are exclusive: a benchmark is never a conformance gate"
+                ));
+            }
+        }
+        let repeats: u32 = repeats
+            .parse()
+            .map_err(|_| "--bench takes a repeat count".to_string())?;
+        return bench::run(
+            &bench::Args {
+                repeats,
+                jobs: args.jobs.clone().ok_or("--bench needs --jobs")?,
+                registry: args.registry.clone(),
+                out: args.out.clone().ok_or("--bench needs --out")?,
+                host: args.host.clone(),
+            },
+            registry_model,
+        );
+    }
     let dir = args.goldens_root.join(CORE_VERSION).join(TARGET);
     if args.print_goldens_dir {
         println!("{}", dir.display());

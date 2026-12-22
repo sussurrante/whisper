@@ -1059,9 +1059,11 @@ dependencies = [
 name = "sussurrante-whisper-reference-driver"
 version = "0.0.0"
 dependencies = [
+ "libc",
  "serde",
  "serde_json",
  "sha2",
+ "sussurrante-whisper-bench",
  "sussurrante-whisper-conformance",
  "sussurrante-whisper-core",
  "tempfile",
