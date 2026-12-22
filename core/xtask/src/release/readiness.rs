@@ -54,6 +54,39 @@ const TAG_PATTERNS: [&str; 4] = [
     "refs/tags/go/v*",
 ];
 
+/// `owner/name`, each part of `[A-Za-z0-9_.-]`, not `.`/`..` and not starting with `-`: the name
+/// goes into API paths and a git URL.
+pub fn valid_repo(r: &str) -> bool {
+    let parts: Vec<&str> = r.split('/').collect();
+    parts.len() == 2
+        && parts.iter().all(|p| {
+            !p.is_empty()
+                && *p != "."
+                && *p != ".."
+                && !p.starts_with('-')
+                && p.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+        })
+}
+
+/// Every item under `key` of a paged listing (`<path>?per_page=100&page=N`), reading pages until
+/// one is short. Capped at 50 pages (5,000 items).
+fn paged(host: &dyn Host, path: &str, key: &str) -> Result<Vec<Value>, GhError> {
+    let mut all = vec![];
+    for page in 1..=50 {
+        let body = host.gh_get(&format!("{path}?per_page=100&page={page}"))?;
+        let v: Value = serde_json::from_str(&body)
+            .map_err(|e| GhError::Unavailable(format!("unreadable answer: {e}")))?;
+        let items = v[key].as_array().cloned().unwrap_or_default();
+        let n = items.len();
+        all.extend(items);
+        if n < 100 {
+            break;
+        }
+    }
+    Ok(all)
+}
+
 fn check(id: &str, status: Status, detail: impl Into<String>) -> Check {
     Check {
         id: id.into(),
@@ -388,7 +421,14 @@ fn check_ruleset_file(root: &Path) -> Check {
 
 fn check_release_report(root: &Path) -> Check {
     match read(root, ".github/scripts/publish-release.sh") {
-        Ok(t) if t.contains("conformance-report") => check("release-report", Status::Pass, "the publish set includes a conformance report"),
+        // A file name in a `files+=(...)` line, not a mention in a comment or an echo.
+        Ok(t) if t.lines().filter(|l| l.trim_start().starts_with("files+=(")).any(|l| {
+            l.split(['"', ' ', '(', ')', '/'])
+                .any(|tok| tok.starts_with("conformance-report") && tok.contains('.'))
+        }) =>
+        {
+            check("release-report", Status::Pass, "the publish set includes a conformance report")
+        }
         Ok(_) => check(
             "release-report",
             Status::Pending,
@@ -451,10 +491,12 @@ fn check_ci(repo: &str, host: &dyn Host) -> Check {
             )
         }
     };
-    let body = match host.gh_get(&format!(
-        "repos/{repo}/commits/{sha}/check-runs?per_page=100"
-    )) {
-        Ok(b) => b,
+    let runs = match paged(
+        host,
+        &format!("repos/{repo}/commits/{sha}/check-runs"),
+        "check_runs",
+    ) {
+        Ok(r) => r,
         Err(GhError::NotFound) => {
             return check(
                 "ci-main",
@@ -464,17 +506,6 @@ fn check_ci(repo: &str, host: &dyn Host) -> Check {
         }
         Err(e) => return gh_status("ci-main", e, ""),
     };
-    let v: Value = match serde_json::from_str(&body) {
-        Ok(v) => v,
-        Err(e) => {
-            return check(
-                "ci-main",
-                Status::Unknown,
-                format!("unreadable answer: {e}"),
-            )
-        }
-    };
-    let runs = v["check_runs"].as_array().cloned().unwrap_or_default();
     let short = &sha[..sha.len().min(7)];
     let bad: Vec<_> = runs
         .iter()
@@ -489,8 +520,9 @@ fn check_ci(repo: &str, host: &dyn Host) -> Check {
             "ci-main",
             Status::Fail,
             format!(
-                "{} check run(s) of {short} did not succeed (re-run the cancelled ones)",
-                bad.len()
+                "{} of {} check runs of {short} did not succeed (re-run the cancelled ones)",
+                bad.len(),
+                runs.len()
             ),
         )
     } else if runs.is_empty() || runs.iter().any(|r| r["status"] != "completed") {
@@ -498,15 +530,6 @@ fn check_ci(repo: &str, host: &dyn Host) -> Check {
             "ci-main",
             Status::Pending,
             format!("checks of {short} are not all finished"),
-        )
-    } else if v["total_count"].as_u64().unwrap_or(0) as usize > runs.len() {
-        check(
-            "ci-main",
-            Status::Pending,
-            format!(
-                "{short} has more than {} check runs: look at them by hand",
-                runs.len()
-            ),
         )
     } else {
         check(
@@ -606,34 +629,23 @@ fn check_org_repos(repo: &str, host: &dyn Host) -> Vec<Check> {
 
 fn check_split_secret(repo: &str, host: &dyn Host) -> Check {
     let id = "secret-split-push-token";
-    match host.gh_get(&format!("repos/{repo}/actions/secrets")) {
+    match paged(host, &format!("repos/{repo}/actions/secrets"), "secrets") {
         Err(GhError::NotFound) => check(
             id,
             Status::Pending,
             "SPLIT_PUSH_TOKEN is not set (maintainer, #50)",
         ),
         Err(e) => gh_status(id, e, ""),
-        Ok(b) => {
-            let v: Value = serde_json::from_str(&b).unwrap_or(Value::Null);
-            if v["secrets"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|s| s["name"] == "SPLIT_PUSH_TOKEN")
-            {
-                check(
-                    id,
-                    Status::Pass,
-                    "the Actions secret SPLIT_PUSH_TOKEN exists",
-                )
-            } else {
-                check(
-                    id,
-                    Status::Pending,
-                    "SPLIT_PUSH_TOKEN is not set (maintainer, #50)",
-                )
-            }
-        }
+        Ok(list) if list.iter().any(|s| s["name"] == "SPLIT_PUSH_TOKEN") => check(
+            id,
+            Status::Pass,
+            "the Actions secret SPLIT_PUSH_TOKEN exists",
+        ),
+        Ok(_) => check(
+            id,
+            Status::Pending,
+            "SPLIT_PUSH_TOKEN is not set (maintainer, #50)",
+        ),
     }
 }
 
@@ -704,11 +716,32 @@ pub fn parse_ls_remote(out: &str) -> Vec<String> {
 
 struct Real<'a> {
     root: &'a Path,
+    repo: &'a str,
     offline: bool,
 }
 
 impl Real<'_> {
+    /// `git -C root` would walk up to an enclosing repository; the clone must be `root` itself.
+    fn clone_root_is_toplevel(&self) -> Result<(), String> {
+        let top = self.run_git(&["rev-parse", "--show-toplevel"])?;
+        let same = fs::canonicalize(top.trim()).ok() == fs::canonicalize(self.root).ok();
+        if same {
+            Ok(())
+        } else {
+            Err(format!(
+                "{} is not the top of a git work tree (it is inside {})",
+                self.root.display(),
+                top.trim()
+            ))
+        }
+    }
+
     fn git(&self, args: &[&str]) -> Result<String, String> {
+        self.clone_root_is_toplevel()?;
+        self.run_git(args)
+    }
+
+    fn run_git(&self, args: &[&str]) -> Result<String, String> {
         let o = Command::new("git")
             .arg("-C")
             .arg(self.root)
@@ -735,10 +768,12 @@ impl Host for Real<'_> {
         if self.offline {
             return Err("--offline".into());
         }
-        Ok(parse_ls_remote(&self.git(&[
+        // The repository `--repo` names, not whatever `origin` is (no clone is needed for this).
+        let url = format!("https://github.com/{}.git", self.repo);
+        Ok(parse_ls_remote(&self.run_git(&[
             "ls-remote",
             "--tags",
-            "origin",
+            &url,
         ])?))
     }
     fn origin_main(&self) -> Result<String, String> {
@@ -770,6 +805,9 @@ impl Host for Real<'_> {
 }
 
 pub fn run(root: Option<std::path::PathBuf>, repo: &str, offline: bool) -> Result<(), String> {
+    if !valid_repo(repo) {
+        return Err(format!("--repo `{repo}` is not <owner>/<name>"));
+    }
     let root = match root {
         Some(r) => r,
         None => crate::root::find_root()?,
@@ -779,6 +817,7 @@ pub fn run(root: Option<std::path::PathBuf>, repo: &str, offline: bool) -> Resul
         repo,
         &Real {
             root: &root,
+            repo,
             offline,
         },
     ));
@@ -813,7 +852,7 @@ mod tests {
             gh.insert("repos/o/r/releases?per_page=1".into(), Ok("[]".into()));
             gh.insert("repos/o/r/rulesets".into(), Ok("[]".into()));
             gh.insert(
-                "repos/o/r/commits/abc123/check-runs?per_page=100".into(),
+                "repos/o/r/commits/abc123/check-runs?per_page=100&page=1".into(),
                 Ok(r#"{"total_count":2,"check_runs":[{"status":"completed","conclusion":"success"},{"status":"completed","conclusion":"skipped"}]}"#.into()),
             );
             Fake {
@@ -1152,7 +1191,7 @@ mod tests {
     #[test]
     fn ci_on_main() {
         let d = tree();
-        let path = "repos/o/r/commits/abc123/check-runs?per_page=100";
+        let path = "repos/o/r/commits/abc123/check-runs?per_page=100&page=1";
         let run = |body: &str| status(d.path(), &Fake::today().with(path, Ok(body)), "ci-main");
         let one = |s: &str, c: &str| {
             format!(r#"{{"total_count":1,"check_runs":[{{"status":"{s}","conclusion":{c}}}]}}"#)
@@ -1166,6 +1205,79 @@ mod tests {
         let mut f = Fake::today();
         f.main = Err("no origin/main".into());
         assert_eq!(status(d.path(), &f, "ci-main"), Status::Unknown);
+    }
+
+    #[test]
+    fn ci_and_secrets_are_read_across_pages() {
+        let d = tree();
+        let run = |ok: bool| {
+            format!(
+                r#"{{"status":"completed","conclusion":"{}"}}"#,
+                if ok { "success" } else { "failure" }
+            )
+        };
+        let page = |n: usize, last_ok: bool| {
+            let mut v: Vec<String> = (0..n - 1).map(|_| run(true)).collect();
+            v.push(run(last_ok));
+            format!(r#"{{"total_count":117,"check_runs":[{}]}}"#, v.join(","))
+        };
+        let base = "repos/o/r/commits/abc123/check-runs?per_page=100&page=";
+        // 117 runs, all green: two pages, and the check can pass.
+        let f = Fake::today()
+            .with(&format!("{base}1"), Ok(&page(100, true)))
+            .with(&format!("{base}2"), Ok(&page(17, true)));
+        assert_eq!(status(d.path(), &f, "ci-main"), Status::Pass);
+        // A failure beyond the first hundred is seen.
+        let f = Fake::today()
+            .with(&format!("{base}1"), Ok(&page(100, true)))
+            .with(&format!("{base}2"), Ok(&page(17, false)));
+        assert_eq!(status(d.path(), &f, "ci-main"), Status::Fail);
+        // The secret on the second page is found.
+        let names: Vec<String> = (0..100).map(|i| format!(r#"{{"name":"S{i}"}}"#)).collect();
+        let f = Fake::today()
+            .with(
+                "repos/o/r/actions/secrets?per_page=100&page=1",
+                Ok(&format!(r#"{{"secrets":[{}]}}"#, names.join(","))),
+            )
+            .with(
+                "repos/o/r/actions/secrets?per_page=100&page=2",
+                Ok(r#"{"secrets":[{"name":"SPLIT_PUSH_TOKEN"}]}"#),
+            );
+        assert_eq!(
+            status(d.path(), &f, "secret-split-push-token"),
+            Status::Pass
+        );
+    }
+
+    #[test]
+    fn the_report_must_be_a_file_in_the_publish_list() {
+        let d = tree();
+        let f = Fake::today();
+        let script = ".github/scripts/publish-release.sh";
+        put(
+            d.path(),
+            script,
+            "# a conformance-report is wanted here\necho conformance-report\nfiles+=(SHA256SUMS)\n",
+        );
+        assert_eq!(status(d.path(), &f, "release-report"), Status::Pending);
+        put(
+            d.path(),
+            script,
+            "files+=(\"$dist/SHA256SUMS\" \"$dist/conformance-report-$version.json\")\n",
+        );
+        assert_eq!(status(d.path(), &f, "release-report"), Status::Pass);
+    }
+
+    #[test]
+    fn repo_names_are_validated() {
+        for ok in ["sussurrante/whisper", "a.b/c_d-e"] {
+            assert!(valid_repo(ok), "{ok}");
+        }
+        for bad in [
+            "", "x", "a/b/c", "a/b c", "a/b;rm", "../x", "a/b?x=1", "-a/b",
+        ] {
+            assert!(!valid_repo(bad), "{bad}");
+        }
     }
 
     #[test]
@@ -1192,7 +1304,7 @@ mod tests {
             )
             .with("repos/o/whisper-php", Ok("{}"))
             .with(
-                "repos/o/r/actions/secrets",
+                "repos/o/r/actions/secrets?per_page=100&page=1",
                 Ok(r#"{"secrets":[{"name":"SPLIT_PUSH_TOKEN"}]}"#),
             );
         assert_eq!(status(d.path(), &f, "ruleset-imported"), Status::Pass);
@@ -1216,7 +1328,7 @@ mod tests {
         );
         assert_eq!(status(d.path(), &f, "ruleset-imported"), Status::Fail);
         let f = Fake::today().with(
-            "repos/o/r/actions/secrets",
+            "repos/o/r/actions/secrets?per_page=100&page=1",
             Err(GhError::Unavailable("HTTP 403".into())),
         );
         assert_eq!(

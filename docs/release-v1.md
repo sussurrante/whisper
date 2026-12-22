@@ -8,11 +8,11 @@ Run this as the gate before step 0 and again before step 6 (the tag). It describ
 cargo xtask release readiness            # read-only; --offline skips GitHub and the remote
 ```
 
-It prints `pass`, `pending` (not done yet), `unknown` (could not look: offline, no `gh`, no permission) or `FAIL` (a violated invariant, such as a tag that already exists) per prerequisite, and exits 1 only on a `FAIL`. It only reads: the working tree, local git, `git ls-remote --tags origin`, and `gh api --method GET`. It never fetches, writes or tags. It cannot see your decisions (below).
+It prints `pass`, `pending` (not done yet), `unknown` (could not look: offline, no `gh`, no permission) or `FAIL` (a violated invariant, such as a tag that already exists) per prerequisite, and exits 1 only on a `FAIL`. It only reads: the working tree, local git, `git ls-remote --tags origin`, and `gh api --method GET`. It never fetches, writes or tags. Local tags and `origin/main` come from the clone at `--root` (which must be the top of its work tree, or those checks say `unknown`); remote tags and every GitHub check come from `--repo` (default `sussurrante/whisper`, validated as `owner/name`). It cannot see your decisions (below).
 
 ## 1. Readiness today
 
-Checked on 2026-12-22 against `main` at `e63019d` (its CI was still running). "Check" is the id the command prints.
+Checked online on 2026-12-22 against `main` at `e63019d` (116 check runs read over two pages: 103 succeeded, 11 skipped, 2 still running; the two macOS runs that had failed there, `macos-release` in CI run 51007904912 and `core (macos-arm64)` in Laravel run 51007904839, were runner cancellations, and their re-runs were in progress). "Check" is the id the command prints.
 
 ### Checked by the command
 
@@ -29,7 +29,7 @@ Checked on 2026-12-22 against `main` at `e63019d` (its CI was still running). "C
 | `release-report` | pending | Nothing attaches a conformance report to a release (gap 1 below). On the interim route this stays the one accepted pending, so `READY` is never printed. |
 | `herd-check` | pending | The Herd row still says "not yet run" ([#52](https://github.com/sussurrante/whisper/issues/52)). |
 | `bench-figures` | pending | No `bench/results/`: the published run is not done ([#48](https://github.com/sussurrante/whisper/issues/48)). |
-| `ci-main` | pending | Checks of `main` HEAD were still running. `FAIL` if any check run failed or was cancelled (re-run those). |
+| `ci-main` | pending | All check runs of `main` HEAD, read page by page, none failed; two were still running after a re-run. `FAIL` if any check run failed or was cancelled (re-run those). |
 | `ruleset-imported` | pending | `gh api repos/sussurrante/whisper/rulesets` returns `[]`. |
 | `environment-release` | pending | No `release` environment (it must have a required reviewer, or `publish` runs unattended: `FAIL` without one). |
 | `repo-.github`, `repo-whisper-php`, `repo-whisper-laravel` | pending | None exists: the org holds only `whisper`. |
@@ -79,11 +79,13 @@ Read from the Resolution comments of [#38](https://github.com/sussurrante/whispe
 
 | Decision | Source | Note |
 |---|---|---|
+| macOS CPU check never run on a Mac below the baseline (none exists; the refusal path is covered through `SUSSURRANTE_WHISPER_HIDE_CPU_FEATURES`) | #38 open | Accept; say so in the support matrix. |
 | macOS forked child about 7× slower | #38 (2), [ADR 0004](adr/0004-openmp-on-in-native-core.md) | Accept for v1 and say so in the ADR; a `pthread_atfork` fix or OpenMP off on macOS is a later core release. |
 | Stray 2 MB shellcheck wheel still served by its old SHA; 18 permanent Sigstore entries from dry runs | #40 (3), (4) | Informational. Dry-run attestation is opt-in now. |
 | `setpgid(0,0)` in the CLI so the timeout can kill a group | #44 | A later core. |
+| Without ext-ffi the glibc floor is not checked up front (an old glibc fails at the CLI's exec, mapped to `platform_unsupported`, never run on a real old glibc); the prompt and options are CLI arguments visible in `ps` unless `/proc` uses `hidepid`; the process adapter has CI only on the platforms of #45 | #44 open | Both are documented in the support matrix; accept for v1, or tell users of sensitive prompts to use the FFI adapter. |
 | Child environment scrubbing list, `OMP_*`/`KMP_*` pass-through | #44 | Documented in the support matrix; confirm or change in a minor. |
-| Pin override removed from production, `/proc/cpuinfo` unreadable leaves the check to the core, `install` is core-only | #42 | Decisions taken for you; confirm. |
+| Decisions taken for you in #42, all to confirm: the pin cannot be replaced from the environment in production (`SUSSURRANTE_WHISPER_CORE_PIN` removed; tests use an in-process hook and `SUSSURRANTE_WHISPER_TEST_PIN` for a file under the temp directory); an unreadable `/proc/cpuinfo` leaves the CPU check to the core; `vendor/bin/sussurrante-whisper install` installs the core only, `--model` is opt-in; the case schema gained `cache_before.core`, `cache_after: "pinned"` and three placeholders; the HTTP code moved to `Net\Http` and the `HF_TOKEN` hint shows only for a model download that returns 401 or 403; three new upstream rows | #42 | None changes 1.0.0 bytes. Overturning the pin decision would weaken the hash defence. |
 | Side-effect-free `environment()` | #42 | Not built; additive. |
 | Model-management categories do not fail over; `core_dir` and `hf_token` read the SDK's environment | #46 (3), (4) | Recorded in ADR 0009; confirm. |
 | Per-model job-timeout warning in `whisper:doctor` | #47 (1) | Needs #48 figures; a minor. |
@@ -125,7 +127,7 @@ Every command is from [`releasing.md`](releasing.md) or `cargo xtask`. Boxes are
   git merge-base --is-ancestor "$sha" FETCH_HEAD && echo "on main"   # must say "on main"
   git push https://github.com/sussurrante/whisper-php.git "$sha:refs/tags/v1.0.0"
   ```
-  If it does not say "on main", stop: the Split run has not caught up (pushing anyway would carry the objects and land the tag off `main`). Needs a full clone, as `split.yml` uses. The `php-v*` tag does not start `release.yml`: it triggers on `core-v*` only.
+  If it does not say "on main", stop: the Split run has not caught up (pushing anyway would carry the objects and land the tag off `main`). `--is-ancestor` needs `$sha` and `FETCH_HEAD` in the same full clone (not a shallow one), as `split.yml` uses. The `php-v*` tag does not start `release.yml`: it triggers on `core-v*` only.
 - [ ] **Step 10: Packagist, the SDK first.** Submit `https://github.com/sussurrante/whisper-php`; the package name is the `composer.json` `name`, `sussurrante/whisper`, which claims the `sussurrante` vendor. Enable the GitHub auto-update hook. Check `composer show -a sussurrante/whisper` lists 1.0.0.
 - [ ] **Step 11: the provider.** `git tag laravel-v1.0.0 && git push origin laravel-v1.0.0`, then the same split-tag recipe (with its ancestry check) with `--prefix=laravel` into `whisper-laravel`; submit `https://github.com/sussurrante/whisper-laravel` (`sussurrante/whisper-laravel`). Only after step 10: it requires `sussurrante/whisper ^1.0`.
 - [ ] **Step 12: attach the release reports** per gap 1.
