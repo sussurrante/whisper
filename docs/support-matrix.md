@@ -49,7 +49,7 @@ Raspberry Pi 4/3, Graviton 1 and Cortex-A72/A53 boards; pre-AVX2 x86; VMs with a
 | Official `php` Docker images (no ext-ffi) | ❌ | ✅ default | Supported (`php:8.x-cli`, `php:8.x-fpm`) |
 | FPM / FrankenPHP, in-request | only with `ffi.enable=true` | ✅ default | Supported through the official FPM image |
 | Octane (Swoole, RoadRunner) | ✅ if ext-ffi is loaded | ✅ | Unverified |
-| Laravel Herd | presumably ✅ | ✅ | Unverified |
+| Laravel Herd | presumably ✅ | ✅ | Unverified (not yet run on a Mac with Herd: [check](herd-check/README.md)) |
 | `proc_open` disabled | as above | ❌ | Unsupported unless the FFI adapter is usable |
 
 In-request use under FPM is meant for small models and short audio only. Queue workers are the primary place to run inference.

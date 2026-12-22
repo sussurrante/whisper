@@ -54,6 +54,7 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | Release pipeline (archives, notices, pin file, sealing; dry run, tag): read before touching `release.yml` | [`docs/releasing.md`](docs/releasing.md) |
 | Pack a built core directory as its own never-published release for a test (archive under `<out>/core-v<version>/` for the fake mirror's `--core-dir`, pin file for `SUSSURRANTE_WHISPER_TEST_PIN`); the Laravel success bar uses it (`.github/scripts/laravel-success-bar.sh`) | `cargo xtask release dev-release --out <dir>` |
 | Benchmark (#48; INDICATIVE output in `target/bench/`; `--publish --machine <name>` is the maintainer's published run: read [`bench/README.md`](bench/README.md), agents never publish figures) | `cargo xtask bench --quick` (`PHP=` a binary with ext-ffi) |
+| Laravel Herd check (#52; the maintainer's one run on a Mac with Herd: read [`docs/herd-check/README.md`](docs/herd-check/README.md); agents never run it and never change the Herd row) | `docs/herd-check/herd-check.sh [--core-dir DIR]`; its fakes-based test: `docs/herd-check/test.sh` |
 | Check spec schemas against their examples | `cargo xtask spec check` |
 | Rust format check | `cargo fmt --all --check` (in `core/`) |
 | Rust lint | `cargo clippy --all-targets -- -D warnings` (in `core/`) |

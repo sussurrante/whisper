@@ -64,6 +64,19 @@ jobs:
       - run: composer lint
         working-directory: ${{ matrix.package }}
 
+  # The Herd check script (#52): its logic against fakes (the real run is the maintainer's, on a Mac).
+  herd-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          tools: composer
+      - run: shellcheck -S warning docs/herd-check/herd-check.sh docs/herd-check/test.sh
+      - run: docs/herd-check/test.sh
+
   registry:
     runs-on: ubuntu-latest
     steps:
