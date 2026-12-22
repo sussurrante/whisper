@@ -64,8 +64,7 @@ Every target keeps OpenMP on; none fell back to OpenMP off. CI runs the checks o
 
 ## Decision (2026-12-22): the macOS forked-child slowdown is accepted for v1
 
-The maintainer accepted it, documented, not open. A forked child that uses the Native core on macOS completes with the parent's Transcript, and on an oversubscribed machine runs about 7 times slower than its parent (#38's probe; the cause shown is libomp's 200 ms blocktime in the child). What v1 does about it:
+The maintainer accepted it, documented, not open. What was observed (#38's probe): a forked child that uses the Native core on macOS completes with the parent's Transcript; a child forked after the parent had already run a transcription ran about 7 times slower than its parent on one 3-core `macos-15` runner. `KMP_BLOCKTIME=0` for the whole process removed the slowdown in that run, and libomp's 200 ms blocktime in the child is the shown cause. Slowness was observed on macOS only; Linux fork timing was not measured (the Linux fork check only asserts that the child completes with the parent's Transcript). What v1 does about it:
 
-- **Documented, not fixed.** The advice, in [`operations.md`](../operations.md), the support matrix and the READMEs: do not fork after the model has been loaded (load in the child, or fork first); a host that must fork can set `KMP_BLOCKTIME=0` in the environment of the whole process, which made the child as fast as its parent in #38's controlled run.
+- **Documented, not fixed.** [`operations.md`](../operations.md), the support matrix and the READMEs state the observation. Forking before the first use of the Native core is expected to avoid it but is not measured.
 - **No `pthread_atfork` handler and no OpenMP-off fallback on macOS in v1.** Either is a core change, and any core change after the first release is a core minor with a drift report (hard rule 3), however small its effect on output is believed to be.
-- Only macOS was observed: the Linux fork check (`openmp_checks.php`) asserts that the child completes with the parent's Transcript, and no fork timing was measured on Linux.

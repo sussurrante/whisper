@@ -25,7 +25,10 @@ use Sussurrante\Whisper\Transcript;
  *   parent's property when it has one without; or
  * - read from the Transcript through `__get`, while the parent has no such property.
  * Read-only either way: setting it is an Error when the parent has no property for it.
- * `json_encode($response)` has `language` as before (`jsonSerialize()`).
+ * `json_encode($response)` has `language` as before (`jsonSerialize()`), but while the parent has
+ * no field `property_exists($response, 'language')`, `(array) $response` and `get_object_vars()` do
+ * not list it. The constructor's `$language` argument is used only when the parent has a field;
+ * otherwise `language` is read from the Transcript (`fromTranscript()` passes the same value).
  *
  * @property-read ?string $language The detected (or requested) language, null when unknown.
  */
@@ -64,9 +67,8 @@ final class WhisperTranscriptionResponse extends TranscriptionResponse implement
             return $this->transcript->language;
         }
 
-        trigger_error('Undefined property: ' . static::class . '::$' . $name, E_USER_WARNING);
-
-        return null;
+        // PHP's own "Undefined property" warning: inside __get the recursion guard makes this a plain read.
+        return $this->$name;
     }
 
     public function __isset(string $name): bool

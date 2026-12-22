@@ -20,7 +20,7 @@ The Native core is built for three targets ([ADR 0005](adr/0005-v1-targets.md)).
 
 - **Linux distributions:** supported where CI runs: the Ubuntu runner, the official `php` images, and a smoke test of the bare CLI in `almalinux:8`. Other glibc ≥ 2.28 distributions are **unverified**.
 - **macOS versions:** supported on the CI version (`macos-15`; `macos-14`, the ADR's first choice, is no longer offered to this repository's runners). Other versions from 11.0 up are **unverified**.
-- **macOS and `fork`:** a forked child that uses the Native core completes with the parent's Transcript but can run about 7× slower than its parent on an oversubscribed machine (libomp's 200 ms blocktime in the child). Accepted for v1 and documented ([ADR 0004](adr/0004-openmp-on-in-native-core.md)): do not fork after the model has loaded, or set `KMP_BLOCKTIME=0` in the environment of the whole process. Only macOS was observed; no fork timing was measured on Linux.
+- **macOS and `fork`:** a forked child that uses the Native core completes with the parent's Transcript. A child forked after the parent had already run a transcription ran about 7× slower on one 3-core `macos-15` runner (#38's probe); `KMP_BLOCKTIME=0` for the whole process removed it in that run; forking before the first use of the Native core is expected to avoid it but is not measured. Slowness was observed on macOS only; Linux fork timing was not measured. Accepted for v1 ([ADR 0004](adr/0004-openmp-on-in-native-core.md)).
 - **arm64 hosts:** Raspberry Pi 5, Graviton 2+, Ampere Altra/One, and Docker Desktop or Sail on Apple Silicon all meet the baseline.
 - **Hosts with no matching target, and CPUs below the baseline,** get a typed error before loading: `platform_unsupported` or `cpu_unsupported`. They never get a loader failure or a SIGILL.
 - **When `/proc/cpuinfo` cannot be read** (open_basedir, a sandbox) the PHP pre-check has nothing to go on and does not guess: the hashed Native core checks the CPU itself, in Rust, before any ggml call, and answers `cpu_unsupported` from `wsp_info` / the model load. There is no fallback to the process adapter.
@@ -37,7 +37,7 @@ Raspberry Pi 4/3, Graviton 1 and Cortex-A72/A53 boards; pre-AVX2 x86; VMs with a
 | Component | Constraint | CI |
 |---|---|---|
 | PHP | `^8.3` | 8.3–8.6 on Linux x86-64; the newest on Linux arm64 and macOS arm64 |
-| Laravel (`illuminate/*`) | `^12.77 \|\| ^13.0` | lowest and latest |
+| Laravel (`illuminate/*`) | `^12.77 \|\| ^13.15` | lowest (12.77), lowest 13 (13.46.0) and latest (13.48); 13.15 to 13.45 untested |
 | `laravel/ai` | `^1.3` | lowest and latest |
 
 ### Environment and adapter
