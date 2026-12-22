@@ -41,8 +41,8 @@ pub struct Host {
     pub target: String,
     pub core_version: String,
     pub engine_commit: String,
-    /// Each measured fixture: SHA-256, duration and provenance (fetched, supplied, derived,
-    /// synthetic).
+    /// Each measured fixture: SHA-256, duration and provenance (fetched, pinned, derived,
+    /// synthetic); a pinned one also `source_url`, `source_sha256`, `licence` and `source_page`.
     #[serde(default)]
     pub fixtures: std::collections::BTreeMap<String, serde_json::Value>,
     /// What the run could not measure, and why.

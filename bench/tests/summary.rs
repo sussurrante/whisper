@@ -780,3 +780,107 @@ fn the_report_shows_the_pinning_and_cpu_time() {
         "cpu_ms is 3 x wall in the helper: {md}"
     );
 }
+
+/// Records that pass every other check, with `fixtures` as the host's fixture facts.
+fn publishable_records(fixtures: Value) -> Vec<bench::Record> {
+    let mut h = host(Some("box"), false);
+    h["fixtures"] = fixtures;
+    let mut v: Vec<String> = (0..5)
+        .map(|i| {
+            rec(
+                "ffi",
+                "loaded",
+                "tiny",
+                "en_clean",
+                1.0,
+                1,
+                None,
+                i,
+                h.clone(),
+            )
+        })
+        .collect();
+    v.extend((0..5).map(|i| {
+        rec(
+            "whisper-cli",
+            "first",
+            "tiny",
+            "en_clean",
+            1.0,
+            0,
+            None,
+            i,
+            h.clone(),
+        )
+    }));
+    parse(&lines(&v)).unwrap()
+}
+
+fn pinned_fixture() -> Value {
+    json!({
+        "sha256": "a".repeat(64), "duration_ms": 180_000, "provenance": "pinned",
+        "source_url": "https://archive.org/download/x/x.mp3",
+        "source_sha256": "b".repeat(64),
+        "licence": "LibriVox: public domain in the USA"
+    })
+}
+
+#[test]
+fn a_pinned_fixture_with_its_source_and_licence_is_publishable() {
+    let problems = publishable(&publishable_records(json!({
+        "en_clean": {"sha256": "c", "duration_ms": 11_000, "provenance": "fetched"},
+        "en_long_3m": pinned_fixture(),
+        "en_long_3m_mp3": {"sha256": "d", "duration_ms": 180_000, "provenance": "derived"}
+    })));
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
+fn a_real_fixture_without_a_recorded_source_and_licence_is_not_publishable() {
+    for field in ["source_url", "source_sha256", "licence"] {
+        let mut f = pinned_fixture();
+        f.as_object_mut().unwrap().remove(field);
+        let problems = publishable(&publishable_records(json!({"it_30s": f})));
+        assert!(
+            problems
+                .iter()
+                .any(|p| p.contains("it_30s") && p.contains(field)),
+            "missing {field}: {problems:?}"
+        );
+    }
+    let mut f = pinned_fixture();
+    f["source_url"] = json!("http://example.org/a.mp3");
+    f["source_sha256"] = json!("not a hash");
+    let problems = publishable(&publishable_records(json!({"it_30s": f})));
+    assert!(problems.iter().any(|p| p.contains("https")), "{problems:?}");
+    assert!(
+        problems.iter().any(|p| p.contains("SHA-256")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_fixture_of_unknown_provenance_is_not_publishable() {
+    let problems = publishable(&publishable_records(json!({
+        "en_long_3m": {"sha256": "a", "duration_ms": 1, "provenance": "supplied"}
+    })));
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("en_long_3m") && p.contains("provenance")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn the_report_names_the_source_and_licence_of_a_pinned_fixture() {
+    let md = render(&publishable_records(
+        json!({"en_long_3m": pinned_fixture()}),
+    ));
+    assert!(
+        md.contains("https://archive.org/download/x/x.mp3")
+            && md.contains(&"b".repeat(64))
+            && md.contains("LibriVox: public domain in the USA"),
+        "{md}"
+    );
+}

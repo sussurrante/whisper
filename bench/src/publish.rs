@@ -108,6 +108,12 @@ pub fn publishable(records: &[Record]) -> Vec<String> {
                 p.push(format!(
                     "fixture {name} is {provenance}: a published run uses real audio"
                 ));
+            } else if provenance == "pinned" {
+                p.extend(pinned_problems(name, f));
+            } else if provenance != "fetched" && provenance != "derived" {
+                p.push(format!(
+                    "fixture {name} has unknown provenance '{provenance}': a published fixture is fetched, pinned or derived"
+                ));
             }
         }
     }
@@ -118,6 +124,30 @@ pub fn publishable(records: &[Record]) -> Vec<String> {
     }
     if !records.iter().any(|r| r.adapter == "whisper-cli") {
         p.push("no whisper-cli baseline records (the only comparison the method allows)".into());
+    }
+    p
+}
+
+/// A pinned fixture is real audio with a named origin: the report must be able to say where it
+/// came from, under what licence, and which bytes (the source's SHA-256) it was cut from.
+fn pinned_problems(name: &str, f: &serde_json::Value) -> Vec<String> {
+    let mut p = Vec::new();
+    let text = |k: &str| f[k].as_str().unwrap_or_default();
+    for k in ["source_url", "source_sha256", "licence"] {
+        if text(k).is_empty() {
+            p.push(format!(
+                "fixture {name} is pinned but its record has no {k}: a published fixture names its source and licence"
+            ));
+        }
+    }
+    if !text("source_url").is_empty() && !text("source_url").starts_with("https://") {
+        p.push(format!("fixture {name}: the source URL is not https"));
+    }
+    let sha = text("source_sha256");
+    if !sha.is_empty() && !(sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit())) {
+        p.push(format!(
+            "fixture {name}: source_sha256 is not a SHA-256 (64 hex digits)"
+        ));
     }
     p
 }

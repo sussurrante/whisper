@@ -71,6 +71,29 @@ pub fn render(records: &[Record]) -> String {
             .unwrap();
         }
         writeln!(s).unwrap();
+        let pinned: Vec<_> = h
+            .fixtures
+            .iter()
+            .filter(|(_, f)| f["source_url"].is_string())
+            .collect();
+        if !pinned.is_empty() {
+            writeln!(
+                s,
+                "Pinned fixtures are cut from a public recording (the source's SHA-256 is verified before every cut):\n\n| Fixture | Source | Source SHA-256 | Licence |\n|---|---|---|---|"
+            )
+            .unwrap();
+            for (name, f) in pinned {
+                writeln!(
+                    s,
+                    "| {name} | {} | `{}` | {} |",
+                    f["source_url"].as_str().unwrap_or("?"),
+                    f["source_sha256"].as_str().unwrap_or("?"),
+                    f["licence"].as_str().unwrap_or("?")
+                )
+                .unwrap();
+            }
+            writeln!(s).unwrap();
+        }
     }
     if !h.skipped.is_empty() {
         writeln!(s, "**Not measured:**\n").unwrap();

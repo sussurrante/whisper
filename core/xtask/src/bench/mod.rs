@@ -260,8 +260,16 @@ pub fn run_bench(root: &Path, mut o: Options) -> Result<(), String> {
     // 3. Fixtures.
     let ffmpeg = on_path("ffmpeg");
     let mut resolved: Vec<Resolved> = Vec::new();
-    for f in &plan.fixtures {
-        match fixtures::resolve(f, &resolved, &cache, !o.publish, ffmpeg.as_deref()) {
+    let needed = fixtures::needed(&plan.fixtures, &wanted_fixtures);
+    for f in plan.fixtures.iter().filter(|f| needed.contains(&f.name)) {
+        match fixtures::resolve(
+            f,
+            &resolved,
+            &cache,
+            !o.publish,
+            ffmpeg.as_deref(),
+            &crate::fetch::download,
+        ) {
             Ok(r) => resolved.push(r),
             Err(e) if o.publish => return Err(format!("a published run needs every fixture: {e}")),
             Err(e) => skipped.push(format!("fixture {}: {e}", f.name)),
@@ -341,7 +349,7 @@ pub fn run_bench(root: &Path, mut o: Options) -> Result<(), String> {
         "fixtures".into(),
         measured
             .iter()
-            .map(|r| (r.name.clone(), json!({"sha256": r.sha256, "duration_ms": r.duration_ms, "provenance": r.provenance.label()})))
+            .map(|r| (r.name.clone(), fixtures::facts(r)))
             .collect::<serde_json::Map<_, _>>()
             .into(),
     );
@@ -659,6 +667,7 @@ mod tests {
             sha256: "s".into(),
             duration_ms: 5,
             provenance: fixtures::Provenance::Fetched,
+            source: None,
             language: lang.map(String::from),
         };
         let j = jobs_json(

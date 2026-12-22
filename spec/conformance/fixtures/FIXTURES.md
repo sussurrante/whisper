@@ -40,3 +40,35 @@ The compressed fixtures are small (about 0.7 MB together) and speech-free, so MP
 | Fixture | What | Licence |
 |---|---|---|
 | `jfk.wav` | the `en_clean` clip of [#12](https://github.com/sussurrante/whisper/issues/12) Q8 (the cases `en_clean` and `en_clean_lang_en` use it; #12 Q15's Laravel smoke test reuses them). The engine's own `samples/jfk.wav` at the pinned commit, a John F. Kennedy inaugural address excerpt, 11 s, 16 kHz mono; verified by SHA-256 in `cargo xtask core fetch` | **open**: public domain by inference only, so it is not committed (see #32) |
+
+## Benchmark recordings, fetched and cut, not committed
+
+The benchmark ([`bench/plan.json`](../../../bench/plan.json), [`bench/README.md`](../../../bench/README.md)) measures two recordings of real speech that no conformance case uses. A conformance case never reads them. `cargo xtask bench` downloads each source over https into `~/.cache/sussurrante-whisper/bench-fixtures/sources/`, refuses it unless its SHA-256 equals the plan's pin (a cached file that no longer matches is deleted and fetched again), and cuts the stretch below with ffmpeg: resample to 16 kHz, trim to whole samples (`atrim=start_sample=…:end_sample=…`, so the length does not depend on the decoder's priming), mono, 16-bit PCM, `-map_metadata -1 -fflags +bitexact -flags:a +bitexact`. Nothing is committed: the WAVs are 5.8 MB and 0.96 MB, the committed fixtures are all under 0.6 MB, and `jfk.wav` set the precedent of fetching.
+
+**Where the determinism lives.** The anchor is the source file's SHA-256, which is byte-stable. The WAV is produced by ffmpeg, so its bytes depend on the ffmpeg build; the plan records the SHA-256 that ffmpeg 6.1.1 (`6.1.1-3ubuntu5`, the build CI pins) gives, `cargo xtask bench` records whether this machine matches it (`matches_reference_wav`), and the published report carries the SHA-256 of the WAV actually measured. A difference is recorded, never an error. Every fixture is also checked without looking at a transcript: 16 kHz mono 16-bit PCM, exactly the planned length, and at least 90 % of its one-second windows at speech-level energy (RMS 200 or more), so silence or a wrong cut fails. A published run refuses a pinned fixture whose record lacks the source URL, the source SHA-256 or the licence.
+
+Checked on **2026-12-22** by reading each page below and comparing the downloaded file with archive.org's own `sha1` and `md5` for it (both matched). The maintainer has still to confirm both choices.
+
+| Fixture | `en_long_3m` | `it_30s` |
+|---|---|---|
+| What | 180 s of English prose: *The Gift of the Magi* by O. Henry, LibriVox recording | 30 s of Italian prose: *Avvertenza* to *Novelle per un anno* by Luigi Pirandello, section 00 of LibriVox's volume 13, *Candelora* |
+| Speaker | Betsie Bush, single reader, recorded in Marquette, Michigan, December 2005 (the recording says so) | Filippo Gioachin, single reader of this section |
+| Recording | 13:22, one MP3 (VBR, 44.1 kHz stereo, 12 840 278 bytes), catalogued 2005-12-09 | 3:07, 128 kbit/s MP3, 44.1 kHz stereo, 3 001 872 bytes, catalogued 2015-03-07 |
+| Source file | `https://archive.org/download/giftofmagi/gift_of_the_magi_henry_blb.mp3` | `https://archive.org/download/novelle_per_un_anno_vol_13_candelora_1503_librivox/novelle_per_un_anno_vol_13_candelora_00_pirandello_128kb.mp3` |
+| Source SHA-256 | `63c035b3b8e24aca131364695ae7e57c9efed1396af142420183c727f8a08964` | `9b7e254657de3c5dd05ccebc6991c13b648c91947e38f6a49a1d41996f39e588` |
+| Source SHA-1 (archive.org's) | `f283750365c6e95458c19225ba77d9032371b9de` | `15fa15d294634d570943ba9743460952555289cb` |
+| Catalogue page | <https://librivox.org/the-gift-of-the-magi-by-o-henry/> | <https://librivox.org/novelle-per-un-anno-vol-13-candelora-by-luigi-pirandello/> |
+| archive.org item | <https://archive.org/details/giftofmagi> | <https://archive.org/details/novelle_per_un_anno_vol_13_candelora_1503_librivox> |
+| Cut | 22.0 s to 202.0 s (both inside pauses; it starts at "by O. Henry", after LibriVox's announcement and the title) | 28.6 s to 58.6 s (both inside pauses; it starts at the first sentence of the text, after LibriVox's announcement) |
+| Duration of the WAV | 180.000 s (2 880 000 samples) | 30.000 s (480 000 samples) |
+| WAV SHA-256 (ffmpeg 6.1.1) | `306eb4ec31cb826d895538de6972ab3e622de9a95b4057839679ccc10db8cad8` | `4070aeb752d7fabdb99329a76a524df79aa523dcea17e444465e385070b26818` |
+| Licence declaration, recording | catalogue page: "LibriVox recordings are Public Domain in the USA."; [LibriVox's public domain page](https://librivox.org/pages/public-domain/): "all our recordings are public domain in the USA", "if you record for LibriVox, all your recordings will be donated to the public domain", "you may do whatever you like with our recordings – you don't need permission"; the audio itself opens: "This is a LibriVox Recording. All LibriVox recordings are in the public domain." | the same catalogue and public-domain pages; the audio itself opens (Italian): "Questa è una registrazione LibriVox, tutte le registrazioni LibriVox sono di dominio pubblico." |
+| archive.org `licenseurl` | `http://creativecommons.org/licenses/publicdomain/` (Creative Commons' retired "Public Domain Dedication"; **not** CC0 and not the Public Domain Mark) | `http://creativecommons.org/publicdomain/mark/1.0/` (Public Domain Mark 1.0: a mark, not a dedication) |
+| Underlying text | O. Henry (1862–1910); first published 10 December 1905 in *The New York Sunday World* (Wikipedia); the catalogue page links Project Gutenberg etext 7256. Public domain in the USA (published 1905) and in the EU (author dead over 70 years) | Luigi Pirandello (28 June 1867 – 10 December 1936, Wikipedia); *Novelle per un anno* vol. 13 was published in 1928 (archive.org's description); the text is Liber Liber's. Public domain in the USA (published 1928) and in the EU (author dead over 70 years) |
+
+What the evidence does **not** say, so the maintainer can judge it:
+
+- LibriVox's declaration is a statement of the volunteers' intent plus the page's "Public Domain in the USA"; it names no formal instrument (the page footer's image has no text), and the two archive.org `licenseurl` values differ and are not CC0. Both are public-domain *declarations*; neither is a licence grant under a named licence. Elsewhere LibriVox says the status may differ outside the USA, which concerns the underlying text; the dates above are what supports the text being public domain in Italy too.
+- The licence is a declaration about the recording. The reader's name is shown, and the report names the source, so attribution is given even though the declaration does not ask for it.
+- The Pirandello clip is read by one of the eight readers of the volume; the other seven sections were not examined.
+- Checked with the engine's `whisper-cli` at the pinned commit, language `auto`: `tiny` and `base` both detect Italian on `it_30s` (p = 0.988 and 0.999) and transcribe it as Italian, so the clip does exercise detection. Larger models were not tried. This is a sanity check of the choice only; no figure and no check of the plan depends on a transcript.

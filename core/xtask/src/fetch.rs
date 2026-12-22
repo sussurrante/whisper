@@ -237,7 +237,7 @@ pub fn run(root: &Path, check_only: bool, extra: &[String]) -> Result<(), String
 }
 
 /// Download `url` to `path`, which gets its name only once its SHA-256 is verified.
-fn download(url: &str, path: &Path, sha256: &str, what: &str) -> Result<(), String> {
+pub(crate) fn download(url: &str, path: &Path, sha256: &str, what: &str) -> Result<(), String> {
     let part = path.with_extension("part");
     fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
     let ok = Command::new("curl")

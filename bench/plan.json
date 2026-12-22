@@ -4,8 +4,16 @@
   "models": ["tiny", "base", "small", "large-v3-turbo", "large-v3-turbo-q5_0"],
   "fixtures": [
     {"name": "en_clean", "file": "jfk.wav", "where": "fetched", "language": "en", "note": "11 s, overhead-dominated; the engine's own jfk.wav, fetched by `cargo xtask core fetch`"},
-    {"name": "en_long_3m", "file": "en_long_3m.wav", "where": "supplied", "language": "en", "fallback": {"repeat_of": "en_clean", "seconds": 180}, "note": "180 s of English speech, sizing; supplied by the maintainer (16 kHz mono WAV). An indicative run without it repeats en_clean to 180 s (labelled synthetic); a published run refuses that"},
-    {"name": "it_30s", "file": "it_30s.wav", "where": "supplied", "language": null, "note": "30 s of Italian speech with no language set, the cost of detection; supplied by the maintainer (16 kHz mono WAV)"},
+    {"name": "en_long_3m", "file": "en_long_3m.wav", "where": "pinned", "language": "en", "fallback": {"repeat_of": "en_clean", "seconds": 180},
+     "source": {"url": "https://archive.org/download/giftofmagi/gift_of_the_magi_henry_blb.mp3", "sha256": "63c035b3b8e24aca131364695ae7e57c9efed1396af142420183c727f8a08964", "page": "https://librivox.org/the-gift-of-the-magi-by-o-henry/", "licence": "LibriVox recording, public domain (archive.org licenseurl creativecommons.org/licenses/publicdomain/)"},
+     "excerpt": {"start_ms": 22000, "duration_ms": 180000},
+     "reference_wav_sha256": "306eb4ec31cb826d895538de6972ab3e622de9a95b4057839679ccc10db8cad8",
+     "note": "180 s of English speech, sizing: \"The Gift of the Magi\" by O. Henry, read by Betsie Bush (LibriVox, 2005), cut at 22.0 s to 202.0 s and resampled to 16 kHz mono; see spec/conformance/fixtures/FIXTURES.md. An indicative run that cannot fetch it repeats en_clean to 180 s (labelled synthetic); a published run refuses that"},
+    {"name": "it_30s", "file": "it_30s.wav", "where": "pinned", "language": null,
+     "source": {"url": "https://archive.org/download/novelle_per_un_anno_vol_13_candelora_1503_librivox/novelle_per_un_anno_vol_13_candelora_00_pirandello_128kb.mp3", "sha256": "9b7e254657de3c5dd05ccebc6991c13b648c91947e38f6a49a1d41996f39e588", "page": "https://librivox.org/novelle-per-un-anno-vol-13-candelora-by-luigi-pirandello/", "licence": "LibriVox recording, public domain (archive.org licenseurl creativecommons.org/publicdomain/mark/1.0/)"},
+     "excerpt": {"start_ms": 28600, "duration_ms": 30000},
+     "reference_wav_sha256": "4070aeb752d7fabdb99329a76a524df79aa523dcea17e444465e385070b26818",
+     "note": "30 s of Italian speech with no language set, the cost of detection: Pirandello's \"Avvertenza\" to Novelle per un anno, read by Filippo Gioachin (LibriVox, 2015), cut at 28.6 s to 58.6 s and resampled to 16 kHz mono; see spec/conformance/fixtures/FIXTURES.md"},
     {"name": "en_long_3m_mp3", "file": "en_long_3m.mp3", "where": "derived", "from": "en_long_3m", "language": "en", "note": "en_long_3m encoded to MP3 (128 kbit/s, libmp3lame) for the built-in decoder's cost; the external decoder is never measured"}
   ],
   "threads": ["default", "all"],

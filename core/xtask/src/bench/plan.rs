@@ -6,10 +6,39 @@ use serde_json::Value;
 pub enum Where {
     /// A file `cargo xtask core fetch` puts in the fixtures cache.
     Fetched,
-    /// A file the maintainer supplies in `<cache>/bench-fixtures/`.
-    Supplied,
+    /// Real audio cut from a pinned public recording: fetched, verified by the source's SHA-256
+    /// and cut to exact samples (`fixtures::resolve`).
+    Pinned(Pinned),
     /// Built from another fixture (the MP3 copy).
     Derived(String),
+}
+
+/// A public recording a fixture is cut from (#48 follow-up): where it is, which bytes it must
+/// be, under what licence, and which stretch of it the fixture is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pinned {
+    pub url: String,
+    /// SHA-256 of the downloaded file: the anchor. It is checked before every cut.
+    pub sha256: String,
+    /// The page that describes the recording (reader, licence declaration).
+    pub page: String,
+    /// The licence declaration, short; the evidence is in `FIXTURES.md`.
+    pub licence: String,
+    /// The cut, in milliseconds of the recording at 16 kHz (whole samples).
+    pub start_ms: u32,
+    pub duration_ms: u32,
+    /// SHA-256 of the 16 kHz mono WAV that ffmpeg 6.1.1 (the version CI pins) cuts from it.
+    /// Another ffmpeg may differ in bytes; a difference is recorded, never an error.
+    pub reference_wav_sha256: Option<String>,
+}
+
+impl Pinned {
+    pub fn start_sample(&self) -> u64 {
+        self.start_ms as u64 * 16
+    }
+    pub fn end_sample(&self) -> u64 {
+        self.start_sample() + self.duration_ms as u64 * 16
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -18,8 +47,8 @@ pub struct Fixture {
     pub file: String,
     pub origin: Where,
     pub language: Option<String>,
-    /// An indicative run may build a missing supplied fixture by repeating another one, for
-    /// this many seconds. The result is labelled synthetic, and a published run refuses it.
+    /// An indicative run may build a fixture it cannot fetch by repeating another one, for this
+    /// many seconds. The result is labelled synthetic, and a published run refuses it.
     pub fallback: Option<(String, u32)>,
     pub note: String,
 }
@@ -56,6 +85,57 @@ fn strings(v: &Value, what: &str) -> Result<Vec<String>, String> {
         .collect()
 }
 
+fn pinned(f: &Value, name: &str) -> Result<Pinned, String> {
+    let text = |path: &Value, k: &str| {
+        path[k]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(String::from)
+            .ok_or(format!("plan: pinned fixture {name} has no {k}"))
+    };
+    let num = |k: &str| {
+        f["excerpt"][k]
+            .as_u64()
+            .filter(|n| *n > 0 && *n <= u32::MAX as u64)
+            .map(|n| n as u32)
+            .ok_or(format!(
+                "plan: pinned fixture {name}: excerpt.{k} is not a positive number"
+            ))
+    };
+    let src = &f["source"];
+    let is_sha =
+        |s: &str| s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    let p = Pinned {
+        url: text(src, "url")?,
+        sha256: text(src, "sha256")?,
+        page: text(src, "page")?,
+        licence: text(src, "licence")?,
+        start_ms: f["excerpt"]["start_ms"]
+            .as_u64()
+            .map(|n| n as u32)
+            .ok_or(format!(
+                "plan: pinned fixture {name}: excerpt.start_ms is not a number"
+            ))?,
+        duration_ms: num("duration_ms")?,
+        reference_wav_sha256: f["reference_wav_sha256"].as_str().map(String::from),
+    };
+    if !p.url.starts_with("https://") {
+        return Err(format!(
+            "plan: pinned fixture {name}: the source URL is not https"
+        ));
+    }
+    if !is_sha(&p.sha256)
+        || p.reference_wav_sha256
+            .as_deref()
+            .is_some_and(|s| !is_sha(s))
+    {
+        return Err(format!(
+            "plan: pinned fixture {name}: a SHA-256 is not 64 lowercase hex digits"
+        ));
+    }
+    Ok(p)
+}
+
 /// Parses the plan, checking every model against the registry's IDs.
 pub fn parse(text: &str, registry_ids: &[String]) -> Result<Plan, String> {
     let v: Value = serde_json::from_str(text).map_err(|e| format!("plan: {e}"))?;
@@ -74,7 +154,7 @@ pub fn parse(text: &str, registry_ids: &[String]) -> Result<Plan, String> {
                 .to_string();
             let origin = match f["where"].as_str() {
                 Some("fetched") => Where::Fetched,
-                Some("supplied") => Where::Supplied,
+                Some("pinned") => Where::Pinned(pinned(f, &name)?),
                 Some("derived") => Where::Derived(
                     f["from"]
                         .as_str()
@@ -223,6 +303,19 @@ mod tests {
             p.fixtures[2].language, None,
             "it_30s has no language set: the cost of detection"
         );
+        // The two recordings are pinned public audio, with the exact length the plan names.
+        for (i, ms) in [(1, 180_000), (2, 30_000)] {
+            let Where::Pinned(pin) = &p.fixtures[i].origin else {
+                panic!("{} is not pinned", p.fixtures[i].name)
+            };
+            assert_eq!(pin.duration_ms, ms);
+            assert!(
+                pin.url.starts_with("https://archive.org/download/"),
+                "{}",
+                pin.url
+            );
+            assert_eq!(pin.end_sample() - pin.start_sample(), ms as u64 * 16);
+        }
         assert_eq!(
             p.adapters,
             ["library", "ffi", "process", "whisper-cli"],
@@ -230,6 +323,47 @@ mod tests {
         );
         assert_eq!(p.queue.models, ["base", "large-v3-turbo"]);
         assert_eq!(p.queue.workers, [1, 2, 4]);
+    }
+
+    fn with_pinned(edit: impl Fn(&mut Value)) -> String {
+        let mut v: Value = serde_json::from_str(PLAN).unwrap();
+        edit(&mut v["fixtures"][2]);
+        v.to_string()
+    }
+
+    #[test]
+    fn a_pinned_fixture_must_name_an_https_source_a_hash_a_licence_and_a_cut() {
+        for (what, edit) in [
+            (
+                "url",
+                Box::new(|f: &mut Value| f["source"]["url"] = "http://x/y.mp3".into())
+                    as Box<dyn Fn(&mut Value)>,
+            ),
+            ("sha", Box::new(|f| f["source"]["sha256"] = "XYZ".into())),
+            (
+                "licence",
+                Box::new(|f| {
+                    f["source"].as_object_mut().unwrap().remove("licence");
+                }),
+            ),
+            (
+                "page",
+                Box::new(|f| {
+                    f["source"].as_object_mut().unwrap().remove("page");
+                }),
+            ),
+            ("cut", Box::new(|f| f["excerpt"]["duration_ms"] = 0.into())),
+            (
+                "start",
+                Box::new(|f| {
+                    f["excerpt"].as_object_mut().unwrap().remove("start_ms");
+                }),
+            ),
+        ] {
+            let bad = with_pinned(&*edit);
+            let e = parse(&bad, &registry()).unwrap_err();
+            assert!(e.contains("it_30s"), "{what}: {e}");
+        }
     }
 
     #[test]
