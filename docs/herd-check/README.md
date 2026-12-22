@@ -53,6 +53,14 @@ Replace it by the case the report shows. `<…>` comes from the report (Herd and
 
 *A tier decision to make.* The glossary defines **supported** as "built and checked by CI on every release", and Herd cannot be run in CI, so a manual run fits **unverified** (the row now says what was seen, which is more than "presumably"). #52's Done-when allows "supported", but that needs the maintainer to widen the definition of **support tier** in `CONTEXT.md` (and say so in an ADR amendment or the matrix intro) to admit a manual check, with a date and a version. Do not mark it supported without that.
 
+If the maintainer accepts a dated manual check as meeting the definition, the row is instead:
+
+```
+| Laravel Herd (CLI) | ✅ default under `auto` | ✅ | Supported (checked by hand on Herd <v>, PHP <v>, macOS <v>, <date>; re-checked at each core minor) |
+```
+
+and the glossary change goes in the same commit.
+
 **B. FFI fails, process passes** (the report's FFI row shows the category and message, typically `adapter_unavailable`; `auto` chose `process`).
 
 ```

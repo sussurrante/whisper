@@ -62,6 +62,10 @@ case $1 in
     eval "mode=\${FAKE_$(echo "$adapter" | tr a-z A-Z):-pass}"
     used=$adapter
     [ "$adapter" = auto ] && used=${FAKE_AUTO_USED:-ffi}
+    if [ "$mode" = broken ]; then
+      echo "PHP Fatal error: fake" >&2
+      exit 2
+    fi
     if [ "$mode" = pass ]; then
       echo "{\"requested\":\"$adapter\",\"ok\":true}"
       echo "RESULT requested=$adapter used=$used ok=yes match=yes category=-"
@@ -85,7 +89,8 @@ chmod +x "$t/bin/herd" "$t/bin/codesign" "$HOME/Library/Application Support/Herd
 # a CI artefact stand-in for --core-dir
 cat > "$t/core/xtask" <<'SH'
 #!/bin/sh
-echo "xtask $*" >> "$CALLS"
+echo "xtask $* cwd=$(pwd)" >> "$CALLS"
+[ -f spec/registry.json ] || { echo "no spec/registry.json above the current directory" >&2; exit 1; }
 if [ "$1 $2" = "release dev-release" ]; then
   while [ $# -gt 0 ]; do [ "$1" = --out ] && out=$2; shift; done
   mkdir -p "$out"; echo "pin=$out/core-pin.json"
@@ -149,6 +154,26 @@ FAKE_INSTALL=fail run noinstall
 has "$t/noinstall.md" 'Outcome row: E:' "outcome E"
 has "$t/noinstall.md" 'core_verification_failed' "the install error is in the report"
 lacks "$CALLS" 'probe.php' "no probe ran after a failed install"
+
+echo "== the probe itself breaks (exit 2, no RESULT line): incomplete, never a verdict on Herd"
+FAKE_FFI=broken FAKE_PROCESS=broken run broken
+has "$t/broken.md" 'Outcome row: E: .*no result for: ffi\(exit 2\) process\(exit 2\)' "outcome E, not D"
+lacks "$t/broken.md" 'Outcome row: [BCD]' "no adapter verdict from a broken probe"
+FAKE_FFI=broken run onebroken
+has "$t/onebroken.md" 'Outcome row: E:' "one broken probe is E, not B"
+
+echo "== a composer that exits 0 and installs nothing"
+mkdir "$t/nocomposer"
+printf '#!/bin/sh\necho wrapper script\n' > "$t/nocomposer/composer"; chmod +x "$t/nocomposer/composer"
+rm -rf "$t/emptysdk"; mkdir -p "$t/emptysdk/src" "$t/emptysdk/bin" "$t/emptysdk/resources"; echo '{}' > "$t/emptysdk/composer.json"; echo '{}' > "$t/emptysdk/resources/core-pin.json"
+HERD_CHECK_SDK=$t/emptysdk PATH="$t/nocomposer:$PATH" run nocomp
+has "$t/nocomp.md" 'composer did not produce vendor/autoload.php' "a silent composer is caught"
+has "$t/nocomp.md" 'Outcome row: E:' "outcome E when the SDK cannot be prepared"
+
+echo "== run from outside the checkout (xtask finds the root from its cwd)"
+( cd "$t" && : > "$CALLS" && bash "$script" --wav "$t/jfk.wav" --out "$t/outside.md" --core-dir "$t/core" > /dev/null 2>&1 )
+has "$CALLS" "cwd=$repo\$" "xtask ran inside the checkout"
+has "$t/outside.md" 'Outcome row: A' "pre-release run from another directory works"
 
 echo "== no fixture"
 bash "$script" --wav "$t/missing.wav" --out "$t/nowav.md" > /dev/null 2>&1

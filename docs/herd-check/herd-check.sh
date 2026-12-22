@@ -150,7 +150,10 @@ say ""
 composer_install() {
   local c
   c=$(command -v composer) || { echo "composer is not on PATH"; return 1; }
-  (cd "$work/sdk" && { "$php" "$c" install --no-dev --no-interaction --quiet || "$c" install --no-dev --no-interaction --quiet; })
+  # Herd's PHP runs a phar composer; a composer that is a wrapper script is run directly instead.
+  (cd "$work/sdk" && "$php" "$c" install --no-dev --no-interaction --quiet)
+  [ -f "$work/sdk/vendor/autoload.php" ] && return 0
+  (cd "$work/sdk" && "$c" install --no-dev --no-interaction --quiet)
 }
 prepare_sdk() {
   if [ "$dry" = 1 ]; then
@@ -162,24 +165,27 @@ prepare_sdk() {
     [ -d "$sdk/resources" ] && cp -R "$sdk/resources" "$work/sdk/"
     sdk=$work/sdk
     capture "composer install --no-dev   (in a temporary copy of php/)" composer_install
-    [ "$last_rc" = 0 ] || return 1
+    # A composer that is a wrapper script rather than a phar can exit 0 without installing.
+    [ "$last_rc" = 0 ] && [ -f "$work/sdk/vendor/autoload.php" ] || { say "composer did not produce vendor/autoload.php."; return 1; }
   fi
 }
 if ! prepare_sdk; then
   say "The SDK could not be prepared."
+  install_ok="sdk-not-prepared"
 else
   prep_ok=yes
   if [ "$mode" = pre-release ]; then
     if [ "$dry" = 0 ]; then
-      for f in sussurrante-whisper xtask mirror libsussurrante_whisper.dylib; do
+      for f in sussurrante-whisper xtask mirror; do
         [ -f "$core_dir/$f" ] || die "--core-dir $core_dir has no $f"
       done
+      [ -f "$core_dir/libsussurrante_whisper.dylib" ] || [ -f "$core_dir/libsussurrante_whisper.so" ] || die "--core-dir $core_dir has no libsussurrante_whisper.dylib"
       chmod +x "$core_dir/sussurrante-whisper" "$core_dir/xtask" "$core_dir/mirror"
     fi
     fetch() { (cd "$repo" && "$core_dir/xtask" core fetch); }
     capture "xtask core fetch   (the model and the fixture, into the tooling cache)" fetch
     [ "$last_rc" = 0 ] || prep_ok=no
-    devrel() { "$core_dir/xtask" release dev-release --lib-dir "$core_dir" --out "$work/release"; }
+    devrel() { (cd "$repo" && "$core_dir/xtask" release dev-release --lib-dir "$core_dir" --out "$work/release"); }
     capture "xtask release dev-release   (a scratch release of this build: never published)" devrel
     [ "$last_rc" = 0 ] || prep_ok=no
     pin=$(sed -n 's/^pin=//p' "$last_out" | head -n 1)
@@ -210,7 +216,9 @@ else
   if [ "$prep_ok" = yes ]; then
     install_cli() { "$php" "$sdk/bin/sussurrante-whisper" install --cache-root="$cache" --model="$model"; }
     capture "sussurrante-whisper install --model=$model   (into the scratch cache root)" install_cli
-    [ "$last_rc" = 0 ] && install_ok=yes
+    [ "$last_rc" = 0 ] && install_ok=yes || install_ok=install-failed
+  else
+    install_ok=prerequisites-failed
   fi
 fi
 [ "$dry" = 1 ] && install_ok=dry
@@ -235,6 +243,7 @@ say ""
 res_ffi=-
 res_process=-
 res_auto=-
+no_result=
 if [ "$install_ok" = yes ] && [ ! -f "$wav" ]; then
   say "The fixture \`$wav\` does not exist (pass --wav, or run \`cargo xtask core fetch\`)."
   install_ok=no-fixture
@@ -244,7 +253,8 @@ for adapter in ffi process auto; do
     probe() { "$php" "$here/probe.php" "$sdk" "$adapter" "$wav" "$model" "$cache"; }
     capture "php docs/herd-check/probe.php <sdk> $adapter <fixture> $model <cache>" probe
     line=$(grep '^RESULT ' "$last_out" | tail -n 1)
-    [ -n "$line" ] || line="RESULT requested=$adapter used=- ok=no match=no category=no-result(exit-$last_rc)"
+    # No RESULT line means the probe itself broke (exit 2, a PHP fatal), which says nothing about Herd.
+    [ -n "$line" ] || { line="NORESULT requested=$adapter exit=$last_rc"; no_result="$no_result $adapter(exit $last_rc)"; }
     [ "$dry" = 1 ] && line=-
     case $adapter in ffi) res_ffi=$line ;; process) res_process=$line ;; auto) res_auto=$line ;; esac
   else
@@ -258,6 +268,7 @@ passed() { [ "$(field "$1" ok)" = yes ] && [ "$(field "$1" match)" = yes ]; }
 verdict() { # verdict LINE -> "PASS (used X)" | "FAIL (category)" | "not run"
   case $1 in
     -) echo "not run" ;;
+    NORESULT*) echo "no result: the probe itself failed (see its output above)" ;;
     *) if passed "$1"; then echo "PASS (ran under: $(field "$1" used))"; else echo "FAIL ($(field "$1" category); ok=$(field "$1" ok), fixture sentence read=$(field "$1" match))"; fi ;;
   esac
 }
@@ -281,6 +292,8 @@ if [ "$dry" = 1 ]; then
   outcome="(dry run: nothing was run)"
 elif [ "$install_ok" != yes ]; then
   outcome="E: the check could not complete ($install_ok); nothing about Herd is settled"
+elif [ -n "$no_result" ]; then
+  outcome="E: the check could not complete (the probe produced no result for:$no_result); nothing about Herd is settled"
 elif passed "$res_ffi" && passed "$res_process"; then
   outcome="A: both adapters work"
 elif passed "$res_process"; then
