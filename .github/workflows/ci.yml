@@ -470,6 +470,48 @@ jobs:
           name: openmp-blocktime
           path: blocktime*.txt
 
+  # The benchmark's smoke run (#48, #22 Q5): the tool runs end to end (tiny, en_clean, 2 repeats, all
+  # four adapters) and its output is kept as an artifact. CI runners are noisy: every number
+  # in it is INDICATIVE, never published, and nothing gates on it. Linux x86-64 only: the arm64 and
+  # macOS legs are too slow for a smoke test. Published figures come from the maintainer's named,
+  # idle hardware (bench/README.md).
+  bench-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          extensions: ffi
+          ini-values: ffi.enable=1
+          tools: composer
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+        working-directory: php
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sussurrante-whisper/engine
+          key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/sussurrante-whisper/libomp
+          key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/models
+            ~/.cache/sussurrante-whisper/fixtures
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - run: cargo xtask core fetch --model tiny
+      - run: cargo xtask bench --quick --out bench-smoke
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bench-smoke-indicative
+          path: bench-smoke/
+          if-no-files-found: warn
+
   kv-cache:
     runs-on: ubuntu-24.04
     timeout-minutes: 90

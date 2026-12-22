@@ -1,3 +1,107 @@
 # bench/
 
-The benchmark harness, specified by [#22](https://github.com/sussurrante/whisper/issues/22) and [ADR 0010](../docs/adr/0010-beam5-decoding-profile-pinned-explicitly.md). Empty until its build ticket lands.
+The benchmark: how much **Package overhead** each language package and adapter add on top of the Native core, and sizing (real-time factor, load time, peak RSS, queue throughput) per model and target. Method: [#22](https://github.com/sussurrante/whisper/issues/22); tool: [#48](https://github.com/sussurrante/whisper/issues/48). It is a project tool, outside the Specification, and never a gate: nothing in conformance or the release pipeline reads it.
+
+Use the glossary's words ([`CONTEXT.md`](../CONTEXT.md)): a **First transcription** loads its model (the load is in its time); a transcription on a **Loaded model** does not. Page-cache coldness is never measured: model files are read from a warm page cache, and the report says so.
+
+## Published figures and indicative output
+
+| | Indicative | Published |
+|---|---|---|
+| Command | `cargo xtask bench` (any flags) | `cargo xtask bench --publish --machine "<name>"` |
+| Where | any machine, CI included | named, otherwise idle hardware, one per v1 target |
+| Written to | `target/bench/<timestamp>/` (git-ignored) | `bench/results/<core version>/<target>/<date>.{jsonl,md}` |
+| Report banner | **INDICATIVE: not for publication** | none |
+| Repeats | any | median of at least 5, with min and max |
+| May be quoted | never | yes, with its hardware and engine commit |
+
+CI runs `cargo xtask bench --quick` on Linux x86-64 (the `bench-smoke` job) and keeps the output as an artifact. It proves the tool runs. Its numbers are never published.
+
+The README may state only measured figures from `bench/results/`, each with its hardware and engine commit: a sizing table (RTF, load time and RSS per model and target) and one sentence giving the measured Package overhead per adapter against `whisper-cli`. No "fast" and no "faster than".
+
+## What it measures
+
+Package overhead = **host wall time − `core_ms`**, where `core_ms` is the core's own wall time from receiving the call to returning the envelope ([#22](https://github.com/sussurrante/whisper/issues/22) Q6). Under the process adapter it includes process start-up, a real cost of that adapter. `core_ms − (load_ms + decode_ms + inference_ms)` is reported as its own column. Under `ffi` the SDK loads the model itself before it calls the core, so the core sees a loaded model and `core_ms` excludes the load: the report subtracts the SDK's `load_ms` there, so the load is not counted as overhead.
+
+| Per cell (adapter, mode, model, fixture, threads) | |
+|---|---|
+| host wall time, CPU time | from outside each public call |
+| `load_ms`, `decode_ms`, `inference_ms`, `core_ms` | the Diagnostics the core returned |
+| Package overhead | wall − `core_ms` (see above) |
+| RTF | wall ÷ the audio's duration, on a Loaded model |
+| peak RSS | the process that held the model: `ru_maxrss` of the host under `library` and `ffi` (and the host's RSS before the load); of the child (`RUSAGE_CHILDREN`, `wait4` for `whisper-cli`) under `process` |
+| queue throughput | W concurrent PHP workers × T threads, W × T = available cores (1×C, 2×C/2, 4×C/4; a shape that does not divide is dropped), `en_long_3m`, `base` and `large-v3-turbo`: audio hours transcribed per wall-clock hour over the window in which the workers ran together |
+
+The plan ([`plan.json`](plan.json)): models `tiny`, `base`, `small`, `large-v3-turbo`, `large-v3-turbo-q5_0`; fixtures `en_clean` (11 s, language forced), `en_long_3m` (180 s, forced), `it_30s` (no language set: the cost of detection) and an MP3 copy of `en_long_3m` (the built-in decoder; the external decoder is never measured); threads `min(4, available cores)` and all available cores; adapters `library`, `ffi`, `process` and `whisper-cli`. bucky and whisper-rs are not benchmarked.
+
+**The baseline** is the engine's own `whisper-cli`, built from the same engine commit (`core/whisper-sys/engine.pin`), out of tree in `~/.cache/sussurrante-whisper/bench/`, with the ISA flags of the core's own build and the same pinned libomp, run as [ADR 0010](../docs/adr/0010-beam5-decoding-profile-pinned-explicitly.md) says: `-m <model> -f <audio> -t <threads> -l <lang|auto> -ng -fa -oj -np`, no decoding flag (its beam-5 default is the core's Decoding profile). Every record keeps the transcript text, and the report flags any cell where the adapters (the baseline included) produced different text, ignoring case and punctuation: a comparison of different decodings is not like for like, and such a run is not publishable.
+
+How a cell is timed:
+
+- one process serves one model and one adapter, because `ru_maxrss` is a process-lifetime maximum;
+- First transcription: `repeats` times, the model is released (or the process exec'd) and loaded again inside the timed call;
+- Loaded model: one discarded call first (a model's first call rebuilds the beam-5 key-value cache and never shrinks it, ADR 0010), then `repeats` timed calls;
+- the process adapter and `whisper-cli` load the model on every call, so every one of their calls is a First transcription; one discarded call first primes the binary and the model file in the page cache.
+
+## Run it (indicative)
+
+```sh
+cargo xtask core fetch --model tiny      # engine, base model, jfk.wav, and the models you ask for
+(cd php && composer install)
+PHP=/usr/bin/php cargo xtask bench --quick
+```
+
+`PHP` must name a binary with ext-ffi for the `ffi` adapter (without it the adapter is skipped and listed under "Not measured"). Other cuts: `--model base --fixture en_clean --adapter ffi --repeats 3`, `--no-queue`, `--out <dir>`. The first run builds the core in release and `whisper-cli` (a few minutes); `cargo xtask bench --help` lists the flags. Fixtures or adapters that cannot be measured are reported under "Not measured", never silently dropped.
+
+## Maintainer runbook: a published run
+
+Published figures are the maintainer's: an agent never runs, signs off or commits them. One machine per v1 target (`linux-x86_64-v3`, `linux-arm64-v8.2`, `macos-arm64`); a target without one has no published numbers.
+
+1. **Pick and name the hardware.** The name goes into every record and the report, so make it checkable: the machine and its CPU, e.g. `Hetzner AX42 (AMD Ryzen 7 PRO 8700GE)` or `MacBook Pro 14 (M3 Pro)`. The tool also records the CPU model, cores, the affinity mask, OS and kernel, the load average before the run, the host runtimes, the core version, the engine commit and every fixture's SHA-256 and provenance.
+2. **Get the machine idle.** Nothing else running (no builds, no browser, no sync client, no CI runner, no desktop on a server); on a laptop, AC power and no thermal throttling; Linux: governor `performance`. The tool refuses to start when the one-minute load average is above 0.5 (check with `uptime` after a few minutes of quiet). To measure a smaller machine, pin it and the pin is recorded (and available cores follow it): `taskset -c 0-7 cargo xtask bench --publish ...` (not on macOS).
+3. **Fetch what the plan needs:**
+   ```sh
+   cargo xtask core fetch --model tiny --model small --model large-v3-turbo --model large-v3-turbo-q5_0   # base is always fetched
+   (cd php && composer install)
+   ```
+   ffmpeg must be installed (it encodes the MP3 copy; the version is not recorded, and the external decoder is never measured).
+4. **Supply the two recordings** the plan names and the repository does not hold ([FIXTURES.md](../spec/conformance/fixtures/FIXTURES.md) lists the licence question): put 16 kHz mono 16-bit WAVs in `~/.cache/sussurrante-whisper/bench-fixtures/` as `en_long_3m.wav` (about 180 s of English speech) and `it_30s.wav` (about 30 s of Italian speech). They must be audio you may use and describe; their SHA-256s go into the results. A published run refuses a missing fixture, and refuses the synthetic stand-in an indicative run builds (`en_clean` repeated to 180 s).
+5. **Run it, unattended** (several hours: five models, three in-process adapters, the baseline, two thread counts and the queue shapes, each five times):
+   ```sh
+   PHP=/usr/bin/php cargo xtask bench --publish --machine "<name>"
+   ```
+   `--publish` refuses `--quick`, `--model`, `--fixture`, `--adapter`, `--no-queue`, fewer than 5 repeats, a missing machine name, CI, and a busy machine; it needs ext-ffi. It writes `bench/results/<core version>/<target>/<date>.jsonl` and `.md` only if the records pass every check (named hardware, not indicative, at least 5 repeats per cell, one engine commit, core version, target and machine across all records, a `whisper-cli` baseline, no text disagreement, no synthetic fixture), and never overwrites an earlier run.
+6. **Read the report before committing.** No INDICATIVE banner, no "Text disagreement" line, nothing under "Not measured", the machine and the engine commit as expected. Regressions are judged by eye against the previous published run on the same machine: there is no automatic threshold.
+7. **Commit the pair** on a branch, nothing else with it:
+   ```sh
+   git add bench/results/<core version>/<target>/<date>.jsonl bench/results/<core version>/<target>/<date>.md
+   git commit -m "Publish benchmark figures: <name>, <target>, core <version> (#48)"
+   ```
+   Then tick the second Done-when box of [#48](https://github.com/sussurrante/whisper/issues/48) and, once every target you will publish is in, hand the files to the documentation ticket ([#49](https://github.com/sussurrante/whisper/issues/49)), which quotes them.
+
+## Files
+
+| Path | What |
+|---|---|
+| `plan.json` | the models, fixtures, thread settings, adapters and queue shapes of a published run |
+| `src/`, `tests/` | the summariser (`bench` crate): reads records, groups them, computes median/min/max, Package overhead, RTF, throughput, the publishability checks, renders Markdown. Also `cli_baseline`, the `whisper-cli` runner. Engine-free. It is not the conformance comparator |
+| `../core/reference-driver/src/bench.rs` | `reference_driver --bench`: the library adapter |
+| `../php/tests/conformance/bench.php` | `driver.php --bench`: the `ffi` and `process` adapters, and queue workers |
+| `../core/xtask/src/bench/` | `cargo xtask bench`: the plan, the fixtures, the host's facts, building `whisper-cli`, running everything, publishing |
+| `results/` | published runs only (empty until the maintainer commits one) |
+
+A bench mode is not a conformance run: every driver refuses `--bench` together with a conformance flag (`--bless`, `--seal`, `--check`, `--cases`, ...) and writes no golden.
+
+## Records
+
+One JSON object per timed call (JSONL): `package`, `adapter`, `mode` (`first` or `loaded`), `model`, `model_sha256`, `fixture`, `fixture_sha256`, `duration_ms`, `threads` (asked for; the effective count is in `diag.threads`), `repeat`, `wall_ms`, `cpu_ms`, `peak_rss_kb`, `rss_before_load_kb`, `start_unix_ms`, `end_unix_ms`, `diag` (the core's Diagnostics; null for `whisper-cli`), `text`, `queue` (`workers`, `worker`) for queue workers, and `host`: `machine`, `indicative`, `ci`, `cpu_model`, `os`, `kernel`, `cores`, `affinity_cores`, `load1_before`, `runtime`, `target`, `core_version`, `engine_commit`, `fixtures`, `skipped`.
+
+## Decisions #48 took where #22 was silent
+
+- **Idle** is a one-minute load average of at most 0.5 before the run ([`IDLE_LOAD1_MAX`](src/publish.rs)); it is read once, at the start.
+- **Peak RSS** of a model is the largest `ru_maxrss` over all its jobs (the longest fixture, the most threads), in one process per model and adapter.
+- **Discarded calls**: one per Loaded-model job, one per process/baseline job (above).
+- **`en_long_3m` and `it_30s`** are supplied by the maintainer; the record names no source for them. An indicative run stands in for `en_long_3m` by repeating `en_clean`, labelled synthetic, and skips `it_30s`.
+- **Under `ffi` the SDK's load is not Package overhead** (above).
+- **The baseline's OpenMP** is the core's pinned libomp, found in the core's own release build output, so the baseline and the core run the same runtime. On macOS the baseline's build follows `build.rs`'s hand-passed flags and has not been run there yet.
+- **`core_ms` is whole milliseconds**, so Package overhead has a resolution of about 1 ms; the report says so.
