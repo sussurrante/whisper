@@ -61,7 +61,7 @@ In-request use under FPM is meant for small models and short audio only. Queue w
 | `sussurrante-whisper` (*planned*: a placeholder until its ticket) | MSRV 1.89, on the three targets | Not built yet. Intended: Supported (CI on all three targets, plus a GCC 8 link in `almalinux:8`) |
 | `SUSSURRANTE_WHISPER_LIB_PATH` pointing at an archive built with the published build script | — | Unverified |
 
-Two static copies of libomp in one process abort with `OMP: Error #15`. The workaround is documented in the crate's README.
+Two static copies of libomp in one process abort with `OMP: Error #15`. The workaround will be documented in the crate's README (a placeholder today).
 
 ## Go module (deferred)
 

@@ -7,7 +7,7 @@ Standard library only. Exits non-zero and prints every failure. What it checks:
 - a relative link in the root README, CONTRIBUTING.md and docs/*.md resolves;
 - no comparison wording the project cannot back (#22 Q12) and no cross-language identity claim;
 - a mention of Package overhead links bench/README.md, where its published figure will be;
-- the per-model figures in docs/operations.md equal docs/measurements/37's (the figures are quoted, never retyped).
+- the per-model RSS and KV-cache tables in docs/operations.md equal docs/measurements/37's (the figures are quoted, never retyped).
 """
 import pathlib
 import re
@@ -83,15 +83,15 @@ def check_docs(root):
 
     ops, measured = read("docs/operations.md"), read("docs/measurements/37/README.md")
     if ops is not None and measured is not None:
-        ref = table(measured, "RSS after first call")
-        quoted = table(ops, "RSS after first call")
-        for model, cells in quoted.items():
-            if model not in ref:
-                failures.append(f"docs/operations.md: model {model} is quoted but docs/measurements/37 has no figure for it")
-                continue
-            for col, value in cells.items():
-                if col in ref[model] and value != ref[model][col]:
-                    failures.append(f"docs/operations.md: {model} {col} is {value}, docs/measurements/37 says {ref[model][col]}")
+        for word in ("RSS after first call", "self at load"):
+            ref = table(measured, word)
+            for model, cells in table(ops, word).items():
+                if model not in ref:
+                    failures.append(f"docs/operations.md: model {model} is quoted but docs/measurements/37 has no figure for it")
+                    continue
+                for col, value in cells.items():
+                    if col in ref[model] and value != ref[model][col]:
+                        failures.append(f"docs/operations.md: {model} {col} is {value}, docs/measurements/37 says {ref[model][col]}")
     return failures
 
 

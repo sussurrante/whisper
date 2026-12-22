@@ -49,3 +49,5 @@ docs/planning/prototypes/**/manylinux-out/
 !spec/conformance/fixtures/truncated.mp3
 !spec/conformance/fixtures/mp3_named_wav.wav
 *.whl
+
+__pycache__/

@@ -16,7 +16,7 @@ Thank you for helping. Start with [`CONTEXT.md`](CONTEXT.md), the glossary: issu
 
 ### 1. PHP, Laravel (and later Go): no Rust toolchain needed
 
-The PHP packages install the pinned, released Native core; you do not build it.
+The PHP packages install the pinned, released Native core; you do not build it. That is the intent: **until the first core release exists** (none does yet), the `native` suite needs a locally built core, `cargo build -p sussurrante-whisper-cdylib`, plus `cargo xtask core fetch`.
 
 ```sh
 cd php          # or laravel

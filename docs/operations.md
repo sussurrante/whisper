@@ -4,7 +4,7 @@ Sizing and running Whisper workers in production: the PHP SDK and the Laravel pr
 
 **Where the figures come from.**
 
-- **#37 measurements** ([`docs/measurements/37`](measurements/37/README.md)): the `kv-cache` CI job of run 50568124961, a GitHub Actions 4-vCPU Linux x86-64 runner (the CPU model is not recorded for this job), engine whisper.cpp v1.9.6 (`96ec4d98`), the beam-5 Decoding profile ([ADR 0010](adr/0010-beam5-decoding-profile-pinned-explicitly.md)), an 11 s clip, 4 threads, one sample per model. `MB` is 1024² bytes.
+- **#37 measurements** ([`docs/measurements/37`](measurements/37/README.md)): the `kv-cache` CI job of run 50568124961, a GitHub Actions 4-vCPU Linux x86-64 runner (the CPU model is not recorded for this job), engine whisper.cpp v1.9.6 (`96ec4d98`), the beam-5 Decoding profile ([ADR 0010](adr/0010-beam5-decoding-profile-pinned-explicitly.md)), an 11 s clip, 4 threads, one sample per model. The RSS columns are the process's resident set read from `/proc` in kB and shown in MiB (1024² bytes); the cache sizes are as the engine logs them, in 10⁶-byte MB.
 - **Package overhead, real-time factor, load time and queue throughput** come from the benchmark's published run, which the maintainer has not made yet ([`bench/README.md`](../bench/README.md)). Until then this guide has no figure for them, and the benchmark's indicative output is never quoted.
 
 ## Worker sizing
@@ -24,7 +24,7 @@ Those are the six unquantised models that were measured. **Quantised models** (i
 
 The first call is the one that grows. Beam-5 decoding allocates its self-attention key-value cache at 7x the size the engine logs at load (5 decoders plus 2, as in `whisper_full_with_state`); the load-time cache is freed and the second call allocates none. The measured allocations:
 
-| model | self-attention cache at load (1x) MB | after the first call (7x) MB | cross-attention MB |
+| model | self at load (1x) MB | self after first call (7x) MB | cross MB |
 |---|---|---|---|
 | tiny | 3.15 | 22.02 | 9.44 |
 | base | 6.29 | 44.04 | 18.87 |
@@ -43,7 +43,7 @@ The process adapter loads the model in every job's own process, so a job's resid
 
 **Available cores** are the cores a process may use after its affinity mask and container CPU quota; on macOS, the performance cores. Without a `threads` setting a transcription uses `min(4, available cores)`. An explicit `threads` above the available cores is honoured and adds the `threads_exceed_available_cores` warning to the Diagnostics.
 
-Keep **threads × workers within the available cores of the host**, counting every worker that transcribes at once. Oversubscribing is the slow case ([ADR 0004](adr/0004-openmp-on-in-native-core.md)). Its size is not settled by the measurements: with 4 processes of 4 threads on 4 pinned cores, an OpenMP blocktime of 0 against the 200 ms default took a median 5.7 s against 7.4 s per call locally (3 rounds, a 22-core hybrid Intel machine, 200 ms ranged from 2.2 s to 10.7 s), and 9.0 s against 8.2 s in CI (5 rounds, a 4-vCPU AMD EPYC 7763 runner); both at whisper.cpp v1.9.6, both noisy ([#37](measurements/37/README.md)). Read no gain or loss into that; do not oversubscribe.
+Keep **threads × workers within the available cores of the host**, counting every worker that transcribes at once. Oversubscribing is the slow case ([ADR 0004](adr/0004-openmp-on-in-native-core.md)). Its size is not settled by the measurements: with 4 processes of 4 threads on 4 pinned cores, an OpenMP blocktime of 0 against the 200 ms default took a median 5.7 s against 7.4 s per call locally (3 rounds, a 22-core hybrid Intel machine, 200 ms ranged from 2.2 s to 10.7 s), and 9.0 s against 8.2 s in CI (5 rounds, a 4-vCPU GitHub Actions runner of the same type as the earlier runs, whose CPU model is not recorded for this run); both at whisper.cpp v1.9.6, both noisy ([#37](measurements/37/README.md)). Read no gain or loss into that; do not oversubscribe.
 
 The OpenMP environment of the host can lower the thread count: `OMP_THREAD_LIMIT`, `KMP_ALL_THREADS`, `KMP_DEVICE_THREAD_LIMIT`, `OMP_DYNAMIC` and `OMP_MAX_ACTIVE_LEVELS` are honoured by the Native core, and the Diagnostics report the effective `threads`. `whisper:doctor` reads them from its own process only; a queue worker may have another environment.
 
@@ -70,7 +70,7 @@ Measured per model. **Only `base` and `large-v3-turbo` have a figure, and neithe
 
 | model | what was measured | hardware and engine |
 |---|---|---|
-| `base` | the gap between polls around the first encoder pass: 669 ms, then 609, 603 and 576 ms in three more runs | Intel Core Ultra 7 155H (22 logical cores), 4 threads, CPU only, other processes running; whisper.cpp v1.9.6 (`96ec4d98`) called directly, 2026-12-22 ([draft](https://github.com/sussurrante/whisper/blob/main/docs/upstream-drafts/whispercpp-abort-inside-encoder.md)) |
+| `base` | the gap between polls around the first encoder pass: 669 ms, then 609, 603 and 576 ms in three more runs | Intel Core Ultra 7 155H (22 logical cores), 4 threads, CPU only, **OpenMP off** (the shipped core runs with OpenMP on), other processes running; whisper.cpp v1.9.6 (`96ec4d98`) called directly, 2026-12-22 ([draft](https://github.com/sussurrante/whisper/blob/main/docs/upstream-drafts/whispercpp-abort-inside-encoder.md)) |
 | `base` | the longest gap between polls: 1.5 to 1.8 s (n=2) | the same CPU, pinned to contended cores, a prototype core, whisper.cpp v1.9.6, 2026-12-19 ([prototype README](planning/prototypes/runtime/README.md)) |
 | `large-v3-turbo` | the longest gap between polls: 37 to 45 s (n=2) | the same as the line above, so pessimistic; the machine was not idle |
 

@@ -86,6 +86,12 @@ class DocsCheck(unittest.TestCase):
         f = self.run_check(self.base(**{"docs/operations.md": extra}))
         self.assertTrue(any("huge" in m for m in f))
 
+    def test_kv_cache_table_must_match_measurement(self):
+        kv = "\n| model | self at load (1x) MB | cross MB |\n|---|---|---|\n| base | 6.29 | 18.87 |\n"
+        files = {"docs/measurements/37/README.md": MEASURED + kv, "docs/operations.md": MEASURED + kv.replace("6.29", "6.30")}
+        f = self.run_check(self.base(**files))
+        self.assertTrue(any("base" in m and "6.30" in m for m in f))
+
 
 if __name__ == "__main__":
     unittest.main()
