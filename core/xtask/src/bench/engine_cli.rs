@@ -85,25 +85,32 @@ pub fn cmake_options(os: &str, arch: &str, libomp_dir: &Path) -> Result<Vec<Stri
     Ok(o)
 }
 
-/// The newest `libomp-build` directory of the core's own release build of `whisper-sys`.
+/// The newest `libomp-build` directory of the core's own release build of `whisper-sys`. Cargo
+/// puts build output at `build/<package>-<hash>/out` or `build/<package>/<hash>/out`, by version.
 pub fn find_libomp(root: &Path) -> Result<PathBuf, String> {
     let build = root.join("target/release/build");
     let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
-    for e in fs::read_dir(&build)
-        .map_err(|e| format!("{}: {e}", build.display()))?
-        .flatten()
-    {
-        if !e
-            .file_name()
-            .to_string_lossy()
-            .starts_with("sussurrante-whisper-sys-")
+    let mut dirs = vec![(build.clone(), 0)];
+    while let Some((dir, depth)) = dirs.pop() {
+        for e in fs::read_dir(&dir)
+            .map_err(|e| format!("{}: {e}", dir.display()))?
+            .flatten()
         {
-            continue;
-        }
-        let dir = e.path().join("out/libomp-build");
-        if let Ok(m) = fs::metadata(dir.join("lib/libomp.a")).and_then(|m| m.modified()) {
-            if best.as_ref().is_none_or(|(t, _)| m > *t) {
-                best = Some((m, dir));
+            let p = e.path();
+            if p.ends_with("libomp-build") {
+                if let Ok(m) = fs::metadata(p.join("lib/libomp.a")).and_then(|m| m.modified()) {
+                    if best.as_ref().is_none_or(|(t, _)| m > *t) {
+                        best = Some((m, p));
+                    }
+                }
+            } else if depth < 3
+                && p.is_dir()
+                && (depth > 0
+                    || e.file_name()
+                        .to_string_lossy()
+                        .starts_with("sussurrante-whisper-sys"))
+            {
+                dirs.push((p, depth + 1));
             }
         }
     }

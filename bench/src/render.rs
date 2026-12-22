@@ -122,7 +122,7 @@ pub fn render(records: &[Record]) -> String {
         .filter(|g| g.package_overhead_ms.is_some() && g.workers.is_none())
         .collect();
     if !overhead.is_empty() {
-        writeln!(s, "## Package overhead\n\nHost wall time − `core_ms`. Under the process adapter it includes process start-up, a real cost of that adapter. The last column is `core_ms − (load + decode + inference)`: JSON parsing, the annotation filter and waiting for the lock, reported on its own.\n").unwrap();
+        writeln!(s, "## Package overhead\n\nHost wall time − `core_ms` (`core_ms` is whole milliseconds, so a figure of 1 ms or less is at the resolution of the measurement). Under the process adapter it includes process start-up, a real cost of that adapter. The last column is `core_ms − (load + decode + inference)`: JSON parsing, the annotation filter and waiting for the lock, reported on its own.\n").unwrap();
         writeln!(s, "| model | fixture | threads | adapter | mode | n | Package overhead ms | core ms not in load/decode/inference |\n|---|---|---|---|---|---|---|---|").unwrap();
         for g in overhead {
             writeln!(
