@@ -10,7 +10,7 @@ Every row has one **support tier** (see [`CONTEXT.md`](../CONTEXT.md)):
 
 ## Targets
 
-The Native core is built for three targets ([ADR 0005](adr/0005-v1-targets.md)). Results are byte-identical within a target **for a given libm**, and may differ across targets: the same Linux binary run on glibc 2.28 and on glibc 2.39 gives other language probabilities, and on arm64 in some fixtures other text (ADR 0005, open finding). The committed goldens are those of glibc 2.39 (Ubuntu 24.04). Core 0.0.0 is unreleased, so this can still change before the first release without a drift report.
+The Native core is built for three targets ([ADR 0005](adr/0005-v1-targets.md)). Results are byte-identical within a target **for a given libm**, and may differ across targets: the same Linux binary run on glibc 2.28 and on glibc 2.39 gives other language probabilities, and on arm64 in some fixtures other text (ADR 0005, decided: this weak promise is v1's; providing our own libm is deferred to a later core minor with a drift report). The committed goldens are those of glibc 2.39 (Ubuntu 24.04).
 
 | Target | ISA baseline (explicit features) | OS floor | Tier |
 |---|---|---|---|
@@ -20,6 +20,7 @@ The Native core is built for three targets ([ADR 0005](adr/0005-v1-targets.md)).
 
 - **Linux distributions:** supported where CI runs: the Ubuntu runner, the official `php` images, and a smoke test of the bare CLI in `almalinux:8`. Other glibc ≥ 2.28 distributions are **unverified**.
 - **macOS versions:** supported on the CI version (`macos-15`; `macos-14`, the ADR's first choice, is no longer offered to this repository's runners). Other versions from 11.0 up are **unverified**.
+- **macOS and `fork`:** a forked child that uses the Native core completes with the parent's Transcript but can run about 7× slower than its parent on an oversubscribed machine (libomp's 200 ms blocktime in the child). Accepted for v1 and documented ([ADR 0004](adr/0004-openmp-on-in-native-core.md)): do not fork after the model has loaded, or set `KMP_BLOCKTIME=0` in the environment of the whole process. Linux is not affected.
 - **arm64 hosts:** Raspberry Pi 5, Graviton 2+, Ampere Altra/One, and Docker Desktop or Sail on Apple Silicon all meet the baseline.
 - **Hosts with no matching target, and CPUs below the baseline,** get a typed error before loading: `platform_unsupported` or `cpu_unsupported`. They never get a loader failure or a SIGILL.
 - **When `/proc/cpuinfo` cannot be read** (open_basedir, a sandbox) the PHP pre-check has nothing to go on and does not guess: the hashed Native core checks the CPU itself, in Rust, before any ggml call, and answers `cpu_unsupported` from `wsp_info` / the model load. There is no fallback to the process adapter.

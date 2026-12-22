@@ -59,7 +59,7 @@ Three clocks apply to a queued transcription, and they must nest:
 
 Set the Timeout a little below the job `timeout`, so the transcription ends with the `timeout` outcome and the job can fail cleanly, rather than the worker being killed mid-call. `whisper:doctor --queue=<name>` warns when `retry_after` is not above the job timeout of a Horizon supervisor.
 
-No per-model transcription times are published yet (they come from the benchmark's published run, [`bench/README.md`](../bench/README.md)), so no job timeout is recommended here. Time your own audio with `php artisan whisper:transcribe FILE -v`, which prints the Diagnostics, and set the job timeout from that with room to spare.
+No per-model transcription times are published yet (they come from the benchmark's published run, [`bench/README.md`](../bench/README.md)), so no job timeout is recommended here. Time your own audio with `php artisan whisper:transcribe FILE -v`, which prints the Diagnostics, and set the job timeout from that with room to spare. `whisper:doctor` prints an info line about this for now; once the figures are published it will warn when a job timeout is short for the model (a minor release).
 
 ### How far a Timeout can overshoot
 
@@ -100,6 +100,6 @@ Pinning `--source-ref` to the release tag matters: a plain `--repo` check also a
 
 ## Known gaps that affect operations
 
-- The **host's libm** can change a Transcript: the same Native core binary gave other language probabilities on glibc 2.28 than on 2.39 and, on Linux arm64, other text in some fixtures ([ADR 0005](adr/0005-v1-targets.md), open finding). Do not compare Transcripts across hosts with different C libraries byte for byte.
-- On macOS, a **forked child** that uses the Native core completed but ran about 7 times slower than its parent on an oversubscribed runner ([ADR 0004](adr/0004-openmp-on-in-native-core.md), open decision). Queue workers that fork per job are the case to watch.
+- The **host's libm** can change a Transcript: the same Native core binary gave other language probabilities on glibc 2.28 than on 2.39 and, on Linux arm64, other text in some fixtures ([ADR 0005](adr/0005-v1-targets.md): decided, the v1 promise is byte-identical within one target, core version and libm; the goldens are those of glibc 2.39). Do not compare Transcripts across hosts with different C libraries byte for byte.
+- On macOS, a **forked child** that uses the Native core completed but ran about 7 times slower than its parent on an oversubscribed runner ([ADR 0004](adr/0004-openmp-on-in-native-core.md): accepted for v1, documented). Do not fork after the model has been loaded; a host that must fork sets `KMP_BLOCKTIME=0` in the environment of the whole process, which made the child as fast as its parent. Queue workers that fork per job are the case to watch.
 - The rest are in the [upstream gap register](upstream.md).

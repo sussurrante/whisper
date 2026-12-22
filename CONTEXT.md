@@ -73,7 +73,7 @@ The generated `core-pin.json` a language package embeds: one Native core version
 _Avoid_: lockfile, manifest (a conformance manifest is something else), checksum file
 
 **Target**:
-One platform the Native core is built for, fixed by operating system, CPU architecture and ISA baseline; results are byte-identical within a target and may differ across targets.
+One platform the Native core is built for, fixed by operating system, CPU architecture and ISA baseline; results are byte-identical within a target for one Native core version and one libm (the host's C library), and may differ across targets and across libms.
 _Avoid_: platform (when meaning a build), CPU variant, architecture (alone)
 
 **ISA baseline**:

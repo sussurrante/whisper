@@ -21,9 +21,9 @@ Status: **not yet reported** ([#15](https://github.com/sussurrante/whisper/issue
 
 ## Why it matters to us, and the collision to warn about
 
-Whisper detects the language when none is given, with a probability; the Laravel provider returns `WhisperTranscriptionResponse extends TranscriptionResponse` (`laravel/src/WhisperTranscriptionResponse.php`, class at line 20, constructor from line 22) which declares **`public readonly ?string $language`** and `?float $languageProbability`, and carries the whole `Transcript`. Under failover the response may come from another provider and have no `language`; the documented pattern is `$response->language ?? null` (`laravel/README.md` lines 16 and 58, #15 Q15).
+Whisper detects the language when none is given, with a probability; the Laravel provider returns `WhisperTranscriptionResponse extends TranscriptionResponse` (`laravel/src/WhisperTranscriptionResponse.php`, class at line 20, constructor from line 22) which carries `?float $languageProbability` and the whole `Transcript`, and offers `$response->language` itself (it declared **`public readonly ?string $language`** until 2026-12-22; see below). Under failover the response may come from another provider and have no `language`; the documented pattern is `$response->language ?? null` (`laravel/README.md` lines 16 and 58, #15 Q15).
 
-If laravel/ai adds a plain `public ?string $language` to the parent, our redeclaration with `readonly` is a **fatal error at class load** (checked on PHP 8.5):
+If laravel/ai adds a plain `public ?string $language` to the parent, our former redeclaration with `readonly` would have been a **fatal error at class load** (checked on PHP 8.5):
 
 ```php
 <?php
@@ -33,7 +33,7 @@ echo "ok\n";
 // PHP Fatal error:  Cannot redeclare non-readonly property Parent2::$language as readonly Child2::$language
 ```
 
-**The order matters.** `laravel/composer.json` allows `laravel/ai ^1.3`, so the first laravel/ai 1.x release that adds a plain `public ?string $language` makes every install that resolves it fail when `WhisperTranscriptionResponse` is declared; we cannot ship our change in laravel/ai's release. Our subclass therefore has to stop redeclaring `language` as `readonly` **before** upstream ships the field, for example by giving it a different property name, or by dropping the redeclaration and keeping the value only in `Transcript` until the parent has the field. That is cheap while the Laravel provider is unreleased and a breaking change after it is (a decision for the maintainer; it is outside #51 and nothing in the code was changed). The maintainer may also want to say in the upstream issue that the field is coming from a subclass today, so the shape is chosen knowing it.
+**The order matters.** `laravel/composer.json` allows `laravel/ai ^1.3`, so the first laravel/ai 1.x release that adds a plain `public ?string $language` makes every install that resolves it fail when `WhisperTranscriptionResponse` is declared; we cannot ship our change in laravel/ai's release. Our subclass therefore has to stop redeclaring `language` as `readonly` **before** upstream ships the field, (the maintainer chose to keep `$response->language` working by dropping the redeclaration, see below). **Done (2026-12-22, before the first release, decided by the maintainer):** `WhisperTranscriptionResponse` no longer declares `language`; `$response->language` reads from the Transcript through `__get` while the parent has no field, and the value goes to the parent's constructor (or property) when it has one. It was tested against laravel/ai 1.3.0 and 1.7.0 and against stand-in parents with the field (a constructor argument, a readonly field, a plain property); see `laravel/tests/Unit/ResponseLanguageTest.php` and the register row. So upstream may add the field in any release without breaking the provider. The maintainer may also want to say in the upstream issue that the field is coming from a subclass today, so the shape is chosen knowing it.
 
 A non-readonly redeclaration in the subclass is **not** a safe fallback. The agent checked the obvious version: a parent whose constructor takes `?string $language = null` and assigns `$this->language`, and a child that promotes `public ?string $language` and then calls `parent::__construct` without it. The child's promoted value is overwritten with `null` (`var_dump($c->language)` printed `NULL`), because promoted properties are assigned before the constructor body and the parent's body runs after.
 
@@ -48,7 +48,7 @@ Offer, only if welcomed: a small PR (the property, the constructor argument, one
 
 ## What would let us remove the workaround
 
-The register row's removal condition: `TranscriptionResponse` has a nullable `?string $language` in a release we require, and our subclass no longer redeclares the property (see the order above: that part has to land first). Then: `WhisperTranscriptionResponse` passes the language to the parent; the `laravel/ai` floor in `laravel/composer.json` (now `^1.3`) rises to that release and the lowest leg of `.github/workflows/laravel.yml` with it; the `?? null` pattern in the README and #15 Q15 becomes `$response->language`.
+The register row's removal condition: `TranscriptionResponse` has a nullable `?string $language` in a release we require, (our subclass already stopped redeclaring the property, so the order is satisfied). Then: the `__get`/`__isset`/`__set` accessors and the constructor reflection in `WhisperTranscriptionResponse` go and it passes the language to the parent; the `laravel/ai` floor in `laravel/composer.json` (now `^1.3`) rises to that release and the `lowest` and `lowest-13` legs of `.github/workflows/laravel.yml` with it; the `?? null` pattern in the README and #15 Q15 becomes `$response->language`.
 
 ## What the agent did not verify
 

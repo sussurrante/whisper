@@ -21,7 +21,7 @@ Local Whisper speech-to-text for PHP, Rust and Go, held to one shared behavioura
 - [`docs/adr/`](docs/adr/): architecture decision records.
 - [`docs/planning/`](docs/planning/): research findings and throwaway prototype sources that back the decisions.
 
-What the project claims about results: within one target and Native core version, the conformance suite compares each language package's Transcripts exactly with goldens produced through the Native core, and results can differ across targets. They can also depend on the host's C library, which is a known open finding ([ADR 0005](docs/adr/0005-v1-targets.md)). Only PHP has a conformance driver so far.
+What the project claims about results: within one target and Native core version, the conformance suite compares each language package's Transcripts exactly with goldens produced through the Native core, and results can differ across targets. They can also depend on the host's C library, so v1 promises identity only within one target, core version and libm ([ADR 0005](docs/adr/0005-v1-targets.md)). Only PHP has a conformance driver so far.
 
 ## Layout
 

@@ -16,20 +16,81 @@ use Sussurrante\Whisper\Transcript;
  * laravel/ai's response plus what Whisper knows: the detected language, its probability and the
  * whole Transcript (segments in milliseconds, Diagnostics). Under failover the response may come
  * from another provider: read it as `$response->language ?? null`.
+ *
+ * `$response->language` is the same on every laravel/ai. This class declares no `language`
+ * property of its own: a `readonly` one would be a fatal error at class load the day laravel/ai
+ * gives `TranscriptionResponse` a plain `?string $language` (PHP forbids redeclaring a
+ * non-readonly property as readonly; docs/upstream.md has the row). Instead the value is
+ * - passed to the parent's constructor when that has a `language` parameter, or assigned to the
+ *   parent's property when it has one without; or
+ * - read from the Transcript through `__get`, while the parent has no such property.
+ * Read-only either way: setting it is an Error when the parent has no property for it.
  */
 final class WhisperTranscriptionResponse extends TranscriptionResponse
 {
+    /** Whether the parent's constructor takes `language`, decided once. */
+    private static ?bool $parentTakesLanguage = null;
+
     /** @param  Collection<int, TranscriptionSegment>  $segments */
     public function __construct(
         string $text,
         Collection $segments,
         TranscriptionUsage $usage,
         Meta $meta,
-        public readonly ?string $language,
+        ?string $language,
         public readonly ?float $languageProbability,
         public readonly Transcript $transcript,
     ) {
-        parent::__construct($text, $segments, $usage, $meta);
+        self::$parentTakesLanguage ??= self::parentConstructorTakesLanguage();
+
+        if (self::$parentTakesLanguage) {
+            parent::__construct($text, $segments, $usage, $meta, language: $language);
+        } else {
+            parent::__construct($text, $segments, $usage, $meta);
+
+            if (property_exists(parent::class, 'language')) {
+                $this->{'language'} = $language;
+            }
+        }
+    }
+
+    /** The detected language while laravel/ai's response has no property for it. */
+    public function __get(string $name): mixed
+    {
+        if ($name === 'language') {
+            return $this->transcript->language;
+        }
+
+        trigger_error('Undefined property: ' . static::class . '::$' . $name, E_USER_WARNING);
+
+        return null;
+    }
+
+    public function __isset(string $name): bool
+    {
+        return $name === 'language' && $this->transcript->language !== null;
+    }
+
+    public function __set(string $name, mixed $value): void
+    {
+        if ($name === 'language') {
+            throw new \Error('Cannot modify read-only property ' . static::class . '::$language');
+        }
+
+        $this->$name = $value;
+    }
+
+    private static function parentConstructorTakesLanguage(): bool
+    {
+        $constructor = (new \ReflectionClass(parent::class))->getConstructor();
+
+        foreach ($constructor?->getParameters() ?? [] as $parameter) {
+            if ($parameter->getName() === 'language') {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public static function fromTranscript(Transcript $transcript, string $provider, ?string $model): self

@@ -152,7 +152,7 @@ fn check_core_version(root: &Path) -> Check {
         Ok(v) if v == "0.0.0" => check(
             "core-version",
             Status::Pending,
-            "Cargo.toml is at 0.0.0: set 1.0.0 once the #38 glibc decision is made (release-v1.md step 2)",
+            "Cargo.toml is at 0.0.0: set 1.0.0 at release-v1.md step 2 (the glibc/libm question is decided: ADR 0005)",
         ),
         Ok(v) => check("core-version", Status::Fail, format!("the first release is 1.0.0, Cargo.toml says {v}")),
     }

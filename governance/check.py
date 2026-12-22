@@ -196,6 +196,9 @@ if lvwf:
         if m and not m.group(1).startswith("./"):
             check(re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", m.group(1)),
                   f"laravel.yml: action not pinned by commit SHA: {m.group(1)}")
+    legs = [(m.get("php"), m.get("deps")) for m in (((lvwf.get("jobs") or {}).get("package") or {}).get("strategy", {}).get("matrix", {}).get("include") or [])]
+    for want in (("8.3", "lowest"), ("8.3", "lowest-13"), ("8.3", "latest"), ("8.6", "latest")):
+        check(want in legs, f"laravel.yml: the package matrix lost its leg php {want[0]} / {want[1]} (lowest-13 tests the illuminate ^13.0 floor)")
 else:
     failures.append(".github/workflows/laravel.yml: missing")
 

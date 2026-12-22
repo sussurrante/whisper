@@ -1,6 +1,8 @@
 name: Laravel provider
 
-# The Laravel provider (#46): its PHPUnit suites on the lowest and the latest dependencies, and the
+# The Laravel provider (#46): its PHPUnit suites on the lowest, the lowest-Laravel-13 and the latest
+# dependencies (the lowest-13 leg tests the `illuminate/* ^13.0` floor; `lowest` resolves to
+# Laravel 12.77, the `^12.77` floor, and `latest` to the newest Laravel 13), and the
 # v1 success bar on a fresh Laravel app on each target: composer create-project, composer require
 # the two packages, `php artisan whisper:install`, then
 # `Transcription::fromStorage('x.mp3')->generate(provider: 'whisper')`, through the FFI adapter
@@ -33,6 +35,7 @@ jobs:
       matrix:
         include:
           - { php: "8.3", deps: lowest }
+          - { php: "8.3", deps: lowest-13 }
           - { php: "8.3", deps: latest }
           - { php: "8.6", deps: latest }
     steps:
@@ -45,12 +48,28 @@ jobs:
       - name: Install (${{ matrix.deps }})
         working-directory: laravel
         run: |
-          if [ "${{ matrix.deps }}" = lowest ]; then
-            composer update --no-interaction --prefer-dist --prefer-lowest --prefer-stable
-          else
-            composer update --no-interaction --prefer-dist --prefer-stable
-          fi
+          case "${{ matrix.deps }}" in
+            lowest)
+              composer update --no-interaction --prefer-dist --prefer-lowest --prefer-stable ;;
+            lowest-13)
+              # The `^13.0` floor: the lowest Laravel 13 (and its Testbench 11) that Composer will install
+              # (releases with security advisories are skipped, so not 13.0.0), with the lowest laravel/ai.
+              composer require --dev --no-update "laravel/framework:^13.0" "orchestra/testbench:^11.0"
+              composer update --no-interaction --prefer-dist --prefer-lowest --prefer-stable ;;
+            *)
+              composer update --no-interaction --prefer-dist --prefer-stable ;;
+          esac
           for p in laravel/ai laravel/framework orchestra/testbench; do composer show "$p" | grep -E '^(name|versions)'; done
+      - name: Assert the Laravel major this leg tests
+        working-directory: laravel
+        run: |
+          v=$(composer show laravel/framework | sed -n 's/^versions : \* *v\?//p')
+          case "${{ matrix.deps }}" in
+            lowest) want=12 ;;
+            *) want=13 ;;
+          esac
+          echo "laravel/framework $v, expected major $want"
+          [ "${v%%.*}" = "$want" ]
       - run: composer format:check
         working-directory: laravel
       - run: composer lint
