@@ -13,3 +13,7 @@ Nothing here has been posted. An agent drafted these from the pinned sources and
 Suggested order: the two whisper.cpp drafts first (the engine pin is the long pole), then the laravel/ai ones. Re-run the "prior art" searches in each draft before posting: they were done on 2026-12-22.
 
 How the claims were checked: each draft lists what was verified and how, and what was not. The reproductions are inline (a C++ program against the v1.9.6 static libraries; PHP scripts against laravel/ai 1.3.0 and 1.7.0). The scratch installs were deleted afterwards, so rebuild from the commands in each file.
+
+## Maintainer notes (2026-12-22)
+
+`maintainer-notes/` holds the checked facts, prior art and example text prepared for the maintainer. They are source material, not text to post: Laravel's contribution guide rejects AI-generated issue and PR descriptions, and whisper.cpp forbids AI-written reports. The maintainer writes each one in their own words. Nothing has been posted.
