@@ -391,7 +391,7 @@ fn check_release_report(root: &Path) -> Check {
         Ok(t) if t.contains("conformance-report") => check("release-report", Status::Pass, "the publish set includes a conformance report"),
         Ok(_) => check(
             "release-report",
-            Status::Fail,
+            Status::Pending,
             "publish-release.sh attaches no conformance report (#12 Q11, #53 scope): see release-v1.md, gap 1",
         ),
         Err(e) => check("release-report", Status::Fail, e),
@@ -1146,7 +1146,7 @@ mod tests {
             ".github/scripts/publish-release.sh",
             "files+=(SHA256SUMS)\n",
         );
-        assert_eq!(status(d.path(), &f, "release-report"), Status::Fail);
+        assert_eq!(status(d.path(), &f, "release-report"), Status::Pending);
     }
 
     #[test]
