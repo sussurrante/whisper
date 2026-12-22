@@ -33,7 +33,9 @@ echo "ok\n";
 // PHP Fatal error:  Cannot redeclare non-readonly property Parent2::$language as readonly Child2::$language
 ```
 
-So whichever shape upstream picks, our subclass must change in the same release: drop its own `$language` and pass the value to the parent constructor (a trailing optional parameter `?string $language = null` keeps a subclass that calls `parent::__construct` with four arguments working; checked). The agent also checked that a subclass which redeclares it non-readonly with a different default is accepted by PHP, but that would not be the clean outcome.
+**The order matters.** `laravel/composer.json` allows `laravel/ai ^1.3`, so the first laravel/ai 1.x release that adds a plain `public ?string $language` makes every install that resolves it fail when `WhisperTranscriptionResponse` is declared; we cannot ship our change in laravel/ai's release. Our subclass therefore has to stop redeclaring `language` as `readonly` **before** upstream ships the field, for example by giving it a different property name, or by dropping the redeclaration and keeping the value only in `Transcript` until the parent has the field. That is cheap while the Laravel provider is unreleased and a breaking change after it is (a decision for the maintainer; it is outside #51 and nothing in the code was changed). The maintainer may also want to say in the upstream issue that the field is coming from a subclass today, so the shape is chosen knowing it.
+
+A non-readonly redeclaration in the subclass is **not** a safe fallback. The agent checked the obvious version: a parent whose constructor takes `?string $language = null` and assigns `$this->language`, and a child that promotes `public ?string $language` and then calls `parent::__construct` without it. The child's promoted value is overwritten with `null` (`var_dump($c->language)` printed `NULL`), because promoted properties are assigned before the constructor body and the parent's body runs after.
 
 ## Proposed shape
 
@@ -46,7 +48,7 @@ Offer, only if welcomed: a small PR (the property, the constructor argument, one
 
 ## What would let us remove the workaround
 
-The register row's removal condition: `TranscriptionResponse` has a nullable `?string $language` in a release we require. Then in one change: `WhisperTranscriptionResponse` stops declaring `language` and passes it to the parent; the `laravel/ai` floor in `laravel/composer.json` (now `^1.3`) rises to that release and the lowest leg of `.github/workflows/laravel.yml` with it; the `?? null` pattern in the README and #15 Q15 becomes `$response->language`.
+The register row's removal condition: `TranscriptionResponse` has a nullable `?string $language` in a release we require, and our subclass no longer redeclares the property (see the order above: that part has to land first). Then: `WhisperTranscriptionResponse` passes the language to the parent; the `laravel/ai` floor in `laravel/composer.json` (now `^1.3`) rises to that release and the lowest leg of `.github/workflows/laravel.yml` with it; the `?? null` pattern in the README and #15 Q15 becomes `$response->language`.
 
 ## What the agent did not verify
 

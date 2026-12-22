@@ -134,7 +134,7 @@ Offer, only if welcomed and only if the maintainer writes it: a small PR.
 
 ## What would let us remove the workaround
 
-The register row's removal condition: the engine polls the abort callback inside the encoder (and detection). Then the core's Timeout under FFI is bounded by a graph node, not a pass; the "best effort" wording in the support matrix, `spec/wire-format.md` and the operations docs is revisited (a spec change, so a minor with its own review), and the before-and-after checks around pre-detection go with `wsp_shim_detect_language` once the probabilities are exposed.
+The register row's removal condition: the engine polls the abort callback inside the encoder (and detection). Then the core's Timeout under FFI is bounded by a graph node, not a pass; the "best effort" wording in the support matrix, `spec/wire-format.md` and #49's operations docs is revisited (a spec change, so a minor with its own review), and the before-and-after checks around pre-detection go with `wsp_shim_detect_language` once the probabilities are exposed.
 
 ## What the agent did not verify
 
