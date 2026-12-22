@@ -1,6 +1,6 @@
 # Support matrix
 
-**Status: spec 1.0, intended support.** The Native core builds on all three targets in CI (#38); the SDK and release pipeline are still being built. This is what v1 commits to, consolidated from the decision record. The build effort keeps it current, and it becomes the published matrix when v1 ships. Package READMEs link here rather than repeating it.
+**Status: spec 1.0, intended support.** The Native core builds on all three targets in CI, the PHP SDK and the Laravel provider are built and run in CI as the tables below say, and the release pipeline exists but has released nothing. This is what v1 commits to, consolidated from the decision record. The build effort keeps it current, and it becomes the published matrix when v1 ships. Rows marked *planned* describe a package that is not built yet. Package READMEs link here rather than repeating it.
 
 Every row has one **support tier** (see [`CONTEXT.md`](../CONTEXT.md)):
 
@@ -36,12 +36,12 @@ Raspberry Pi 4/3, Graviton 1 and Cortex-A72/A53 boards; pre-AVX2 x86; VMs with a
 | Component | Constraint | CI |
 |---|---|---|
 | PHP | `^8.3` | 8.3–8.6 on Linux x86-64; the newest on Linux arm64 and macOS arm64 |
-| Laravel (`illuminate/*`) | `^12.18 \|\| ^13.0` | lowest and latest |
-| `laravel/ai` | `^1.0` | lowest and latest |
+| Laravel (`illuminate/*`) | `^12.77 \|\| ^13.0` | lowest and latest |
+| `laravel/ai` | `^1.3` | lowest and latest |
 
 ### Environment and adapter
 
-`adapter: auto` picks the FFI adapter where it's usable, and the process adapter otherwise. The **timeout** is hard under the process adapter and best effort under FFI: the worst case overshoots by one encoder pass, stated per model in [`operations.md`](operations.md).
+`adapter: auto` picks the FFI adapter where it's usable, and the process adapter otherwise. The **timeout** is hard under the process adapter and best effort under FFI: the worst case overshoots by one encoder pass. [`operations.md`](operations.md) gives the figures that were measured (two models, not all) and says which models have none.
 
 | Environment | FFI adapter | Process adapter | Tier |
 |---|---|---|---|
@@ -58,7 +58,7 @@ In-request use under FPM is meant for small models and short audio only. Queue w
 
 | Component | Constraint | Tier |
 |---|---|---|
-| `sussurrante-whisper` | MSRV 1.89, on the three targets | Supported (CI on all three targets, plus a GCC 8 link in `almalinux:8`) |
+| `sussurrante-whisper` (*planned*: a placeholder until its ticket) | MSRV 1.89, on the three targets | Not built yet. Intended: Supported (CI on all three targets, plus a GCC 8 link in `almalinux:8`) |
 | `SUSSURRANTE_WHISPER_LIB_PATH` pointing at an archive built with the published build script | — | Unverified |
 
 Two static copies of libomp in one process abort with `OMP: Error #15`. The workaround is documented in the crate's README.

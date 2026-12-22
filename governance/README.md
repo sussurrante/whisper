@@ -1,6 +1,6 @@
 # Governance drafts (#50)
 
-Everything here is staged in the monorepo; nothing has been created or changed on GitHub. Check it with `python3 -I governance/check.py` (needs PyYAML); CI runs that plus actionlint (`.github/workflows/governance.yml`).
+Everything here is staged in the monorepo; nothing has been created or changed on GitHub. Check it with `python3 -I governance/check.py` (needs PyYAML); CI runs that plus actionlint and the docs check (`python3 -I governance/docs_check.py`, its tests `python3 governance/test_docs_check.py`: package READMEs carry no relative links, links resolve, operations figures equal the committed measurements, #49) (`.github/workflows/governance.yml`).
 
 | Path | Goes to | Notes |
 |---|---|---|
@@ -23,7 +23,7 @@ The org's default issue forms apply to a repo only if it has no `ISSUE_TEMPLATE/
 - [ ] Create a fine-grained PAT (or a GitHub App token) limited to those two repos with Contents: read and write and Workflows: read and write (the split carries `.github/workflows/close-prs.yml`). Save it as the monorepo's Actions secret `SPLIT_PUSH_TOKEN`.
 - [ ] Re-run the **Split** workflow (Actions, Run workflow) and check both split repos' `main`.
 - [ ] Open a test PR on a split repo and check that `Close PRs` closes it with the pointer. Delete the branch afterwards.
-- [ ] The auto-close message links `CONTRIBUTING.md`, which doesn't exist yet: the link resolves once #49 lands.
+- [ ] The auto-close message links `CONTRIBUTING.md` on `main`: it exists since #49, so the link resolves once that change is on `main`.
 - [ ] Private vulnerability reporting is already on (2026-12-19); confirm the link in `SECURITY.md` resolves once the monorepo is public.
 
 ## Why the workflow is copied into `php/` and `laravel/`

@@ -56,6 +56,7 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | Benchmark (#48; INDICATIVE output in `target/bench/`; `--publish --machine <name>` is the maintainer's published run: read [`bench/README.md`](bench/README.md), agents never publish figures) | `cargo xtask bench --quick` (`PHP=` a binary with ext-ffi) |
 | Laravel Herd check (#52; the maintainer's one run on a Mac with Herd: read [`docs/herd-check/README.md`](docs/herd-check/README.md); agents never run it and never change the Herd row) | `docs/herd-check/herd-check.sh [--core-dir DIR]`; its fakes-based test: `docs/herd-check/test.sh` |
 | Check spec schemas against their examples | `cargo xtask spec check` |
+| Check the docs (package READMEs: no relative links; links resolve; operations figures equal docs/measurements/37; no comparison wording) and its tests | `python3 -I governance/docs_check.py` / `python3 governance/test_docs_check.py` |
 | Rust format check | `cargo fmt --all --check` (in `core/`) |
 | Rust lint | `cargo clippy --all-targets -- -D warnings` (in `core/`) |
 | Rust tests | `cargo test` (in `core/`) |

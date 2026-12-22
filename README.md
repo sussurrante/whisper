@@ -1,14 +1,27 @@
 # sussurrante/whisper
 
-Local Whisper speech-to-text for PHP, Rust and Go, held to one shared behavioural specification, plus a `laravel/ai` transcription provider. No separate service to operate.
+Local Whisper speech-to-text for PHP, Rust and Go, held to one shared behavioural specification, plus a `laravel/ai` transcription provider. No separate service to operate. v1 builds the PHP SDK and the Laravel provider; Rust and Go follow.
 
-**Status: planning complete; build under way.** The monorepo is scaffolded (Rust workspace, PHP packages, CI) and the v1 build runs from the [tracking issue #28](https://github.com/sussurrante/whisper/issues/28). Nothing is released yet. Maintained by one person with heavy AI assistance; every change is reviewed by the maintainer.
+**Status: the v1 build is nearly complete; nothing is released.** The Native core builds on Linux x86-64, Linux arm64 and macOS arm64, the PHP SDK and the Laravel provider are built, and the Rust crate and the Go module are placeholders. There is no release yet: core 0.0.0 is unreleased, so there is no published Native core to install, the package names are provisional and nothing is on Packagist or crates.io. The figures of the published benchmark run (Package overhead, real-time factor, throughput) are pending: see [`bench/README.md`](bench/README.md). The build runs from the [tracking issue #28](https://github.com/sussurrante/whisper/issues/28). Maintained by one person with heavy AI assistance; every change is reviewed by the maintainer.
+
+## Start here
+
+| You want | Read |
+|---|---|
+| Transcription in a Laravel app, through `laravel/ai` | [`laravel/README.md`](laravel/README.md) (the main entry point) |
+| Transcription in plain PHP | [`php/README.md`](php/README.md) |
+| To size and run workers | [`docs/operations.md`](docs/operations.md) |
+| What is supported, by environment | [`docs/support-matrix.md`](docs/support-matrix.md) |
+| Known shortcomings upstream, and our workarounds | [`docs/upstream.md`](docs/upstream.md) |
+| To contribute | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
+| **Go** | Not in v1. Use [`ardanlabs/bucky`](https://github.com/ardanlabs/bucky), a pure-Go whisper.cpp package; this repository's Go module is a deferred placeholder |
 
 - [Planning map](https://github.com/sussurrante/whisper/issues?q=label%3Awayfinder%3Amap): open questions and decisions made so far, as GitHub issues.
 - [`CONTEXT.md`](CONTEXT.md): the glossary (the domain's ubiquitous language).
 - [`docs/adr/`](docs/adr/): architecture decision records.
-- [`docs/support-matrix.md`](docs/support-matrix.md): what v1 intends to support, by support tier.
 - [`docs/planning/`](docs/planning/): research findings and throwaway prototype sources that back the decisions.
+
+What the project claims about results: within one target and Native core version, the conformance suite compares each language package's Transcripts exactly with goldens produced through the Native core, and results can differ across targets. They can also depend on the host's C library, which is a known open finding ([ADR 0005](docs/adr/0005-v1-targets.md)). Only PHP has a conformance driver so far.
 
 ## Layout
 

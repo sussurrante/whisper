@@ -1,0 +1,91 @@
+#!/usr/bin/env python3
+"""Tests for governance/docs_check.py (#49). Run: python3 governance/test_docs_check.py"""
+import importlib.util
+import pathlib
+import tempfile
+import unittest
+
+HERE = pathlib.Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("docs_check", HERE / "docs_check.py")
+docs_check = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(docs_check)
+
+GH = "https://github.com/sussurrante/whisper/blob/main"
+MEASURED = """| model | RSS loaded MB | RSS after first call MB |
+|---|---|---|
+| tiny | 112 | 177 |
+| base | 191 | 284 |
+"""
+
+
+def tree(files):
+    d = tempfile.TemporaryDirectory()
+    root = pathlib.Path(d.name)
+    for name, text in files.items():
+        p = root / name
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    return d, root
+
+
+class DocsCheck(unittest.TestCase):
+    def run_check(self, files):
+        d, root = tree(files)
+        with d:
+            return docs_check.check_docs(root)
+
+    def base(self, **extra):
+        files = {
+            "README.md": "# x\n",
+            "php/README.md": "# php\n",
+            "laravel/README.md": "# laravel\n",
+            "docs/measurements/37/README.md": MEASURED,
+            "docs/operations.md": MEASURED,
+            "bench/README.md": "# bench\n",
+        }
+        files.update(extra)
+        return files
+
+    def test_clean_tree_passes(self):
+        self.assertEqual(self.run_check(self.base()), [])
+
+    def test_package_readme_relative_link_fails(self):
+        f = self.run_check(self.base(**{"laravel/README.md": "[sdk](../php) [d](../docs/x.md)\n"}))
+        self.assertEqual(len([m for m in f if "relative link" in m]), 2)
+
+    def test_package_readme_anchor_and_absolute_links_pass(self):
+        files = self.base(**{"laravel/README.md": f"[a](#top) [b]({GH}/docs/operations.md#x) [c](https://example.com)\n"})
+        self.assertEqual(self.run_check(files), [])
+
+    def test_absolute_link_to_missing_file_fails(self):
+        f = self.run_check(self.base(**{"php/README.md": f"[x]({GH}/docs/nope.md)\n"}))
+        self.assertTrue(any("docs/nope.md" in m for m in f))
+
+    def test_relative_link_in_docs_must_resolve(self):
+        f = self.run_check(self.base(**{"docs/a.md": "[ok](operations.md) [bad](missing.md#x)\n"}))
+        self.assertEqual(len(f), 1)
+        self.assertIn("missing.md", f[0])
+
+    def test_banned_comparison_wording_fails(self):
+        f = self.run_check(self.base(**{"README.md": "It is faster than the rest.\n"}))
+        self.assertTrue(any("faster than" in m for m in f))
+
+    def test_package_overhead_must_link_bench(self):
+        f = self.run_check(self.base(**{"docs/operations.md": MEASURED + "\nPackage overhead is pending.\n"}))
+        self.assertTrue(any("Package overhead" in m for m in f))
+        ok = self.run_check(self.base(**{"docs/operations.md": MEASURED + f"\nPackage overhead is pending ([bench]({GH}/bench/README.md)).\n"}))
+        self.assertEqual(ok, [])
+
+    def test_operations_figures_must_match_measurement(self):
+        wrong = MEASURED.replace("| 284 |", "| 290 |")
+        f = self.run_check(self.base(**{"docs/operations.md": wrong}))
+        self.assertTrue(any("base" in m and "290" in m for m in f))
+
+    def test_operations_table_with_unmeasured_model_fails(self):
+        extra = MEASURED + "| huge | 1 | 2 |\n"
+        f = self.run_check(self.base(**{"docs/operations.md": extra}))
+        self.assertTrue(any("huge" in m for m in f))
+
+
+if __name__ == "__main__":
+    unittest.main()
