@@ -18,7 +18,7 @@ pub fn publishable(records: &[Record]) -> Vec<String> {
     }
     if records
         .iter()
-        .any(|r| r.host.machine.as_deref().map_or(true, str::is_empty))
+        .any(|r| r.host.machine.as_deref().is_none_or(str::is_empty))
     {
         p.push("not run on named hardware (give the machine a name)".into());
     }
@@ -30,7 +30,7 @@ pub fn publishable(records: &[Record]) -> Vec<String> {
     }
     if records
         .iter()
-        .any(|r| r.host.load1_before.map_or(true, |l| l > IDLE_LOAD1_MAX))
+        .any(|r| r.host.load1_before.is_none_or(|l| l > IDLE_LOAD1_MAX))
     {
         p.push(format!(
             "the machine was not idle: one-minute load average before the run missing or above {IDLE_LOAD1_MAX}"

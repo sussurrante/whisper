@@ -20,7 +20,7 @@ pub fn render(records: &[Record]) -> String {
     let mut s = String::new();
     let indicative = records
         .iter()
-        .any(|r| r.host.indicative || r.host.machine.as_deref().map_or(true, str::is_empty));
+        .any(|r| r.host.indicative || r.host.machine.as_deref().is_none_or(str::is_empty));
     writeln!(s, "# Benchmark results\n").unwrap();
     if indicative {
         writeln!(s, "> **INDICATIVE: not for publication.** This run is not a published run (it was not made on named, idle hardware as a published run, or it is a CI smoke run). Do not quote these figures.\n").unwrap();
