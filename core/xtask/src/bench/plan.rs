@@ -96,8 +96,8 @@ fn pinned(f: &Value, name: &str) -> Result<Pinned, String> {
     let num = |k: &str| {
         f["excerpt"][k]
             .as_u64()
-            .filter(|n| *n > 0 && *n <= u32::MAX as u64)
-            .map(|n| n as u32)
+            .filter(|n| *n > 0)
+            .and_then(|n| u32::try_from(n).ok())
             .ok_or(format!(
                 "plan: pinned fixture {name}: excerpt.{k} is not a positive number"
             ))
@@ -112,13 +112,18 @@ fn pinned(f: &Value, name: &str) -> Result<Pinned, String> {
         licence: text(src, "licence")?,
         start_ms: f["excerpt"]["start_ms"]
             .as_u64()
-            .map(|n| n as u32)
+            .and_then(|n| u32::try_from(n).ok())
             .ok_or(format!(
                 "plan: pinned fixture {name}: excerpt.start_ms is not a number"
             ))?,
         duration_ms: num("duration_ms")?,
         reference_wav_sha256: f["reference_wav_sha256"].as_str().map(String::from),
     };
+    if p.start_ms.checked_add(p.duration_ms).is_none() {
+        return Err(format!(
+            "plan: pinned fixture {name}: excerpt.start_ms + duration_ms overflows"
+        ));
+    }
     if !p.url.starts_with("https://") {
         return Err(format!(
             "plan: pinned fixture {name}: the source URL is not https"
@@ -351,6 +356,10 @@ mod tests {
                 Box::new(|f| {
                     f["source"].as_object_mut().unwrap().remove("page");
                 }),
+            ),
+            (
+                "overflow",
+                Box::new(|f| f["excerpt"]["start_ms"] = 4_294_967_000u64.into()),
             ),
             ("cut", Box::new(|f| f["excerpt"]["duration_ms"] = 0.into())),
             (

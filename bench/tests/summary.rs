@@ -687,7 +687,7 @@ fn a_baseline_that_decodes_differently_is_reported() {
 fn the_report_lists_fixture_provenance_and_what_was_not_measured() {
     let mut h = host(None, true);
     h["fixtures"] = json!({"en_long_3m": {"sha256": "abc123", "duration_ms": 180000, "provenance": "synthetic: en_clean repeated to 180 s"}});
-    h["skipped"] = json!(["fixture it_30s: it_30s is not supplied"]);
+    h["skipped"] = json!(["fixture it_30s: it_30s could not be fetched"]);
     let recs: Vec<String> = (0..5)
         .map(|i| {
             rec(
@@ -709,7 +709,7 @@ fn the_report_lists_fixture_provenance_and_what_was_not_measured() {
         "{md}"
     );
     assert!(
-        md.contains("Not measured") && md.contains("it_30s is not supplied"),
+        md.contains("Not measured") && md.contains("it_30s could not be fetched"),
         "{md}"
     );
 }
@@ -862,7 +862,7 @@ fn a_real_fixture_without_a_recorded_source_and_licence_is_not_publishable() {
 #[test]
 fn a_fixture_of_unknown_provenance_is_not_publishable() {
     let problems = publishable(&publishable_records(json!({
-        "en_long_3m": {"sha256": "a", "duration_ms": 1, "provenance": "supplied"}
+        "en_long_3m": {"sha256": "a", "duration_ms": 1, "provenance": "hand-placed"}
     })));
     assert!(
         problems
@@ -883,4 +883,19 @@ fn the_report_names_the_source_and_licence_of_a_pinned_fixture() {
             && md.contains("LibriVox: public domain in the USA"),
         "{md}"
     );
+}
+
+#[test]
+fn the_report_says_when_a_pinned_wav_differs_from_the_plans_reference() {
+    let mut f = pinned_fixture();
+    f["matches_reference_wav"] = json!(false);
+    let md = render(&publishable_records(json!({"en_long_3m": f})));
+    assert!(
+        md.contains("en_long_3m: the WAV differs from the plan's reference hash"),
+        "{md}"
+    );
+    let mut f = pinned_fixture();
+    f["matches_reference_wav"] = json!(true);
+    let md = render(&publishable_records(json!({"en_long_3m": f})));
+    assert!(!md.contains("differs from the plan's reference"), "{md}");
 }

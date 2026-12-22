@@ -715,12 +715,24 @@ mod tests {
         .is_err());
     }
 
-    /// Needs the network: `cargo test -p xtask -- --ignored the_committed_plan`. Fetches the two
-    /// recordings through the real downloader, and proves the plan's pins (source SHA-256, cut,
-    /// and the reference WAV hash for ffmpeg 6.1.1) still hold.
+    /// Needs the network, so it does nothing unless `SUSSURRANTE_WHISPER_NETWORK_TESTS=1` (no CI
+    /// job sets it, and `--include-ignored` does not reach it): `SUSSURRANTE_WHISPER_NETWORK_TESTS=1
+    /// cargo test -p xtask the_committed_plan`. Fetches the two recordings (about 16 MB) through
+    /// the real downloader and asserts the plan's pins hold: source SHA-256, exact cut length and
+    /// the checks. The reference WAV hash is only asserted when ffmpeg is 6.1.1, the build it
+    /// was recorded with.
     #[test]
-    #[ignore = "downloads about 16 MB from archive.org"]
     fn the_committed_plan_pins_recordings_that_still_fetch_and_cut_as_recorded() {
+        if std::env::var("SUSSURRANTE_WHISPER_NETWORK_TESTS").as_deref() != Ok("1") {
+            eprintln!(
+                "skipped: set SUSSURRANTE_WHISPER_NETWORK_TESTS=1 to download the recordings"
+            );
+            return;
+        }
+        let v6_1_1 = Command::new(ffmpeg())
+            .arg("-version")
+            .output()
+            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).contains("version 6.1.1"));
         let cache = tempfile::tempdir().unwrap();
         let plan = committed_plan();
         for f in [&plan.fixtures[1], &plan.fixtures[2]] {
@@ -738,11 +750,8 @@ mod tests {
             };
             assert_eq!(r.duration_ms, pin.duration_ms as u64);
             let s = r.source.unwrap();
-            if s.matches_reference != Some(true) {
-                eprintln!(
-                    "{}: the WAV differs from the plan's reference (another ffmpeg?)",
-                    f.name
-                );
+            if v6_1_1 {
+                assert_eq!(s.matches_reference, Some(true), "{}", f.name);
             }
         }
     }

@@ -93,6 +93,13 @@ pub fn render(records: &[Record]) -> String {
                 .unwrap();
             }
             writeln!(s).unwrap();
+            for (name, _) in h
+                .fixtures
+                .iter()
+                .filter(|(_, f)| f["matches_reference_wav"] == false)
+            {
+                writeln!(s, "> Fixture {name}: the WAV differs from the plan's reference hash (cut with another ffmpeg than 6.1.1); its SHA-256 above is what was measured.\n").unwrap();
+            }
         }
     }
     if !h.skipped.is_empty() {

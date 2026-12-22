@@ -93,6 +93,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
           ffmpeg -version | head -1
+          # The plan's reference WAV hashes are this build's.
+          ffmpeg -version | head -1 | grep -q 'version 6.1.1-3ubuntu5'
       - run: cargo xtask spec check
       - run: cargo test --locked -p xtask
 
