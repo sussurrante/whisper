@@ -130,6 +130,7 @@ fn bench_writes_first_and_loaded_records_with_host_and_diagnostics() {
         );
         assert!(r["peak_rss_kb"].as_u64().unwrap() > 1000, "{r}");
         assert!(r["cpu_ms"].as_f64().unwrap() >= 0.0);
+        assert!(r["text"].is_string(), "the text is kept for the baseline check: {r}");
         assert_eq!(r["host"]["cpu_model"], "X");
         assert_eq!(r["host"]["runtime"], "rustc test");
         assert!(r["start_unix_ms"].as_u64().unwrap() <= r["end_unix_ms"].as_u64().unwrap());

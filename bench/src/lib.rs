@@ -18,4 +18,4 @@ mod summary;
 pub use publish::{publishable, IDLE_LOAD1_MAX, MIN_REPEATS};
 pub use record::{parse, Diag, Host, Queue, Record};
 pub use render::render;
-pub use summary::{summarise, Group, Stat};
+pub use summary::{summarise, text_disagreements, Group, Stat};

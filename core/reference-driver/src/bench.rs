@@ -125,7 +125,7 @@ pub fn run(
                         "threads": threads, "repeat": repeat, "wall_ms": wall, "cpu_ms": cpu,
                         "peak_rss_kb": peak_rss_kb(), "rss_before_load_kb": rss_before_load,
                         "start_unix_ms": start_ms, "end_unix_ms": unix_ms(),
-                        "diag": env["diag"], "host": host,
+                        "diag": env["diag"], "text": env["result"]["text"], "host": host,
                     })
                     .to_string(),
                 )

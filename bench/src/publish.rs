@@ -1,5 +1,5 @@
 use crate::record::Record;
-use crate::summary::summarise;
+use crate::summary::{summarise, text_disagreements};
 use std::collections::BTreeSet;
 
 /// Published figures are the median of at least this many repeats (#22 Q5).
@@ -96,6 +96,11 @@ pub fn publishable(records: &[Record]) -> Vec<String> {
             .collect(),
         &mut p,
     );
+    for d in text_disagreements(records) {
+        p.push(format!(
+            "text disagreement, the comparison is not like for like: {d}"
+        ));
+    }
     if !records.iter().any(|r| r.adapter == "whisper-cli") {
         p.push("no whisper-cli baseline records (the only comparison the method allows)".into());
     }

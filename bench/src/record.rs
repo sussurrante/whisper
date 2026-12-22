@@ -77,6 +77,9 @@ pub struct Record {
     pub end_unix_ms: Option<u64>,
     #[serde(default)]
     pub queue: Option<Queue>,
+    /// The transcript text, kept so that the baseline can be shown to decode the same way.
+    #[serde(default)]
+    pub text: Option<String>,
     pub host: Host,
 }
 

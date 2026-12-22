@@ -1,5 +1,5 @@
 use crate::record::Record;
-use crate::summary::{summarise, Group, Stat};
+use crate::summary::{summarise, text_disagreements, Group, Stat};
 use std::fmt::Write;
 
 fn ms(s: &Option<Stat>) -> String {
@@ -53,6 +53,9 @@ pub fn render(records: &[Record]) -> String {
     .unwrap();
     writeln!(s, "\nA First transcription loads its model (the load is in its time); a transcription on a Loaded model does not. Times are the median over the repeats, with (min–max). Model files are read from a warm page cache: page-cache coldness is never measured. `whisper-cli` is the engine's own CLI built from the same engine commit.\n").unwrap();
 
+    for d in text_disagreements(records) {
+        writeln!(s, "> **Text disagreement** (the adapters did not produce the same text, so this cell is not like for like): {d}\n").unwrap();
+    }
     let table = |s: &mut String,
                  title: &str,
                  note: &str,

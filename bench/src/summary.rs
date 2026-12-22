@@ -175,3 +175,44 @@ pub fn summarise(records: &[Record]) -> Vec<Group> {
     }
     groups
 }
+
+/// Lower-case letters and digits only: the comparison ignores case, spacing and punctuation.
+fn normalised(text: &str) -> String {
+    text.chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+/// Cells (model, fixture, threads) in which two adapters, `whisper-cli` included, produced a
+/// different text. ADR 0010: the baseline runs the same Decoding profile, so a difference means
+/// the comparison is not between like and like. Records without a text are not compared.
+pub fn text_disagreements(records: &[Record]) -> Vec<String> {
+    let mut cells: BTreeMap<
+        (String, String, u32),
+        BTreeMap<String, std::collections::BTreeSet<String>>,
+    > = BTreeMap::new();
+    for r in records.iter().filter(|r| r.queue.is_none()) {
+        if let Some(t) = &r.text {
+            cells
+                .entry((r.model.clone(), r.fixture.clone(), r.threads))
+                .or_default()
+                .entry(r.adapter.clone())
+                .or_default()
+                .insert(normalised(t));
+        }
+    }
+    let mut out = Vec::new();
+    for ((model, fixture, threads), by_adapter) in cells {
+        let all: std::collections::BTreeSet<&String> = by_adapter.values().flatten().collect();
+        if all.len() > 1 {
+            let adapters: Vec<&str> = by_adapter.keys().map(String::as_str).collect();
+            out.push(format!(
+                "{model} {fixture} threads={threads}: {} different texts across {}",
+                all.len(),
+                adapters.join(", ")
+            ));
+        }
+    }
+    out
+}

@@ -1,6 +1,6 @@
 //! The summariser is pure: records in, statistics and a table out. Test through its public
 //! interface (`parse`, `summarise`, `render`, `publishable`), never its internals.
-use bench::{parse, publishable, render, summarise, Group};
+use bench::{parse, publishable, render, summarise, text_disagreements, Group};
 use serde_json::{json, Value};
 
 fn host(machine: Option<&str>, indicative: bool) -> Value {
@@ -557,4 +557,51 @@ fn under_the_library_and_process_adapters_core_ms_includes_the_load() {
         10.0,
         "1200 - (200 + 100 + 890)"
     );
+}
+
+fn with_text(adapter: &str, text: &str) -> String {
+    let mut r: Value = serde_json::from_str(&rec(
+        adapter,
+        "first",
+        "tiny",
+        "en_clean",
+        1.0,
+        1,
+        None,
+        0,
+        host(None, true),
+    ))
+    .unwrap();
+    r["text"] = json!(text);
+    r.to_string()
+}
+
+#[test]
+fn texts_that_differ_only_in_case_and_punctuation_agree() {
+    let v = vec![
+        with_text("ffi", "Ask not what your country can do for you."),
+        with_text("whisper-cli", " ask not what your country can do for you"),
+    ];
+    assert_eq!(
+        text_disagreements(&parse(&lines(&v)).unwrap()),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn a_baseline_that_decodes_differently_is_reported() {
+    // ADR 0010: the baseline only means something if it produces the core's text.
+    let v = vec![
+        with_text("ffi", "ask not what your country can do for you"),
+        with_text("whisper-cli", "ask what your country can do"),
+    ];
+    let d = text_disagreements(&parse(&lines(&v)).unwrap());
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert!(
+        d[0].contains("whisper-cli") && d[0].contains("en_clean"),
+        "{d:?}"
+    );
+    let problems = publishable(&parse(&lines(&v)).unwrap());
+    assert!(problems.iter().any(|p| p.contains("text")), "{problems:?}");
+    assert!(render(&parse(&lines(&v)).unwrap()).contains("Text disagreement"));
 }
