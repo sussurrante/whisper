@@ -9,6 +9,7 @@ mod drift;
 mod goldens;
 mod notices;
 mod plan;
+mod readiness;
 
 use clap::Subcommand;
 use std::path::PathBuf;
@@ -80,6 +81,21 @@ pub enum ReleaseTask {
         /// Write the report here instead of stdout
         #[arg(long)]
         out: Option<PathBuf>,
+    },
+    /// Is the tree ready for the first v1 release? Read-only: pass / pending / unknown / fail per
+    /// prerequisite (no tags, versions, pin file, spec version, CI on main, the maintainer's
+    /// GitHub setup, ...). Never creates, writes or tags anything; exits 1 only on a `fail`
+    /// (docs/release-v1.md)
+    Readiness {
+        /// The repository root (default: the one above the current directory)
+        #[arg(long)]
+        root: Option<PathBuf>,
+        /// The GitHub repository whose state is read
+        #[arg(long, default_value = "sussurrante/whisper")]
+        repo: String,
+        /// Do not look at GitHub or the remote: those checks say `unknown`
+        #[arg(long)]
+        offline: bool,
     },
     /// Make one of a target's two archives (ADR 0006), flat and reproducible; prints its
     /// `sha256sum` line
@@ -169,6 +185,11 @@ fn repo_path(given: Option<PathBuf>, rel: &str) -> Result<PathBuf, String> {
 pub fn run(task: ReleaseTask) -> Result<(), String> {
     match task {
         ReleaseTask::Plan { tag, manifest } => plan::run(&tag, manifest),
+        ReleaseTask::Readiness {
+            root,
+            repo,
+            offline,
+        } => readiness::run(root, &repo, offline),
         ReleaseTask::DevRelease { lib_dir, out } => {
             let lib_dir = repo_path(lib_dir, "target/debug")?;
             let release = conformance_release(&lib_dir, &out)?;

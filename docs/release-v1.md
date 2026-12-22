@@ -1,0 +1,137 @@
+# The first v1 release: a checklist
+
+The maintainer's run of [#53](https://github.com/sussurrante/whisper/issues/53): spec 1.0, the Native core, the PHP SDK, the Laravel provider, Packagist. Written so the release is a checklist, not archaeology. **Nothing here was run by an agent**: no tag, no Release, no Packagist registration, no split repo, no spec freeze, no version bump (hard rule 6). The per-core mechanics are in [`releasing.md`](releasing.md); this page orders the whole release and says what stands in the way.
+
+Run this before you start, and after every step:
+
+```
+cargo xtask release readiness            # read-only; --offline skips GitHub and the remote
+```
+
+It prints `pass`, `pending` (not done yet), `unknown` (could not look: offline, no `gh`, no permission) or `FAIL` (a violated invariant) per prerequisite, and exits 1 only on a `FAIL`. It only reads: the working tree, local git, `git ls-remote --tags origin`, and `gh api --method GET`. It never fetches, writes or tags. It cannot see your decisions (below).
+
+## 1. Readiness today
+
+Checked on 2026-12-22 against `main` at `e63019d` (its CI was still running). "Check" is the id the command prints.
+
+### Checked by the command
+
+| Check | Status | What it says |
+|---|---|---|
+| `tags-local`, `tags-remote`, `releases` | pass | No `core-v*`, `php-v*`, `laravel-v*`, `go/v*` or `v<digit>…` tag, here or on origin, and no GitHub Release. Any of them is a `FAIL`: the release has started or something is wrong. |
+| `core-version` | pending | `Cargo.toml` is at `0.0.0`. Set `1.0.0` only after the #38 glibc decision (step 2). |
+| `goldens` | pass | Core `0.0.0` has unsealed goldens for the three targets. Core `1.0.0` has none yet: CI blesses them (step 3). |
+| `pin-file` | pending | No `php/resources/core-pin.json`. Expected until `core-v1.0.0` exists (step 8). |
+| `spec-version` | pass | `spec/wire-format.md` and the PHP conformance manifest both say 1.0. That is not the freeze (step 1). |
+| `package-constraints` | pass | The provider requires `sussurrante/whisper ^1.0`, its path-repository alias is `1.0.0`, and neither `composer.json` has a `version` key (Packagist reads the tag). |
+| `upstream-rows` | pending | All five drafts in `docs/upstream-drafts/` have their register row in [`upstream.md`](upstream.md); all five say "not yet reported" ([#51](https://github.com/sussurrante/whisper/issues/51): the maintainer posts them). |
+| `ruleset-file` | pass | `governance/rulesets/release-tags.json` is a tag ruleset over the four families. |
+| `release-report` | **FAIL** | Nothing attaches a conformance report to a release (gap 1 below). |
+| `herd-check` | pending | The Herd row still says "not yet run" ([#52](https://github.com/sussurrante/whisper/issues/52)). |
+| `bench-figures` | pending | No `bench/results/`: the published run is not done ([#48](https://github.com/sussurrante/whisper/issues/48)). |
+| `ci-main` | pending | Checks of `main` HEAD were still running. `FAIL` if any check run failed or was cancelled (re-run those). |
+| `ruleset-imported` | pending | `gh api repos/sussurrante/whisper/rulesets` returns `[]`. |
+| `environment-release` | pending | No `release` environment (it must have a required reviewer, or `publish` runs unattended: `FAIL` without one). |
+| `repo-.github`, `repo-whisper-php`, `repo-whisper-laravel` | pending | None exists: the org holds only `whisper`. |
+| `secret-split-push-token` | pending | `SPLIT_PUSH_TOKEN` is not set, so Split is a no-op. |
+
+At the time of writing: 7 pass, 12 pending, 0 unknown, 1 fail.
+
+### Not checkable: maintainer actions and decisions
+
+| Item | Source | State |
+|---|---|---|
+| Org and repo governance created (`.github` repo, code-of-conduct contact, split repos, PAT, Split run, test PR) | [#50](https://github.com/sussurrante/whisper/issues/50), [`governance/README.md`](../governance/README.md) | Drafts only; the checklist there is untouched. |
+| Ruleset's bypass list shows "Repository admin" only (`actor_id: 5` is unconfirmed) | #40 Resolution, `governance/README.md` | Open until you import it. |
+| #48 published figures | [`bench/README.md`](../bench/README.md) | Pending. [#53's blocked-by list](https://github.com/sussurrante/whisper/issues/53) does not include #48; the docs say "pending" where a figure would be. |
+| #52 Herd result | [`herd-check/README.md`](herd-check/README.md) | Pending. A pass or fail changes only one row of the support matrix; "Unverified" is a valid v1 state. |
+| #51 upstream reports | [`upstream-drafts/README.md`](upstream-drafts/README.md) | Drafts only. Not needed for a tag; replace each "not yet reported" cell after posting. |
+| Spec freeze | #12, ADR 0008 | Not done; see step 1, no procedure existed. |
+| The decisions of the Resolution comments | next section | All open. |
+
+## 2. Gaps this review found
+
+1. **No release report is attached by anything.** [#12](https://github.com/sussurrante/whisper/issues/12) Q11 and #53's scope want a machine-readable conformance report (cases × environment × outcome) on each release. `release.yml` runs conformance on the exact archives, but it only prints the result to the job log, and `.github/scripts/publish-release.sh` uploads the archives, `SHA256SUMS`, `core-pin.json` and the sealed goldens, nothing else. No workflow exists for `php-v*` or `laravel-v*`. `release readiness` fails until `publish-release.sh` names a `conformance-report` file. Not patched here: changing `release.yml` needs another dry run. **Decide before step 6**: a follow-up ticket that makes the comparator emit the report, uploads it as an artefact of each conformance job and adds it to the publish set; or the interim below.
+   - *Interim:* after the core release, save each target's conformance output from the release run's logs as text files and `gh release upload core-v1.0.0 <files>`; for the packages, link the CI run in the release notes. Say that it is not machine-readable.
+2. **Split repo tags have no tooling.** `split.yml` pushes branches only ("tags belong to the release ticket"). A `v1.0.0` tag on a split repo must point at the commit the split produced for the monorepo tag's commit, or it lands off `main`. The split is deterministic, so step 9 gives the command that computes that commit and a check that the split repo's `main` already contains it.
+3. **The spec freeze has no procedure in the record.** Step 1 proposes one; confirm or replace it.
+4. **The core's 1.0.0 goldens do not exist** and `Cargo.toml` is at 0.0.0, so a tag now fails `xtask release plan`. Steps 2 and 3.
+5. **The provider's `composer.json` carries a path repository** with a `1.0.0` alias. Packagist ignores `repositories` of a package it indexes, so it is harmless, but check that `composer require sussurrante/whisper-laravel` on a clean machine resolves the SDK from Packagist (step 11 does).
+
+## 3. Decisions: what blocks v1 and what can wait
+
+Read from the Resolution comments of [#38](https://github.com/sussurrante/whisper/issues/38), [#40](https://github.com/sussurrante/whisper/issues/40), [#42](https://github.com/sussurrante/whisper/issues/42), [#44](https://github.com/sussurrante/whisper/issues/44), [#46](https://github.com/sussurrante/whisper/issues/46) and [#47](https://github.com/sussurrante/whisper/issues/47). Nothing here is decided; "blocks" means the release cannot be correct without it.
+
+### Blocks v1
+
+| Decision | Source | Why it blocks |
+|---|---|---|
+| **Output depends on the host's glibc** (7 of 21 cases differ on x86-64, 8 on arm64): provide the decoder's few libm functions from our own objects, or weaken the promise to "byte-identical for a given target and libm" | #38 (1), [ADR 0005](adr/0005-v1-targets.md) | The goldens and the byte-for-byte promise ship in 1.0.0. After the release a change to output needs a core minor and a drift report. Decide before the `Cargo.toml` bump. |
+| **Import the tag ruleset and check its bypass list** (`actor_id: 5` unconfirmed) | #40 (1), `governance/README.md` | `release.yml` is already on `main`: until the ruleset is in force anyone with write access could push `core-v*`. |
+| **Create the `release` environment with yourself as required reviewer** | #40 (2) | Without it `publish` runs unattended. |
+| **`Whisper::adapter()`: public or `@internal`?** | #44 | It is public API in 1.0; making it `@internal` later breaks callers. |
+| **Test or drop the `illuminate/* ^13.0` floor** | #46 (2) | `^13.0` is declared but untested (the success bar runs on the newest laravel/laravel only). Decide before `laravel-v1.0.0`. |
+| **The release report** (gap 1) and **the spec-freeze rule** (step 1, including what "two packages pass it" means for v1: the PHP SDK and the core CLI driver, with Rust a placeholder) | #12 Q11, this page | Part of #53's scope. |
+| **Governance repos, split repos, `SPLIT_PUSH_TOKEN`** | #50 | There is nothing to register on Packagist without them. |
+
+### Can wait (does not change the 1.0.0 bytes or the public API)
+
+| Decision | Source | Note |
+|---|---|---|
+| macOS forked child about 7× slower | #38 (2), [ADR 0004](adr/0004-openmp-on-in-native-core.md) | Accept for v1 and say so in the ADR; a `pthread_atfork` fix or OpenMP off on macOS is a later core release. |
+| Stray 2 MB shellcheck wheel still served by its old SHA; 18 permanent Sigstore entries from dry runs | #40 (3), (4) | Informational. Dry-run attestation is opt-in now. |
+| `setpgid(0,0)` in the CLI so the timeout can kill a group | #44 | A later core. |
+| Child environment scrubbing list, `OMP_*`/`KMP_*` pass-through | #44 | Documented in the support matrix; confirm or change in a minor. |
+| Pin override removed from production, `/proc/cpuinfo` unreadable leaves the check to the core, `install` is core-only | #42 | Decisions taken for you; confirm. |
+| Side-effect-free `environment()` | #42 | Not built; additive. |
+| Model-management categories do not fail over; `core_dir` and `hf_token` read the SDK's environment | #46 (3), (4) | Recorded in ADR 0009; confirm. |
+| Per-model job-timeout warning in `whisper:doctor` | #47 (1) | Needs #48 figures; a minor. |
+| `CoreState::Unpinned` is a doctor failure; probe memory; a public accessor for the default model id | #47 (2)–(5) | Confirm; the accessor is additive. |
+| `since`/spec-version handling for a package pinned to a sealed core | #40 open, #33 | Matters at the first spec minor. |
+| The real `publish` job and the "tag is on `main`" check have never run | #40 open | The first real tag is their first run: watch the Actions run, keep the reviewer approval for last. |
+| Three known flaky tests (fake-ffmpeg race, #37 thread sample, PHP `.part`) | #40 open | Re-run only the failed job; a hardening task. |
+
+## 4. The sequence
+
+Every command is from [`releasing.md`](releasing.md) or `cargo xtask`. Boxes are yours to tick.
+
+### Before anything is tagged
+
+- [ ] **Step 0: setup that is already late.** The ruleset, the `release` environment, `sussurrante/.github`, `sussurrante/whisper-php`, `sussurrante/whisper-laravel`, `SPLIT_PUSH_TOKEN`, a Split run ([`governance/README.md`](../governance/README.md) is the checklist). `release readiness` shows `ruleset-imported`, `environment-release`, `repo-*` and `secret-split-push-token` as `pass`.
+- [ ] **Step 1: freeze spec 1.0** (proposed; the record has no procedure).
+  1. The ADR 0010 re-checks the freeze waits for are done: beam 5 memory flat over 200 jobs and FFI, CLI and library output identical ([#37](https://github.com/sussurrante/whisper/issues/37), measured on `base`, [`measurements/37`](measurements/37/README.md)); the two adapters agree on every case (#44, `adapters_agree.php`).
+  2. Decide the gap 1 and "two packages" questions above.
+  3. `cargo xtask spec check`, `cargo xtask conformance fixtures --check`, `cargo xtask registry check`.
+  4. One commit on `main` that changes the wording of `spec/README.md` from "filling in" to "1.0, frozen: a fix to the prose, schemas or cases is a patch; new cases, options and Diagnostics keys are a minor; changing or removing one is a major" (#12 Q5), and edits nothing else in `spec/`. The commit core is tagged from is the freeze. No tag is made for the spec.
+- [ ] **Step 2: decide #38's glibc question; then set the core version.** Set `version = "1.0.0"` in the root `Cargo.toml` and let `cargo build` update `Cargo.lock` (CI uses `--locked`).
+- [ ] **Step 3: bless the 1.0.0 goldens.** Push the branch. CI's `native-core` job blesses the missing `spec/conformance/goldens/1.0.0/<target>/`, fails on purpose and uploads `goldens-<target>`; commit those artefacts untouched, with the run URL in the message. Remove the unreleased `0.0.0` directory in the same branch (nothing pins it). `cargo xtask release check-patch` then says there is nothing to reproduce (no earlier sealed core, so no drift report).
+- [ ] **Step 4: dry run.** Push a commit whose message contains `[release-dry-run]` to a `build/**` branch. It does not attest unless you write `[release-dry-run attest]` (a permanent public log entry). Read its artefacts: archives for three targets, conformance on them, scratch seals, `core-pin.json`.
+- [ ] **Step 5: land it.** Fast-forward `main`. `release readiness`: `core-version` pass, `goldens` pass, `ci-main` pass, no `FAIL`.
+
+### The release
+
+- [ ] **Step 6: tag the core**, from `main`: `git tag core-v1.0.0 && git push origin core-v1.0.0`. Approve `publish` in the `release` environment when its run asks. Check the Release has the six archives, `SHA256SUMS`, `core-pin.json` and `sealed-goldens-1.0.0.tar.gz`, and the release report (gap 1). Verify an archive: `gh attestation verify <archive> --repo sussurrante/whisper --source-ref refs/tags/core-v1.0.0`.
+- [ ] **Step 7: seal.** Download `sealed-goldens-1.0.0.tar.gz`, unpack it, run `cargo xtask release apply-seal --bundle <dir>`, commit the result. CI's `release-rules` job (`check-seals`) must pass.
+- [ ] **Step 8: the PHP pin file** ([Committing the pin file](releasing.md#committing-the-pin-file)).
+  1. `gh release download core-v1.0.0 --pattern 'core-pin.json' --dir <dir>`, then `gh attestation verify <dir>/core-pin.json --repo sussurrante/whisper --source-ref refs/tags/core-v1.0.0`.
+  2. Copy it, untouched, to `php/resources/core-pin.json`. Never edit it.
+  3. `gh release download core-v1.0.0 --pattern '*.tar.gz' --dir <archives>`, then `cargo xtask release pin-file --check --dir <archives> --version 1.0.0 --tag core-v1.0.0 --goldens-root spec/conformance/goldens --out php/resources/core-pin.json`. It must say it matches.
+  4. Merge it to `main` (steps 7 and 8 can be one branch). The SDK's CI can install the real core only now. `release readiness`: `pin-file` pass. Wait for the Split run to push `php/` to `whisper-php` and `laravel/` to `whisper-laravel`.
+- [ ] **Step 9: tag the SDK**, on the `main` commit that holds the pin file: `git tag php-v1.0.0 && git push origin php-v1.0.0`. The split repo gets the plain tag on the commit the split made of that same tree:
+  ```
+  sha=$(git subtree split --prefix=php php-v1.0.0)
+  git ls-remote https://github.com/sussurrante/whisper-php main     # the split's main must be this sha, or contain it
+  git push https://github.com/sussurrante/whisper-php.git "$sha:refs/tags/v1.0.0"
+  ```
+  If `main` does not contain `$sha`, stop: the Split run has not caught up. (Needs a full clone, as `split.yml` uses.)
+- [ ] **Step 10: Packagist, the SDK first.** Submit `https://github.com/sussurrante/whisper-php`; the package name is the `composer.json` `name`, `sussurrante/whisper`, which claims the `sussurrante` vendor. Enable the GitHub auto-update hook. Check `composer show -a sussurrante/whisper` lists 1.0.0.
+- [ ] **Step 11: the provider.** `git tag laravel-v1.0.0 && git push origin laravel-v1.0.0`, then the same split-tag recipe with `--prefix=laravel` into `whisper-laravel`; submit `https://github.com/sussurrante/whisper-laravel` (`sussurrante/whisper-laravel`). Only after step 10: it requires `sussurrante/whisper ^1.0`.
+- [ ] **Step 12: attach the release reports** per gap 1.
+
+### Proving #53's done-when
+
+#53's box is: on stock Linux and macOS, a fresh Laravel app runs `composer require`, `php artisan whisper:install`, `Transcription::fromStorage('x.mp3')->generate(provider: 'whisper')`. It can only be proved after a real release, so **it stays unticked and #53 stays open** until you have done this:
+
+- [ ] On a stock Linux x86-64 or arm64 and on a macOS arm64 machine, a fresh `composer create-project laravel/laravel`, then `composer require sussurrante/whisper-laravel`, `php artisan whisper:install`, `php artisan whisper:doctor`, and the `Transcription` call with a real `x.mp3`. No path repositories, no mirror, no `SUSSURRANTE_WHISPER_TEST_PIN`.
+
+The same flow is already proved against a scratch release by the `success-bar` job of [`.github/workflows/laravel.yml`](../.github/workflows/laravel.yml) (named "success bar (<target>, <adapter> adapter)"), which runs [`.github/scripts/laravel-success-bar.sh`](../.github/scripts/laravel-success-bar.sh) on a fresh Laravel app on Linux x86-64, Linux arm64 and macOS arm64, through the FFI and the process adapter (6 legs). It uses `cargo xtask release dev-release` (a scratch core, never published), the fake mirror and the test pin hook, and path repositories for the two packages. What it cannot prove: the real GitHub Release download, the committed pin file, the attestation, Packagist resolution, and a stock machine instead of a CI image.

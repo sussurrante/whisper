@@ -1,6 +1,6 @@
 # Releasing the Native core
 
-How a Native core version is released (ADR 0006, #40). The maintainer does steps 1, 3 and 5 to 7; CI does the rest. Nothing here is run by an agent: no tag, no Release, no registry (hard rule 6).
+How a Native core version is released (ADR 0006, #40). The maintainer does steps 1, 3 and 5 to 7; CI does the rest. Nothing here is run by an agent: no tag, no Release, no registry (hard rule 6). The whole first release (spec, core, SDKs, Packagist), in order and with its readiness table, is [`release-v1.md`](release-v1.md); `cargo xtask release readiness` checks what a machine can.
 
 1. **Decide the version.** A patch (same bytes) , a minor (an engine bump, any change to output bytes, a new option) or a major (a C ABI break). Set `version` in the root `Cargo.toml`.
 2. **Bless the goldens** for that version on each target: CI's `native-core` job blesses a missing directory, fails on purpose and uploads `goldens-<target>`; commit those artefacts untouched (#38). Goldens for a version stay unsealed until the release.

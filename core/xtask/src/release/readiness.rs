@@ -1,0 +1,1362 @@
+//! `cargo xtask release readiness` (#53): is the tree ready for the first v1 release, as far as a
+//! machine can tell? It READS the working tree, local git, `git ls-remote` and GET requests
+//! through `gh`, and changes nothing: no fetch, no write, no tag, no API call that is not a
+//! GET (hard rule 6). Outcomes: `pass`, `pending` (not done yet, expected before the release),
+//! `unknown` (could not look: offline, no `gh`, no permission) and `fail` (a violated
+//! invariant, such as a tag that already exists). Only `fail` makes the command exit non-zero.
+//! What a machine cannot see (the maintainer's decisions) is in docs/release-v1.md.
+//!
+//! The outside world is behind [`Host`], so the unit tests run on fakes.
+use serde_json::Value;
+use std::fs;
+use std::path::Path;
+use std::process::Command;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Status {
+    Pass,
+    Pending,
+    Unknown,
+    Fail,
+}
+
+#[derive(Debug)]
+pub struct Check {
+    pub id: String,
+    pub status: Status,
+    pub detail: String,
+}
+
+#[derive(Debug)]
+pub enum GhError {
+    /// HTTP 404: the thing does not exist
+    NotFound,
+    /// no `gh`, offline, 403, anything else: we could not look
+    Unavailable(String),
+}
+
+/// Everything the checks read from outside the working tree.
+pub trait Host {
+    fn local_tags(&self) -> Result<Vec<String>, String>;
+    fn remote_tags(&self) -> Result<Vec<String>, String>;
+    /// The commit `origin/main` points to in this clone (no fetch)
+    fn origin_main(&self) -> Result<String, String>;
+    /// A GET of a GitHub REST path (`repos/<owner>/<repo>/...`), the body
+    fn gh_get(&self, path: &str) -> Result<String, GhError>;
+}
+
+const TARGETS: [&str; 3] = ["linux-x86_64-v3", "linux-arm64-v8.2", "macos-arm64"];
+const TAG_FAMILIES: [&str; 5] = ["core-v", "php-v", "laravel-v", "go/v", "v"];
+const TAG_PATTERNS: [&str; 4] = [
+    "refs/tags/core-v*",
+    "refs/tags/php-v*",
+    "refs/tags/laravel-v*",
+    "refs/tags/go/v*",
+];
+
+fn check(id: &str, status: Status, detail: impl Into<String>) -> Check {
+    Check {
+        id: id.into(),
+        status,
+        detail: detail.into(),
+    }
+}
+
+fn read(root: &Path, rel: &str) -> Result<String, String> {
+    fs::read_to_string(root.join(rel)).map_err(|e| format!("{rel}: {e}"))
+}
+
+fn read_json(root: &Path, rel: &str) -> Result<Value, String> {
+    serde_json::from_str(&read(root, rel)?).map_err(|e| format!("{rel}: {e}"))
+}
+
+/// A tag of a release family: `core-v…`, `php-v…`, `laravel-v…`, `go/v…` or a plain `v<digit>…`.
+fn is_release_tag(t: &str) -> bool {
+    TAG_FAMILIES.iter().any(|f| {
+        t.strip_prefix(f).is_some_and(|rest| {
+            *f != "v" && !rest.is_empty() || rest.starts_with(|c: char| c.is_ascii_digit())
+        })
+    })
+}
+
+fn tags_check(id: &str, place: &str, tags: Result<Vec<String>, String>) -> Check {
+    match tags {
+        Err(e) => check(
+            id,
+            Status::Unknown,
+            format!("could not list {place} tags: {e}"),
+        ),
+        Ok(t) => {
+            let found: Vec<_> = t.iter().filter(|t| is_release_tag(t)).collect();
+            if found.is_empty() {
+                check(id, Status::Pass, format!("no release tag exists {place}"))
+            } else {
+                check(
+                    id,
+                    Status::Fail,
+                    format!("release tags already exist {place}: {found:?}"),
+                )
+            }
+        }
+    }
+}
+
+fn gh_status(id: &str, e: GhError, absent: &str) -> Check {
+    match e {
+        GhError::NotFound => check(id, Status::Pending, absent),
+        GhError::Unavailable(m) => check(id, Status::Unknown, format!("could not ask GitHub: {m}")),
+    }
+}
+
+fn core_version(root: &Path) -> Result<String, String> {
+    super::plan::workspace_version(&root.join("Cargo.toml"))
+}
+
+fn check_core_version(root: &Path) -> Check {
+    match core_version(root) {
+        Err(e) => check("core-version", Status::Fail, e),
+        Ok(v) if v == "1.0.0" => check("core-version", Status::Pass, "Cargo.toml is at 1.0.0"),
+        Ok(v) if v == "0.0.0" => check(
+            "core-version",
+            Status::Pending,
+            "Cargo.toml is at 0.0.0: set 1.0.0 once the #38 glibc decision is made (release-v1.md step 2)",
+        ),
+        Ok(v) => check("core-version", Status::Fail, format!("the first release is 1.0.0, Cargo.toml says {v}")),
+    }
+}
+
+fn check_goldens(root: &Path) -> Check {
+    let v = match core_version(root) {
+        Ok(v) => v,
+        Err(e) => return check("goldens", Status::Fail, e),
+    };
+    let dir = root.join("spec/conformance/goldens").join(&v);
+    if !dir.is_dir() {
+        return check(
+            "goldens",
+            Status::Pending,
+            format!(
+                "no goldens for core {v}: CI's native-core job blesses them (release-v1.md step 3)"
+            ),
+        );
+    }
+    let mut problems = vec![];
+    for t in TARGETS {
+        match read_json(
+            root,
+            &format!("spec/conformance/goldens/{v}/{t}/MANIFEST.json"),
+        ) {
+            Err(_) => problems.push(format!("{t}: no MANIFEST.json")),
+            Ok(m) => {
+                if m["released"] != false {
+                    problems.push(format!(
+                        "{t}: sealed (no release exists, so nothing may be)"
+                    ));
+                }
+                if m["core_version"] != v.as_str() {
+                    problems.push(format!("{t}: manifest is for another core version"));
+                }
+            }
+        }
+    }
+    if problems.is_empty() {
+        check(
+            "goldens",
+            Status::Pass,
+            format!("core {v}: three targets, unsealed"),
+        )
+    } else {
+        check("goldens", Status::Fail, problems.join("; "))
+    }
+}
+
+fn check_pin(root: &Path) -> Check {
+    let rel = "php/resources/core-pin.json";
+    if !root.join(rel).exists() {
+        return check(
+            "pin-file",
+            Status::Pending,
+            "no php/resources/core-pin.json (expected until core-v1.0.0 is released: release-v1.md step 8)",
+        );
+    }
+    let v = match core_version(root) {
+        Ok(v) => v,
+        Err(e) => return check("pin-file", Status::Fail, e),
+    };
+    let pin = match read_json(root, rel) {
+        Ok(p) => p,
+        Err(e) => return check("pin-file", Status::Fail, e),
+    };
+    let mut problems = vec![];
+    if pin["schema"] != 1 {
+        problems.push("schema is not 1".to_string());
+    }
+    if pin["core_version"] != v.as_str() {
+        problems.push(format!(
+            "core_version is {}, Cargo.toml says {v}",
+            pin["core_version"]
+        ));
+    }
+    if pin["tag"] != format!("core-v{v}").as_str() {
+        problems.push(format!(
+            "tag is {} (a dry run's pin names a -dryrun tag), want core-v{v}",
+            pin["tag"]
+        ));
+    }
+    for t in TARGETS {
+        let e = &pin["targets"][t];
+        if !(e["shared"].is_object() && e["static"].is_object()) {
+            problems.push(format!("{t}: needs a shared and a static entry"));
+        }
+    }
+    if problems.is_empty() {
+        check(
+            "pin-file",
+            Status::Pass,
+            format!("pins core {v} (hashes: run `pin-file --check`, step 8)"),
+        )
+    } else {
+        check("pin-file", Status::Fail, problems.join("; "))
+    }
+}
+
+fn check_spec_version(root: &Path) -> Check {
+    let mut seen: Vec<(String, String)> = vec![];
+    match read(root, "spec/wire-format.md") {
+        Ok(t) => {
+            let v = t
+                .lines()
+                .next()
+                .and_then(|l| l.split("(spec ").nth(1))
+                .and_then(|r| r.split(')').next());
+            seen.push(("spec/wire-format.md".into(), v.unwrap_or("?").to_string()));
+        }
+        Err(e) => return check("spec-version", Status::Fail, e),
+    }
+    match read_json(root, "php/tests/conformance/manifest.json") {
+        Ok(m) => seen.push((
+            "php conformance manifest".into(),
+            m["spec_version"].as_str().unwrap_or("?").to_string(),
+        )),
+        Err(e) => return check("spec-version", Status::Fail, e),
+    }
+    let first = seen[0].1.clone();
+    let list = seen
+        .iter()
+        .map(|(w, v)| format!("{w}: {v}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if seen.iter().all(|(_, v)| *v == first) && first == "1.0" {
+        check("spec-version", Status::Pass, format!("every statement says spec 1.0 ({list}); the freeze itself is the maintainer's step 1"))
+    } else {
+        check(
+            "spec-version",
+            Status::Fail,
+            format!("expected spec 1.0 everywhere: {list}"),
+        )
+    }
+}
+
+fn check_constraints(root: &Path) -> Check {
+    let (php, laravel) = match (
+        read_json(root, "php/composer.json"),
+        read_json(root, "laravel/composer.json"),
+    ) {
+        (Ok(p), Ok(l)) => (p, l),
+        (Err(e), _) | (_, Err(e)) => return check("package-constraints", Status::Fail, e),
+    };
+    let mut problems = vec![];
+    if php.get("version").is_some() {
+        problems.push(
+            "php/composer.json has a `version` key: Packagist takes it from the tag".to_string(),
+        );
+    }
+    if laravel.get("version").is_some() {
+        problems.push("laravel/composer.json has a `version` key".to_string());
+    }
+    let req = laravel["require"]["sussurrante/whisper"]
+        .as_str()
+        .unwrap_or("");
+    if !req.starts_with("^1.") {
+        problems.push(format!(
+            "laravel requires sussurrante/whisper `{req}`, want ^1.x"
+        ));
+    }
+    let alias = laravel["repositories"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r["options"]["versions"]["sussurrante/whisper"].as_str())
+        .next();
+    if alias.is_some_and(|a| !a.starts_with("1.")) {
+        problems.push(format!(
+            "the path repository aliases the SDK as {}, want 1.x",
+            alias.unwrap()
+        ));
+    }
+    if problems.is_empty() {
+        check(
+            "package-constraints",
+            Status::Pass,
+            format!(
+                "laravel requires sussurrante/whisper {req}; neither package has a `version` key"
+            ),
+        )
+    } else {
+        check("package-constraints", Status::Fail, problems.join("; "))
+    }
+}
+
+fn check_upstream(root: &Path) -> Check {
+    let (readme, register) = match (
+        read(root, "docs/upstream-drafts/README.md"),
+        read(root, "docs/upstream.md"),
+    ) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => return check("upstream-rows", Status::Fail, e),
+    };
+    let (mut missing, mut unposted, mut rows) = (vec![], 0, 0);
+    for line in readme.lines().filter(|l| l.starts_with("| [`")) {
+        let cols: Vec<&str> = line.split('|').map(str::trim).collect();
+        let draft = cols
+            .get(1)
+            .and_then(|c| c.split("](").nth(1))
+            .and_then(|r| r.split(')').next());
+        let quote = cols
+            .get(3)
+            .and_then(|c| c.strip_prefix('"'))
+            .and_then(|c| c.split('"').next());
+        let (Some(draft), Some(quote)) = (draft, quote) else {
+            missing.push(format!("unreadable draft row: {line}"));
+            continue;
+        };
+        rows += 1;
+        if !root.join("docs/upstream-drafts").join(draft).is_file() {
+            missing.push(format!("draft {draft} is not there"));
+        }
+        match register.lines().find(|l| l.contains(quote)) {
+            None => missing.push(format!("no register row for \"{quote}\"")),
+            Some(l) if l.contains("not yet reported") => unposted += 1,
+            Some(_) => {}
+        }
+    }
+    if rows == 0 {
+        check(
+            "upstream-rows",
+            Status::Fail,
+            "docs/upstream-drafts/README.md lists no drafts",
+        )
+    } else if !missing.is_empty() {
+        check("upstream-rows", Status::Fail, missing.join("; "))
+    } else if unposted > 0 {
+        check("upstream-rows", Status::Pending, format!("all {rows} drafts have their register row; {unposted} not yet posted (maintainer, #51)"))
+    } else {
+        check(
+            "upstream-rows",
+            Status::Pass,
+            format!("all {rows} reports are posted and linked in the register"),
+        )
+    }
+}
+
+fn check_ruleset_file(root: &Path) -> Check {
+    let r = match read_json(root, "governance/rulesets/release-tags.json") {
+        Ok(r) => r,
+        Err(e) => return check("ruleset-file", Status::Fail, e),
+    };
+    let have: Vec<&str> = r["conditions"]["ref_name"]["include"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    let lacking: Vec<_> = TAG_PATTERNS.iter().filter(|p| !have.contains(p)).collect();
+    if r["target"] == "tag" && lacking.is_empty() {
+        check(
+            "ruleset-file",
+            Status::Pass,
+            "governance/rulesets/release-tags.json covers the four tag families",
+        )
+    } else {
+        check(
+            "ruleset-file",
+            Status::Fail,
+            format!("the ruleset file is not a tag ruleset over {lacking:?}"),
+        )
+    }
+}
+
+fn check_release_report(root: &Path) -> Check {
+    match read(root, ".github/scripts/publish-release.sh") {
+        Ok(t) if t.contains("conformance-report") => check("release-report", Status::Pass, "the publish set includes a conformance report"),
+        Ok(_) => check(
+            "release-report",
+            Status::Fail,
+            "publish-release.sh attaches no conformance report (#12 Q11, #53 scope): see release-v1.md, gap 1",
+        ),
+        Err(e) => check("release-report", Status::Fail, e),
+    }
+}
+
+fn check_herd(root: &Path) -> Check {
+    match read(root, "docs/support-matrix.md") {
+        Err(e) => check("herd-check", Status::Fail, e),
+        Ok(t) => match t.lines().find(|l| l.contains("Laravel Herd")) {
+            None => check(
+                "herd-check",
+                Status::Fail,
+                "no Laravel Herd row in docs/support-matrix.md",
+            ),
+            Some(l) if l.contains("not yet run") => check(
+                "herd-check",
+                Status::Pending,
+                "the Herd row still says \"not yet run\" (maintainer, #52)",
+            ),
+            Some(_) => check(
+                "herd-check",
+                Status::Pass,
+                "the Herd row no longer says \"not yet run\"",
+            ),
+        },
+    }
+}
+
+fn check_bench(root: &Path) -> Check {
+    let has = fs::read_dir(root.join("bench/results"))
+        .map(|mut d| d.next().is_some())
+        .unwrap_or(false);
+    if has {
+        check(
+            "bench-figures",
+            Status::Pass,
+            "bench/results/ holds published figures",
+        )
+    } else {
+        check(
+            "bench-figures",
+            Status::Pending,
+            "no bench/results/: the maintainer's published run (#48) has not happened",
+        )
+    }
+}
+
+fn check_ci(repo: &str, host: &dyn Host) -> Check {
+    let sha = match host.origin_main() {
+        Ok(s) => s,
+        Err(e) => {
+            return check(
+                "ci-main",
+                Status::Unknown,
+                format!("no origin/main in this clone: {e}"),
+            )
+        }
+    };
+    let body = match host.gh_get(&format!(
+        "repos/{repo}/commits/{sha}/check-runs?per_page=100"
+    )) {
+        Ok(b) => b,
+        Err(GhError::NotFound) => {
+            return check(
+                "ci-main",
+                Status::Unknown,
+                format!("GitHub does not know commit {sha} (not pushed?)"),
+            )
+        }
+        Err(e) => return gh_status("ci-main", e, ""),
+    };
+    let v: Value = match serde_json::from_str(&body) {
+        Ok(v) => v,
+        Err(e) => {
+            return check(
+                "ci-main",
+                Status::Unknown,
+                format!("unreadable answer: {e}"),
+            )
+        }
+    };
+    let runs = v["check_runs"].as_array().cloned().unwrap_or_default();
+    let short = &sha[..sha.len().min(7)];
+    let bad: Vec<_> = runs
+        .iter()
+        .filter(|r| {
+            r["status"] == "completed"
+                && !["success", "skipped", "neutral"]
+                    .contains(&r["conclusion"].as_str().unwrap_or(""))
+        })
+        .collect();
+    if !bad.is_empty() {
+        check(
+            "ci-main",
+            Status::Fail,
+            format!(
+                "{} check run(s) of {short} did not succeed (re-run the cancelled ones)",
+                bad.len()
+            ),
+        )
+    } else if runs.is_empty() || runs.iter().any(|r| r["status"] != "completed") {
+        check(
+            "ci-main",
+            Status::Pending,
+            format!("checks of {short} are not all finished"),
+        )
+    } else if v["total_count"].as_u64().unwrap_or(0) as usize > runs.len() {
+        check(
+            "ci-main",
+            Status::Pending,
+            format!(
+                "{short} has more than {} check runs: look at them by hand",
+                runs.len()
+            ),
+        )
+    } else {
+        check(
+            "ci-main",
+            Status::Pass,
+            format!(
+                "all {} check runs of {short} succeeded or were skipped",
+                runs.len()
+            ),
+        )
+    }
+}
+
+fn check_releases(repo: &str, host: &dyn Host) -> Check {
+    match host.gh_get(&format!("repos/{repo}/releases?per_page=1")) {
+        Err(e) => gh_status("releases", e, "no releases"),
+        Ok(b) => match serde_json::from_str::<Value>(&b) {
+            Ok(v) if v.as_array().is_some_and(|a| a.is_empty()) => {
+                check("releases", Status::Pass, "no GitHub Release exists")
+            }
+            Ok(_) => check("releases", Status::Fail, "a GitHub Release already exists"),
+            Err(e) => check(
+                "releases",
+                Status::Unknown,
+                format!("unreadable answer: {e}"),
+            ),
+        },
+    }
+}
+
+fn check_ruleset_imported(root: &Path, repo: &str, host: &dyn Host) -> Check {
+    let name = read_json(root, "governance/rulesets/release-tags.json")
+        .ok()
+        .and_then(|r| r["name"].as_str().map(str::to_string))
+        .unwrap_or_default();
+    match host.gh_get(&format!("repos/{repo}/rulesets")) {
+        Err(e) => gh_status("ruleset-imported", e, "no rulesets"),
+        Ok(b) => {
+            let v: Value = serde_json::from_str(&b).unwrap_or(Value::Null);
+            match v.as_array().and_then(|a| a.iter().find(|r| r["name"] == name.as_str() && r["target"] == "tag")) {
+                None => check("ruleset-imported", Status::Pending, "the tag ruleset is not imported (maintainer, #50; before release.yml is used)"),
+                Some(r) if r["enforcement"] == "active" => check("ruleset-imported", Status::Pass, "the tag ruleset is imported and active (still check its bypass list by hand: governance/README.md)"),
+                Some(r) => check("ruleset-imported", Status::Fail, format!("the tag ruleset is imported but its enforcement is {}", r["enforcement"])),
+            }
+        }
+    }
+}
+
+fn check_environment(repo: &str, host: &dyn Host) -> Check {
+    match host.gh_get(&format!("repos/{repo}/environments/release")) {
+        Err(e) => gh_status(
+            "environment-release",
+            e,
+            "no `release` environment (maintainer, #50)",
+        ),
+        Ok(b) => {
+            let v: Value = serde_json::from_str(&b).unwrap_or(Value::Null);
+            let reviewed = v["protection_rules"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|r| r["type"] == "required_reviewers");
+            if reviewed {
+                check(
+                    "environment-release",
+                    Status::Pass,
+                    "the `release` environment has a required reviewer",
+                )
+            } else {
+                check("environment-release", Status::Fail, "the `release` environment has no required reviewer: `publish` would run unattended")
+            }
+        }
+    }
+}
+
+fn check_org_repos(repo: &str, host: &dyn Host) -> Vec<Check> {
+    let owner = repo.split('/').next().unwrap_or(repo);
+    [
+        (".github", "the org's default community files"),
+        ("whisper-php", "the PHP SDK split repo"),
+        ("whisper-laravel", "the Laravel provider split repo"),
+    ]
+    .iter()
+    .map(|(name, what)| {
+        let id = format!("repo-{name}");
+        match host.gh_get(&format!("repos/{owner}/{name}")) {
+            Ok(_) => check(&id, Status::Pass, format!("{owner}/{name} exists ({what})")),
+            Err(e) => gh_status(
+                &id,
+                e,
+                &format!("{owner}/{name} does not exist yet ({what}; maintainer, #50)"),
+            ),
+        }
+    })
+    .collect()
+}
+
+fn check_split_secret(repo: &str, host: &dyn Host) -> Check {
+    let id = "secret-split-push-token";
+    match host.gh_get(&format!("repos/{repo}/actions/secrets")) {
+        Err(GhError::NotFound) => check(
+            id,
+            Status::Pending,
+            "SPLIT_PUSH_TOKEN is not set (maintainer, #50)",
+        ),
+        Err(e) => gh_status(id, e, ""),
+        Ok(b) => {
+            let v: Value = serde_json::from_str(&b).unwrap_or(Value::Null);
+            if v["secrets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|s| s["name"] == "SPLIT_PUSH_TOKEN")
+            {
+                check(
+                    id,
+                    Status::Pass,
+                    "the Actions secret SPLIT_PUSH_TOKEN exists",
+                )
+            } else {
+                check(
+                    id,
+                    Status::Pending,
+                    "SPLIT_PUSH_TOKEN is not set (maintainer, #50)",
+                )
+            }
+        }
+    }
+}
+
+pub fn run_checks(root: &Path, repo: &str, host: &dyn Host) -> Vec<Check> {
+    let mut v = vec![
+        tags_check("tags-local", "in this clone", host.local_tags()),
+        tags_check("tags-remote", "on origin", host.remote_tags()),
+        check_releases(repo, host),
+        check_core_version(root),
+        check_goldens(root),
+        check_pin(root),
+        check_spec_version(root),
+        check_constraints(root),
+        check_upstream(root),
+        check_ruleset_file(root),
+        check_release_report(root),
+        check_herd(root),
+        check_bench(root),
+        check_ci(repo, host),
+        check_ruleset_imported(root, repo, host),
+        check_environment(repo, host),
+    ];
+    v.extend(check_org_repos(repo, host));
+    v.push(check_split_secret(repo, host));
+    v
+}
+
+/// The report, and whether any check failed.
+pub fn render(cs: &[Check]) -> (String, bool) {
+    let count = |s| cs.iter().filter(|c| c.status == s).count();
+    let mut out = String::new();
+    for c in cs {
+        let tag = match c.status {
+            Status::Pass => "pass   ",
+            Status::Pending => "pending",
+            Status::Unknown => "unknown",
+            Status::Fail => "FAIL   ",
+        };
+        out.push_str(&format!("{tag}  {}: {}\n", c.id, c.detail));
+    }
+    let (p, w, u, f) = (
+        count(Status::Pass),
+        count(Status::Pending),
+        count(Status::Unknown),
+        count(Status::Fail),
+    );
+    out.push_str(&format!("{p} pass, {w} pending, {u} unknown, {f} fail\n"));
+    if f == 0 && w == 0 && u == 0 {
+        out.push_str("READY: every check passed (the maintainer's decisions in docs/release-v1.md are not machine-checkable)\n");
+    } else {
+        out.push_str("NOT READY: see docs/release-v1.md for what each pending, unknown or failed item needs\n");
+    }
+    (out, f > 0)
+}
+
+pub fn gh_args(path: &str) -> Vec<String> {
+    ["api", "--method", "GET", path].map(String::from).to_vec()
+}
+
+pub fn parse_ls_remote(out: &str) -> Vec<String> {
+    out.lines()
+        .filter_map(|l| l.split('\t').nth(1))
+        .filter_map(|r| r.strip_prefix("refs/tags/"))
+        .filter(|t| !t.ends_with("^{}"))
+        .map(String::from)
+        .collect()
+}
+
+struct Real<'a> {
+    root: &'a Path,
+    offline: bool,
+}
+
+impl Real<'_> {
+    fn git(&self, args: &[&str]) -> Result<String, String> {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(self.root)
+            .args(args)
+            .output()
+            .map_err(|e| e.to_string())?;
+        if o.status.success() {
+            Ok(String::from_utf8_lossy(&o.stdout).into_owned())
+        } else {
+            Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
+        }
+    }
+}
+
+impl Host for Real<'_> {
+    fn local_tags(&self) -> Result<Vec<String>, String> {
+        Ok(self
+            .git(&["tag", "-l"])?
+            .lines()
+            .map(String::from)
+            .collect())
+    }
+    fn remote_tags(&self) -> Result<Vec<String>, String> {
+        if self.offline {
+            return Err("--offline".into());
+        }
+        Ok(parse_ls_remote(&self.git(&[
+            "ls-remote",
+            "--tags",
+            "origin",
+        ])?))
+    }
+    fn origin_main(&self) -> Result<String, String> {
+        Ok(self
+            .git(&["rev-parse", "--verify", "origin/main"])?
+            .trim()
+            .to_string())
+    }
+    fn gh_get(&self, path: &str) -> Result<String, GhError> {
+        if self.offline {
+            return Err(GhError::Unavailable("--offline".into()));
+        }
+        let o = Command::new("gh")
+            .args(gh_args(path))
+            .output()
+            .map_err(|e| GhError::Unavailable(format!("gh: {e}")))?;
+        if o.status.success() {
+            return Ok(String::from_utf8_lossy(&o.stdout).into_owned());
+        }
+        let err = String::from_utf8_lossy(&o.stderr);
+        if err.contains("404") {
+            Err(GhError::NotFound)
+        } else {
+            Err(GhError::Unavailable(
+                err.trim().lines().next().unwrap_or("failed").to_string(),
+            ))
+        }
+    }
+}
+
+pub fn run(root: Option<std::path::PathBuf>, repo: &str, offline: bool) -> Result<(), String> {
+    let root = match root {
+        Some(r) => r,
+        None => crate::root::find_root()?,
+    };
+    let (text, failed) = render(&run_checks(
+        &root,
+        repo,
+        &Real {
+            root: &root,
+            offline,
+        },
+    ));
+    print!("{text}");
+    if failed {
+        Err("the tree is not in a state to release from (a fail above)".into())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::collections::{BTreeMap, HashMap};
+
+    const TARGETS: [&str; 3] = ["linux-x86_64-v3", "linux-arm64-v8.2", "macos-arm64"];
+
+    struct Fake {
+        local: Result<Vec<String>, String>,
+        remote: Result<Vec<String>, String>,
+        main: Result<String, String>,
+        gh: HashMap<String, Result<String, GhError>>,
+        calls: RefCell<Vec<String>>,
+    }
+
+    impl Fake {
+        /// The state of the repo today: no tags, no releases, nothing created on GitHub, CI green.
+        fn today() -> Fake {
+            let mut gh = HashMap::new();
+            gh.insert("repos/o/r/releases?per_page=1".into(), Ok("[]".into()));
+            gh.insert("repos/o/r/rulesets".into(), Ok("[]".into()));
+            gh.insert(
+                "repos/o/r/commits/abc123/check-runs?per_page=100".into(),
+                Ok(r#"{"total_count":2,"check_runs":[{"status":"completed","conclusion":"success"},{"status":"completed","conclusion":"skipped"}]}"#.into()),
+            );
+            Fake {
+                local: Ok(vec![]),
+                remote: Ok(vec![]),
+                main: Ok("abc123".into()),
+                gh,
+                calls: RefCell::new(vec![]),
+            }
+        }
+        fn with(mut self, path: &str, body: Result<&str, GhError>) -> Fake {
+            self.gh.insert(path.into(), body.map(str::to_string));
+            self
+        }
+    }
+
+    impl Host for Fake {
+        fn local_tags(&self) -> Result<Vec<String>, String> {
+            self.local.clone()
+        }
+        fn remote_tags(&self) -> Result<Vec<String>, String> {
+            self.remote.clone()
+        }
+        fn origin_main(&self) -> Result<String, String> {
+            self.main.clone()
+        }
+        fn gh_get(&self, path: &str) -> Result<String, GhError> {
+            self.calls.borrow_mut().push(path.to_string());
+            match self.gh.get(path) {
+                Some(Ok(b)) => Ok(b.clone()),
+                Some(Err(GhError::NotFound)) | None => Err(GhError::NotFound),
+                Some(Err(GhError::Unavailable(m))) => Err(GhError::Unavailable(m.clone())),
+            }
+        }
+    }
+
+    fn put(root: &Path, rel: &str, text: &str) {
+        let p = root.join(rel);
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, text).unwrap();
+    }
+
+    /// A tree as it is today: core 0.0.0, unsealed goldens, no pin file, spec 1.0.
+    fn tree() -> tempfile::TempDir {
+        let d = tempfile::tempdir().unwrap();
+        let r = d.path();
+        put(
+            r,
+            "Cargo.toml",
+            "[workspace.package]\nversion = \"0.0.0\"\n",
+        );
+        for t in TARGETS {
+            put(
+                r,
+                &format!("spec/conformance/goldens/0.0.0/{t}/MANIFEST.json"),
+                r#"{"core_version":"0.0.0","released":false}"#,
+            );
+        }
+        put(r, "spec/wire-format.md", "# Wire format (spec 1.0)\n");
+        put(
+            r,
+            "php/tests/conformance/manifest.json",
+            r#"{"package":"php","spec_version":"1.0"}"#,
+        );
+        put(r, "php/composer.json", r#"{"name":"sussurrante/whisper"}"#);
+        put(
+            r,
+            "laravel/composer.json",
+            r#"{"name":"sussurrante/whisper-laravel","require":{"sussurrante/whisper":"^1.0"},
+               "repositories":[{"type":"path","url":"../php","options":{"versions":{"sussurrante/whisper":"1.0.0"}}}]}"#,
+        );
+        put(
+            r,
+            "governance/rulesets/release-tags.json",
+            r#"{"name":"Release tags: maintainer only","target":"tag","conditions":{"ref_name":{"include":
+               ["refs/tags/core-v*","refs/tags/php-v*","refs/tags/laravel-v*","refs/tags/go/v*"]}}}"#,
+        );
+        put(
+            r,
+            "docs/upstream-drafts/README.md",
+            "| Draft | Post to | Register row | Posting notes |\n|---|---|---|---|\n| [`a.md`](a.md) | x | \"engine drops the softmax\" | n |\n",
+        );
+        put(r, "docs/upstream-drafts/a.md", "draft");
+        put(
+            r,
+            "docs/upstream.md",
+            "| Gap | Upstream | W | R |\n|---|---|---|---|\n| engine drops the softmax | not yet reported (draft: a.md) | w | r |\n",
+        );
+        put(
+            r,
+            ".github/scripts/publish-release.sh",
+            "files+=(\"$dist/conformance-report.json\")\n",
+        );
+        put(
+            r,
+            "docs/support-matrix.md",
+            "| Laravel Herd | ✅ | ✅ | Unverified (not yet run on a Mac) |\n",
+        );
+        d
+    }
+
+    fn get<'a>(cs: &'a [Check], id: &str) -> &'a Check {
+        cs.iter()
+            .find(|c| c.id == id)
+            .unwrap_or_else(|| panic!("no check {id}: {cs:#?}"))
+    }
+    fn status(root: &Path, host: &Fake, id: &str) -> Status {
+        get(&run_checks(root, "o/r", host), id).status
+    }
+
+    fn pin(version: &str, tag: &str) -> String {
+        let t: BTreeMap<&str, Value> = TARGETS
+            .iter()
+            .map(|t| (*t, serde_json::json!({"shared":{}, "static":{}})))
+            .collect();
+        serde_json::json!({"schema":1,"core_version":version,"tag":tag,"repository":"o/r","targets":t})
+            .to_string()
+    }
+
+    #[test]
+    fn today_has_no_failure_and_nothing_is_ready() {
+        let d = tree();
+        let cs = run_checks(d.path(), "o/r", &Fake::today());
+        let bad: Vec<_> = cs.iter().filter(|c| c.status == Status::Fail).collect();
+        assert!(bad.is_empty(), "{bad:#?}");
+        assert_eq!(get(&cs, "core-version").status, Status::Pending);
+        assert_eq!(get(&cs, "pin-file").status, Status::Pending);
+        assert_eq!(get(&cs, "ci-main").status, Status::Pass);
+        assert_eq!(get(&cs, "tags-local").status, Status::Pass);
+    }
+
+    #[test]
+    fn any_release_tag_fails_locally_and_remotely() {
+        let d = tree();
+        for tag in [
+            "core-v1.0.0",
+            "php-v1.0.0",
+            "laravel-v1.0.0",
+            "go/v1.0.0",
+            "v1.0.0",
+        ] {
+            let mut f = Fake::today();
+            f.local = Ok(vec![tag.into()]);
+            assert_eq!(status(d.path(), &f, "tags-local"), Status::Fail, "{tag}");
+            let mut f = Fake::today();
+            f.remote = Ok(vec![tag.into()]);
+            assert_eq!(status(d.path(), &f, "tags-remote"), Status::Fail, "{tag}");
+        }
+        let mut f = Fake::today();
+        f.local = Ok(vec!["some-other-tag".into()]);
+        assert_eq!(status(d.path(), &f, "tags-local"), Status::Pass);
+        let mut f = Fake::today();
+        f.remote = Err("no network".into());
+        assert_eq!(status(d.path(), &f, "tags-remote"), Status::Unknown);
+    }
+
+    #[test]
+    fn an_existing_release_fails() {
+        let d = tree();
+        let f = Fake::today().with(
+            "repos/o/r/releases?per_page=1",
+            Ok(r#"[{"tag_name":"core-v1.0.0"}]"#),
+        );
+        assert_eq!(status(d.path(), &f, "releases"), Status::Fail);
+    }
+
+    #[test]
+    fn core_version_and_its_goldens() {
+        let d = tree();
+        put(
+            d.path(),
+            "Cargo.toml",
+            "[workspace.package]\nversion = \"1.0.0\"\n",
+        );
+        let f = Fake::today();
+        assert_eq!(status(d.path(), &f, "core-version"), Status::Pass);
+        // 1.0.0 has no goldens yet: CI blesses them.
+        assert_eq!(status(d.path(), &f, "goldens"), Status::Pending);
+        for t in TARGETS {
+            put(
+                d.path(),
+                &format!("spec/conformance/goldens/1.0.0/{t}/MANIFEST.json"),
+                r#"{"core_version":"1.0.0","released":false}"#,
+            );
+        }
+        assert_eq!(status(d.path(), &f, "goldens"), Status::Pass);
+        put(
+            d.path(),
+            "spec/conformance/goldens/1.0.0/macos-arm64/MANIFEST.json",
+            r#"{"core_version":"1.0.0","released":true}"#,
+        );
+        assert_eq!(
+            status(d.path(), &f, "goldens"),
+            Status::Fail,
+            "sealed with no tag"
+        );
+        fs::remove_dir_all(d.path().join("spec/conformance/goldens/1.0.0/macos-arm64")).unwrap();
+        assert_eq!(
+            status(d.path(), &f, "goldens"),
+            Status::Fail,
+            "a target is missing"
+        );
+        put(
+            d.path(),
+            "Cargo.toml",
+            "[workspace.package]\nversion = \"1.2.0\"\n",
+        );
+        assert_eq!(status(d.path(), &f, "core-version"), Status::Fail);
+    }
+
+    #[test]
+    fn pin_file_states() {
+        let d = tree();
+        put(
+            d.path(),
+            "Cargo.toml",
+            "[workspace.package]\nversion = \"1.0.0\"\n",
+        );
+        let f = Fake::today();
+        let p = "php/resources/core-pin.json";
+        assert_eq!(status(d.path(), &f, "pin-file"), Status::Pending);
+        put(d.path(), p, &pin("1.0.0", "core-v1.0.0"));
+        assert_eq!(status(d.path(), &f, "pin-file"), Status::Pass);
+        put(d.path(), p, &pin("1.0.0", "core-v1.0.0-dryrun"));
+        assert_eq!(
+            status(d.path(), &f, "pin-file"),
+            Status::Fail,
+            "dry-run pin"
+        );
+        put(d.path(), p, &pin("0.0.0", "core-v0.0.0"));
+        assert_eq!(
+            status(d.path(), &f, "pin-file"),
+            Status::Fail,
+            "another version"
+        );
+        put(d.path(), p, "not json");
+        assert_eq!(status(d.path(), &f, "pin-file"), Status::Fail);
+        put(
+            d.path(),
+            p,
+            r#"{"schema":1,"core_version":"1.0.0","tag":"core-v1.0.0","repository":"o/r","targets":{}}"#,
+        );
+        assert_eq!(status(d.path(), &f, "pin-file"), Status::Fail, "no targets");
+    }
+
+    #[test]
+    fn spec_version_must_agree() {
+        let d = tree();
+        let f = Fake::today();
+        assert_eq!(status(d.path(), &f, "spec-version"), Status::Pass);
+        put(
+            d.path(),
+            "php/tests/conformance/manifest.json",
+            r#"{"spec_version":"1.1"}"#,
+        );
+        assert_eq!(status(d.path(), &f, "spec-version"), Status::Fail);
+    }
+
+    #[test]
+    fn package_constraints_must_agree() {
+        let d = tree();
+        let f = Fake::today();
+        assert_eq!(status(d.path(), &f, "package-constraints"), Status::Pass);
+        put(
+            d.path(),
+            "php/composer.json",
+            r#"{"name":"x","version":"1.0.0"}"#,
+        );
+        assert_eq!(
+            status(d.path(), &f, "package-constraints"),
+            Status::Fail,
+            "version key"
+        );
+        put(d.path(), "php/composer.json", r#"{"name":"x"}"#);
+        put(
+            d.path(),
+            "laravel/composer.json",
+            r#"{"require":{"sussurrante/whisper":"^2.0"},"repositories":[]}"#,
+        );
+        assert_eq!(status(d.path(), &f, "package-constraints"), Status::Fail);
+    }
+
+    #[test]
+    fn upstream_rows() {
+        let d = tree();
+        let f = Fake::today();
+        assert_eq!(
+            status(d.path(), &f, "upstream-rows"),
+            Status::Pending,
+            "not posted yet"
+        );
+        put(
+            d.path(),
+            "docs/upstream.md",
+            "| engine drops the softmax | [#9](https://x/9) | w | r |\n",
+        );
+        assert_eq!(status(d.path(), &f, "upstream-rows"), Status::Pass);
+        put(
+            d.path(),
+            "docs/upstream.md",
+            "| something else | x | w | r |\n",
+        );
+        assert_eq!(
+            status(d.path(), &f, "upstream-rows"),
+            Status::Fail,
+            "row missing"
+        );
+    }
+
+    #[test]
+    fn ruleset_file_names_the_four_families() {
+        let d = tree();
+        let f = Fake::today();
+        assert_eq!(status(d.path(), &f, "ruleset-file"), Status::Pass);
+        put(
+            d.path(),
+            "governance/rulesets/release-tags.json",
+            r#"{"name":"n","target":"tag","conditions":{"ref_name":{"include":["refs/tags/core-v*"]}}}"#,
+        );
+        assert_eq!(status(d.path(), &f, "ruleset-file"), Status::Fail);
+    }
+
+    #[test]
+    fn the_publish_set_must_carry_a_conformance_report() {
+        let d = tree();
+        let f = Fake::today();
+        assert_eq!(status(d.path(), &f, "release-report"), Status::Pass);
+        put(
+            d.path(),
+            ".github/scripts/publish-release.sh",
+            "files+=(SHA256SUMS)\n",
+        );
+        assert_eq!(status(d.path(), &f, "release-report"), Status::Fail);
+    }
+
+    #[test]
+    fn ci_on_main() {
+        let d = tree();
+        let path = "repos/o/r/commits/abc123/check-runs?per_page=100";
+        let run = |body: &str| status(d.path(), &Fake::today().with(path, Ok(body)), "ci-main");
+        let one = |s: &str, c: &str| {
+            format!(r#"{{"total_count":1,"check_runs":[{{"status":"{s}","conclusion":{c}}}]}}"#)
+        };
+        assert_eq!(run(&one("completed", "\"failure\"")), Status::Fail);
+        assert_eq!(run(&one("completed", "\"cancelled\"")), Status::Fail);
+        assert_eq!(run(&one("in_progress", "null")), Status::Pending);
+        assert_eq!(run(r#"{"total_count":0,"check_runs":[]}"#), Status::Pending);
+        let f = Fake::today().with(path, Err(GhError::Unavailable("no gh".into())));
+        assert_eq!(status(d.path(), &f, "ci-main"), Status::Unknown);
+        let mut f = Fake::today();
+        f.main = Err("no origin/main".into());
+        assert_eq!(status(d.path(), &f, "ci-main"), Status::Unknown);
+    }
+
+    #[test]
+    fn github_side_prerequisites() {
+        let d = tree();
+        let f = Fake::today();
+        assert_eq!(status(d.path(), &f, "ruleset-imported"), Status::Pending);
+        assert_eq!(status(d.path(), &f, "environment-release"), Status::Pending);
+        assert_eq!(status(d.path(), &f, "repo-.github"), Status::Pending);
+        assert_eq!(status(d.path(), &f, "repo-whisper-php"), Status::Pending);
+        assert_eq!(
+            status(d.path(), &f, "secret-split-push-token"),
+            Status::Pending
+        );
+
+        let f = Fake::today()
+            .with(
+                "repos/o/r/rulesets",
+                Ok(r#"[{"name":"Release tags: maintainer only","target":"tag","enforcement":"active"}]"#),
+            )
+            .with(
+                "repos/o/r/environments/release",
+                Ok(r#"{"protection_rules":[{"type":"required_reviewers"}]}"#),
+            )
+            .with("repos/o/whisper-php", Ok("{}"))
+            .with(
+                "repos/o/r/actions/secrets",
+                Ok(r#"{"secrets":[{"name":"SPLIT_PUSH_TOKEN"}]}"#),
+            );
+        assert_eq!(status(d.path(), &f, "ruleset-imported"), Status::Pass);
+        assert_eq!(status(d.path(), &f, "environment-release"), Status::Pass);
+        assert_eq!(status(d.path(), &f, "repo-whisper-php"), Status::Pass);
+        assert_eq!(
+            status(d.path(), &f, "secret-split-push-token"),
+            Status::Pass
+        );
+
+        // An environment with no required reviewer would let `publish` run unattended.
+        let f = Fake::today().with(
+            "repos/o/r/environments/release",
+            Ok(r#"{"protection_rules":[]}"#),
+        );
+        assert_eq!(status(d.path(), &f, "environment-release"), Status::Fail);
+        // A disabled ruleset is not in force.
+        let f = Fake::today().with(
+            "repos/o/r/rulesets",
+            Ok(r#"[{"name":"Release tags: maintainer only","target":"tag","enforcement":"disabled"}]"#),
+        );
+        assert_eq!(status(d.path(), &f, "ruleset-imported"), Status::Fail);
+        let f = Fake::today().with(
+            "repos/o/r/actions/secrets",
+            Err(GhError::Unavailable("HTTP 403".into())),
+        );
+        assert_eq!(
+            status(d.path(), &f, "secret-split-push-token"),
+            Status::Unknown
+        );
+    }
+
+    #[test]
+    fn maintainer_measurements() {
+        let d = tree();
+        let f = Fake::today();
+        assert_eq!(status(d.path(), &f, "herd-check"), Status::Pending);
+        assert_eq!(status(d.path(), &f, "bench-figures"), Status::Pending);
+        put(
+            d.path(),
+            "docs/support-matrix.md",
+            "| Laravel Herd | ✅ | ✅ | Supported (run 2027-01-02) |\n",
+        );
+        put(
+            d.path(),
+            "bench/results/1.0.0/macos-arm64/2027-01-02.md",
+            "x",
+        );
+        assert_eq!(status(d.path(), &f, "herd-check"), Status::Pass);
+        assert_eq!(status(d.path(), &f, "bench-figures"), Status::Pass);
+    }
+
+    #[test]
+    fn offline_makes_the_github_checks_unknown_not_failed() {
+        let d = tree();
+        let h = Offline(Fake::today());
+        let cs = run_checks(d.path(), "o/r", &h);
+        for id in [
+            "tags-remote",
+            "releases",
+            "ci-main",
+            "ruleset-imported",
+            "environment-release",
+        ] {
+            assert_eq!(get(&cs, id).status, Status::Unknown, "{id}");
+        }
+        assert!(cs.iter().all(|c| c.status != Status::Fail));
+    }
+
+    fn snapshot(root: &Path) -> BTreeMap<String, Vec<u8>> {
+        fn walk(dir: &Path, root: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
+            for e in fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    out.insert(
+                        format!("{}/", p.strip_prefix(root).unwrap().display()),
+                        vec![],
+                    );
+                    walk(&p, root, out);
+                } else {
+                    out.insert(
+                        p.strip_prefix(root).unwrap().display().to_string(),
+                        fs::read(&p).unwrap(),
+                    );
+                }
+            }
+        }
+        let mut m = BTreeMap::new();
+        walk(root, root, &mut m);
+        m
+    }
+
+    #[test]
+    fn it_changes_nothing_and_asks_github_with_get_only() {
+        let d = tree();
+        put(
+            d.path(),
+            "php/resources/core-pin.json",
+            &pin("0.0.0", "core-v0.0.0"),
+        );
+        let before = snapshot(d.path());
+        let f = Fake::today();
+        let _ = run_checks(d.path(), "o/r", &f);
+        assert_eq!(snapshot(d.path()), before, "the tree changed");
+        let calls = f.calls.borrow();
+        assert!(!calls.is_empty());
+        assert!(calls.iter().all(|p| p.starts_with("repos/")), "{calls:?}");
+        // The real host builds every call as an explicit GET, never with a body or -f/-F.
+        assert_eq!(
+            gh_args("repos/o/r/rulesets"),
+            ["api", "--method", "GET", "repos/o/r/rulesets"]
+        );
+    }
+
+    #[test]
+    fn tag_lines_from_ls_remote() {
+        let out =
+            "aaa\trefs/tags/core-v1.0.0\nbbb\trefs/tags/core-v1.0.0^{}\nccc\trefs/tags/go/v1.0.0\n";
+        assert_eq!(parse_ls_remote(out), ["core-v1.0.0", "go/v1.0.0"]);
+    }
+
+    #[test]
+    fn the_summary_counts_and_the_verdict() {
+        let cs = vec![
+            Check {
+                id: "a".into(),
+                status: Status::Pass,
+                detail: String::new(),
+            },
+            Check {
+                id: "b".into(),
+                status: Status::Pending,
+                detail: String::new(),
+            },
+        ];
+        let (text, failed) = render(&cs);
+        assert!(!failed);
+        assert!(
+            text.contains("1 pass, 1 pending, 0 unknown, 0 fail"),
+            "{text}"
+        );
+        assert!(text.contains("NOT READY"), "{text}");
+        let all = vec![Check {
+            id: "a".into(),
+            status: Status::Pass,
+            detail: String::new(),
+        }];
+        assert!(render(&all).0.contains("READY: every check passed"));
+    }
+
+    /// `--offline`: the same host with everything outside the clone unreachable.
+    struct Offline(Fake);
+    impl Host for Offline {
+        fn local_tags(&self) -> Result<Vec<String>, String> {
+            self.0.local_tags()
+        }
+        fn remote_tags(&self) -> Result<Vec<String>, String> {
+            Err("offline".into())
+        }
+        fn origin_main(&self) -> Result<String, String> {
+            self.0.origin_main()
+        }
+        fn gh_get(&self, _: &str) -> Result<String, GhError> {
+            Err(GhError::Unavailable("offline".into()))
+        }
+    }
+}
