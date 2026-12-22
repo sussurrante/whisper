@@ -56,7 +56,12 @@ case $1 in
   -v) echo "PHP 8.4.1 (cli) (fake)" ;;
   --ini) echo "Loaded Configuration File: $HOME/Library/Application Support/Herd/config/php/84/php.ini" ;;
   -i) printf 'ffi\nFFI support => enabled\nffi.enable => preload => preload\n' ;;
-  -r) printf 'ext-ffi: loaded\nffi.enable=%s\n' "'preload'" ;;
+  -r)
+    case $2 in
+      *version_compare*) [ -z "$FAKE_OLD" ] || exit 1; exit 0 ;;
+      'echo PHP_VERSION;') printf '%s' "${FAKE_OLD:-8.4.1}" ;;
+      *) if [ "$FAKE_FFI_OFF" = 1 ]; then printf 'ext-ffi: not loaded\nffi.enable=%s\n' "'0'"; else printf 'ext-ffi: loaded\nffi.enable=%s\n' "'preload'"; fi ;;
+    esac ;;
   *probe.php)
     adapter=$3
     eval "mode=\${FAKE_$(echo "$adapter" | tr a-z A-Z):-pass}"
@@ -71,7 +76,9 @@ case $1 in
       echo "RESULT requested=$adapter used=$used ok=yes match=yes category=-"
     else
       echo "{\"requested\":\"$adapter\",\"ok\":false}"
-      echo "RESULT requested=$adapter used=- ok=no match=no category=adapter_unavailable"
+      eval "cat=\${FAKE_$(echo "$adapter" | tr a-z A-Z)_CAT:-adapter_unavailable}"
+      if [ "$mode" = mismatch ]; then echo "RESULT requested=$adapter used=$adapter ok=yes match=no category=-"; exit 1; fi
+      echo "RESULT requested=$adapter used=- ok=no match=no category=$cat"
       exit 1
     fi ;;
   *sussurrante-whisper)
@@ -149,6 +156,28 @@ echo "== neither works"
 FAKE_FFI=fail FAKE_PROCESS=fail FAKE_AUTO=fail run none
 has "$t/none.md" 'Outcome row: D:' "outcome D"
 
+echo "== failures that are not Herd's: E naming the category, never B/C/D"
+FAKE_FFI=fail FAKE_FFI_CAT=model_load_failed FAKE_PROCESS=fail FAKE_PROCESS_CAT=model_load_failed run notherd
+has "$t/notherd.md" 'Outcome row: E: .*ffi: model_load_failed; process: model_load_failed' "both adapters failing with model_load_failed is E"
+lacks "$t/notherd.md" 'Outcome row: [BCD]' "no Herd verdict from model_load_failed"
+FAKE_FFI=fail FAKE_FFI_CAT=platform_unsupported run rosetta
+has "$t/rosetta.md" 'Outcome row: E: .*ffi: platform_unsupported' "platform_unsupported with a passing process adapter is E, not B"
+FAKE_PROCESS=mismatch run mismatch
+has "$t/mismatch.md" 'Outcome row: E: .*process: fixture-text-mismatch' "ok=yes match=no is E"
+FAKE_FFI=fail FAKE_FFI_CAT=timeout run tmo
+has "$t/tmo.md" 'Outcome row: E: .*ffi: timeout' "timeout is E"
+
+echo "== FFI is switched off (ext-ffi not loaded): B says what was observed"
+FAKE_FFI_OFF=1 FAKE_FFI=fail run ffioff
+has "$t/ffioff.md" 'Outcome row: B: .*observed: ext-ffi loaded=no, ffi.enable=.0., so the FFI adapter is switched off here; this is not a signing refusal' "B names the observation"
+has "$t/ffifail.md" 'observed: ext-ffi loaded, ffi.enable=.preload., FFI failed with adapter_unavailable' "B with FFI loaded names the category, not a bare refusal"
+
+echo "== Herd's PHP older than 8.3"
+FAKE_OLD=8.2.9 run oldphp
+has "$t/oldphp.md" 'Outcome row: E: .*php-too-old: 8.2.9' "an old PHP is E with the version"
+has "$t/oldphp.md" 'PHP_VERSION: .8.2.9.' "PHP_VERSION is printed"
+lacks "$CALLS" 'probe.php' "nothing ran on an old PHP"
+
 echo "== the install fails: no transcription is attempted"
 FAKE_INSTALL=fail run noinstall
 has "$t/noinstall.md" 'Outcome row: E:' "outcome E"
@@ -186,6 +215,14 @@ has "$CALLS" '^xtask core fetch' "xtask core fetch ran"
 has "$CALLS" '^xtask release dev-release --lib-dir .*/core --out ' "dev-release ran against the core dir"
 has "$CALLS" '^mirror --core-dir ' "the mirror was started"
 has "$CALLS" 'install pin=.*/release/core-pin.json mirror=http://127.0.0.1:9 ' "the pin and the mirror reach the install"
+
+echo "== relative --core-dir, and --model other than base reaches xtask core fetch"
+( cd "$t" && : > "$CALLS" && bash "$script" --wav "$t/jfk.wav" --out "$t/rel.md" --core-dir core --model small > /dev/null 2>&1 )
+has "$t/rel.md" 'Outcome row: A' "a relative --core-dir works"
+has "$CALLS" "^xtask release dev-release --lib-dir $t/core " "the core dir reached xtask as an absolute path"
+has "$CALLS" '^xtask core fetch --model small' "--model small is passed to xtask core fetch"
+run basefetch --core-dir "$t/core"
+lacks "$CALLS" 'core fetch --model' "no --model flag for base"
 
 echo "== release mode without a pin"
 rm "$t/sdk/resources/core-pin.json"

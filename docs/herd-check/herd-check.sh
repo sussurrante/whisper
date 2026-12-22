@@ -63,6 +63,7 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+trap 'exit 130' INT TERM
 raw=$work/report.md
 : > "$raw"
 
@@ -116,6 +117,14 @@ capture "sysctl -n machdep.cpu.brand_string" sysctl -n machdep.cpu.brand_string
 capture "herd --version" herd --version
 capture "herd which-php" herd which-php
 capture "$php -v" "$php" -v
+php_version=unknown
+php_old=
+if [ "$dry" = 0 ]; then
+  php_version=$("$php" -r 'echo PHP_VERSION;' 2>/dev/null)
+  "$php" -r 'exit(version_compare(PHP_VERSION, "8.3.0", ">=") ? 0 : 1);' 2>/dev/null || php_old=$php_version
+fi
+say "PHP_VERSION: \`$php_version\` (the SDK needs 8.3 or newer)"
+say ""
 capture "$php --ini" "$php" --ini
 
 # ---- the issue's two commands ----------------------------------------------------------------
@@ -156,6 +165,10 @@ composer_install() {
   (cd "$work/sdk" && "$c" install --no-dev --no-interaction --quiet)
 }
 prepare_sdk() {
+  if [ -n "$php_old" ]; then
+    say "Herd's PHP is $php_old: the SDK needs PHP 8.3 or newer, so nothing was installed or run. Pick a newer PHP in Herd (\`herd isolate\`) and run again."
+    return 1
+  fi
   if [ "$dry" = 1 ]; then
     capture "composer install --no-dev   (in a temporary copy of php/, unless php/vendor exists)" true
     return 0
@@ -172,6 +185,7 @@ prepare_sdk() {
 if ! prepare_sdk; then
   say "The SDK could not be prepared."
   install_ok="sdk-not-prepared"
+  [ -z "$php_old" ] || install_ok="php-too-old: $php_old"
 else
   prep_ok=yes
   if [ "$mode" = pre-release ]; then
@@ -180,10 +194,17 @@ else
         [ -f "$core_dir/$f" ] || die "--core-dir $core_dir has no $f"
       done
       [ -f "$core_dir/libsussurrante_whisper.dylib" ] || [ -f "$core_dir/libsussurrante_whisper.so" ] || die "--core-dir $core_dir has no libsussurrante_whisper.dylib"
+      core_dir=$(cd "$core_dir" && pwd)   # xtask runs from the checkout: a relative path would not follow
       chmod +x "$core_dir/sussurrante-whisper" "$core_dir/xtask" "$core_dir/mirror"
     fi
-    fetch() { (cd "$repo" && "$core_dir/xtask" core fetch); }
-    capture "xtask core fetch   (the model and the fixture, into the tooling cache)" fetch
+    fetch() {
+      if [ "$model" = base ]; then
+        (cd "$repo" && "$core_dir/xtask" core fetch)
+      else
+        (cd "$repo" && "$core_dir/xtask" core fetch --model "$model")
+      fi
+    }
+    capture "xtask core fetch${model:+ [--model $model if not base]}   (clones the engine source, downloads libomp tarballs, the base and silero models, the model asked for and the fixture into the tooling cache; needs git)" fetch
     [ "$last_rc" = 0 ] || prep_ok=no
     devrel() { (cd "$repo" && "$core_dir/xtask" release dev-release --lib-dir "$core_dir" --out "$work/release"); }
     capture "xtask release dev-release   (a scratch release of this build: never published)" devrel
@@ -273,6 +294,26 @@ verdict() { # verdict LINE -> "PASS (used X)" | "FAIL (category)" | "not run"
   esac
 }
 
+# A failure is Herd's to answer for only when the Native core could not be loaded or run at all
+# (adapter_unavailable; for the FFI adapter also a PHP Error/FFI exception while loading).
+# Anything else (a model, timeout, platform or verification error, wrong text) is not about Herd.
+fail_class() { # fail_class LINE ADAPTER -> herd | other:<what>
+  local cat
+  cat=$(field "$1" category)
+  if [ "$(field "$1" ok)" = yes ]; then echo "other:fixture-text-mismatch"; return; fi
+  case "$cat" in
+    adapter_unavailable) echo herd ;;
+    php:Error|php:*FFI*) [ "$2" = ffi ] && echo herd || echo "other:$cat" ;;
+    *) echo "other:$cat" ;;
+  esac
+}
+
+unexpected_failures() {
+  local c
+  passed "$res_ffi" || { c=$(fail_class "$res_ffi" ffi); case $c in other:*) printf ' ffi: %s;' "${c#other:}" ;; esac; }
+  passed "$res_process" || { c=$(fail_class "$res_process" process); case $c in other:*) printf ' process: %s;' "${c#other:}" ;; esac; }
+}
+
 hardened=unknown
 disable_lv=unknown
 if [ "$dry" = 0 ] && [ -s "$sign_out" ]; then
@@ -294,10 +335,18 @@ elif [ "$install_ok" != yes ]; then
   outcome="E: the check could not complete ($install_ok); nothing about Herd is settled"
 elif [ -n "$no_result" ]; then
   outcome="E: the check could not complete (the probe produced no result for:$no_result); nothing about Herd is settled"
+elif other=$(unexpected_failures); [ -n "$other" ]; then
+  outcome="E: a failure that is not about Herd's PHP loading the core (${other%;}); nothing about Herd is settled"
 elif passed "$res_ffi" && passed "$res_process"; then
   outcome="A: both adapters work"
 elif passed "$res_process"; then
-  outcome="B: the process adapter works, the FFI adapter does not (auto chose: $(field "$res_auto" used))"
+  case "$ffi_enable" in "''"|"'0'"|"'false'"|"'off'"|"'no'") ffi_off=yes ;; *) ffi_off=no ;; esac
+  if [ "$ffi_ext" = no ] || [ "$ffi_off" = yes ]; then
+    why="observed: ext-ffi loaded=$ffi_ext, ffi.enable=$ffi_enable, so the FFI adapter is switched off here; this is not a signing refusal"
+  else
+    why="observed: ext-ffi loaded, ffi.enable=$ffi_enable, FFI failed with $(field "$res_ffi" category); see the codesign output for whether Herd's PHP is hardened"
+  fi
+  outcome="B: the process adapter works, the FFI adapter does not ($why; auto chose: $(field "$res_auto" used))"
 elif passed "$res_ffi"; then
   outcome="C: the FFI adapter works, the process adapter does not"
 else
@@ -307,7 +356,7 @@ fi
 section "Summary"
 say "| | |"
 say "|---|---|"
-say "| Herd's PHP | \`$php\` |"
+say "| Herd's PHP | \`$php\` (PHP $php_version) |"
 say "| Mode | $mode |"
 say "| Hardened runtime on Herd's PHP (advisory) | $hardened |"
 say "| disable-library-validation entitlement (advisory) | $disable_lv |"
