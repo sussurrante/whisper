@@ -88,6 +88,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The benchmark's fixture tests cut audio with ffmpeg (the plan's WAV reference is 6.1.1's).
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -version | head -1
       - run: cargo xtask spec check
       - run: cargo test --locked -p xtask
 
