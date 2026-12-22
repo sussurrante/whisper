@@ -1,17 +1,17 @@
 # Operations guide
 
-Sizing and running Whisper workers in production: the PHP SDK and the Laravel provider both point here. Every figure below is measured, and says on which hardware and which engine commit. Where a figure has not been measured yet, this guide says so instead of estimating it.
+Sizing and running Whisper workers in production: the PHP SDK and the Laravel provider both point here. Every figure below comes from a measurement, and says where it was taken and on which engine version; two sets come from agent runs whose raw data is not committed, and say so. Where a figure has not been measured yet, this guide says so instead of estimating it.
 
 **Where the figures come from.**
 
-- **#37 measurements** ([`docs/measurements/37`](measurements/37/README.md)): the `kv-cache` CI job of run 50568124961, a GitHub Actions 4-vCPU Linux x86-64 runner (the CPU model is not recorded for this job), engine whisper.cpp v1.9.6 (`96ec4d98`), the beam-5 Decoding profile ([ADR 0010](adr/0010-beam5-decoding-profile-pinned-explicitly.md)), an 11 s clip, 4 threads, one sample per model. The RSS columns are the process's resident set read from `/proc` in kB and shown in MiB (1024² bytes); the cache sizes are as the engine logs them, in 10⁶-byte MB.
+- **#37 measurements** ([`docs/measurements/37`](measurements/37/README.md)): the `kv-cache` CI job of run 50568124961, a GitHub Actions 4-vCPU Linux x86-64 runner (the CPU model is not recorded for this job; the same run's blocktime jobs report an AMD EPYC 7763), engine whisper.cpp v1.9.6 (`96ec4d98`), the beam-5 Decoding profile ([ADR 0010](adr/0010-beam5-decoding-profile-pinned-explicitly.md)), an 11 s clip, 4 threads, one sample per model. The RSS columns are the process's resident set read from `/proc` in kB and shown in MiB (1024² bytes); the cache sizes are as the engine logs them, in 10⁶-byte MB.
 - **Package overhead, real-time factor, load time and queue throughput** come from the benchmark's published run, which the maintainer has not made yet ([`bench/README.md`](../bench/README.md)). Until then this guide has no figure for them, and the benchmark's indicative output is never quoted.
 
 ## Worker sizing
 
 A queue worker holds one **Loaded model** (under the FFI adapter) and runs one transcription at a time. Size a worker by the resident set of its model after its first call, which is what a worker settles at:
 
-| model | RSS loaded MB | RSS after first call MB |
+| model | RSS loaded MiB | RSS after first call MiB |
 |---|---|---|
 | tiny | 112 | 177 |
 | base | 191 | 284 |
@@ -35,7 +35,7 @@ The first call is the one that grows. Beam-5 decoding allocates its self-attenti
 
 The resident growth on the first call is larger than the cache alone (the mel and the compute scratch are in it), so size workers by the RSS table above, not by this one. The RSS figures are one sample each on a shared runner.
 
-**Audio length adds to a worker's peak.** The shipped Native core has no measured figure for megabytes per hour of audio: the benchmark's sizing run will give one ([`bench/README.md`](../bench/README.md)), and until then none is quoted. The only measurement there is, is from a throwaway prototype of the decoder (it held the whole decoded audio in memory), not from the shipped core: on an Intel Core Ultra 7 155H, 4 E-core threads, whisper.cpp v1.9.6, with other load on the machine, its peak grew by about 530 MB per hour of 16 kHz mono WAV and about 826 MB per hour of 44.1 kHz stereo MP3, one run each ([`docs/planning/prototypes/runtime/README.md`](planning/prototypes/runtime/README.md)). Treat both as an upper bound to plan with, not as the shipped core's figure.
+**Audio length adds to a worker's peak.** The shipped Native core has no measured figure for megabytes per hour of audio: the benchmark's sizing run will give one ([`bench/README.md`](../bench/README.md)), and until then none is quoted. The only measurement there is, is from a throwaway prototype of the decoder (it held the whole decoded audio in memory), not from the shipped core: on an Intel Core Ultra 7 155H, 4 E-core threads, whisper.cpp v1.9.6 (engine commit not recorded in the prototype), with other load on the machine, its peak grew by about 530 MB per hour of 16 kHz mono WAV and about 826 MB per hour of 44.1 kHz stereo MP3, one run each ([`docs/planning/prototypes/runtime/README.md`](planning/prototypes/runtime/README.md)). Treat both as an upper bound to plan with, not as the shipped core's figure.
 
 The process adapter loads the model in every job's own process, so a job's resident set is the model's plus the audio's, and nothing is held between jobs.
 
@@ -66,12 +66,12 @@ No per-model transcription times are published yet (they come from the benchmark
 - **Process adapter:** a hard limit. At the Timeout the CLI and everything it started are killed (SIGKILL).
 - **FFI adapter:** best effort. The Native core polls its Timeout (and the abort hook) before and after language pre-detection and passes its poll to `whisper_full`, but the engine asks only after a whole encoder pass and after each decoder step, never during one. So a Timeout can overshoot by up to one encoder pass. Model load and the whole-file mel computation (seconds for long audio) cannot be interrupted either. The gap is an upstream gap, in [the register](upstream.md) with its draft report.
 
-Measured per model. **Only `base` and `large-v3-turbo` have a figure, and neither is from the shipped core on idle hardware**:
+Measured per model. **Only `base` and `large-v3-turbo` have a figure, and neither is from the shipped core on idle hardware.** The first row is an agent run on the named hardware whose raw output is not committed (only the draft quotes it); the others are from the throwaway prototype, whose raw data is under `docs/planning/prototypes/runtime/raw/`, with the engine commit not recorded:
 
 | model | what was measured | hardware and engine |
 |---|---|---|
-| `base` | the gap between polls around the first encoder pass: 669 ms, then 609, 603 and 576 ms in three more runs | Intel Core Ultra 7 155H (22 logical cores), 4 threads, CPU only, **OpenMP off** (the shipped core runs with OpenMP on), other processes running; whisper.cpp v1.9.6 (`96ec4d98`) called directly, 2026-12-22 ([draft](https://github.com/sussurrante/whisper/blob/main/docs/upstream-drafts/whispercpp-abort-inside-encoder.md)) |
-| `base` | the longest gap between polls: 1.5 to 1.8 s (n=2) | the same CPU, pinned to contended cores, a prototype core, whisper.cpp v1.9.6, 2026-12-19 ([prototype README](planning/prototypes/runtime/README.md)) |
+| `base` | the gap between polls around the first encoder pass: 669 ms, then 609, 603 and 576 ms in three more runs | Intel Core Ultra 7 155H (22 logical cores), 4 threads, CPU only, **OpenMP off** (the shipped core runs with OpenMP on), other processes running; whisper.cpp v1.9.6 (`96ec4d98`) called directly, 2026-12-22, not committed data ([draft](https://github.com/sussurrante/whisper/blob/main/docs/upstream-drafts/whispercpp-abort-inside-encoder.md)) |
+| `base` | the longest gap between polls: 1.5 to 1.8 s (n=2) | the same CPU, pinned to contended cores, a prototype core, whisper.cpp v1.9.6 (commit not recorded), 2026-12-19 ([prototype README](planning/prototypes/runtime/README.md)) |
 | `large-v3-turbo` | the longest gap between polls: 37 to 45 s (n=2) | the same as the line above, so pessimistic; the machine was not idle |
 
 For the other models there is **no measurement**: do not infer one. If a Timeout must be a hard limit, use `adapter: process`.

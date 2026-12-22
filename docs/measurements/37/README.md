@@ -6,7 +6,7 @@ Raw outputs of two examples in `core/whisper-core/examples/`, run by the `openmp
 
 `kv_cache` reads the engine's own log line at load (the 1x self-attention cache) and records every allocation of 1 MB or more with an interposed `posix_memalign`. The first beam-5 call allocates one buffer of exactly 7x the 1x size, (5 decoders + 2) as in `whisper_full_with_state`, and frees the 1x one; the second call allocates none. `tests/kv_cache.rs` asserts this for `base`.
 
-| model | self at load (1x) MB | self after first call (7x) MB | cross MB | pad MB | RSS loaded MB | RSS after first call MB | RSS growth on first call MB |
+| model | self at load (1x) MB | self after first call (7x) MB | cross MB | pad MB | RSS loaded MiB | RSS after first call MiB | RSS growth on first call MiB |
 |---|---|---|---|---|---|---|---|
 | tiny | 3.15 | 22.02 | 9.44 | 2.36 | 112 | 177 | 65 |
 | base | 6.29 | 44.04 | 18.87 | 3.15 | 191 | 284 | 93 |
@@ -15,7 +15,7 @@ Raw outputs of two examples in `core/whisper-core/examples/`, run by the `openmp
 | large-v3-turbo | 10.49 | 73.40 | 31.46 | 7.86 | 1624 | 1811 | 187 |
 | large-v3 | 83.89 | 587.20 | 251.66 | 7.86 | 3308 | 3914 | 607 |
 
-One run per model on a shared 4-vCPU runner: the allocation sizes are exact and deterministic, the RSS columns are one sample each. RSS growth on the first call includes more than the KV cache (the mel, compute scratch); `doctor` should size workers with the RSS columns. The estimates in ADR 0010 (44, 73, 590 MB) were right to within 0.5 %.
+One run per model on a shared 4-vCPU runner: the allocation sizes are exact and deterministic, the RSS columns are one sample each, in MiB (1024² bytes; read from `/proc` in kB; the cache sizes are the engine's own log, in 10⁶-byte MB). RSS growth on the first call includes more than the KV cache (the mel, compute scratch); `doctor` should size workers with the RSS columns. The estimates in ADR 0010 (44, 73, 590 MB) were right to within 0.5 %.
 
 ## Blocktime 0 against 200 ms (`blocktime-*.txt`)
 

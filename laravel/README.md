@@ -38,7 +38,7 @@ No `config/ai.php` edit is needed: `laravel/ai` falls back to `['driver' => 'whi
 - **`--json`** maps information checks to `ok`: each check's `status` is `ok`, `warn` or `fail`.
 - **One-second test transcription.** The effective thread count and the available cores are in the Diagnostics of a transcription only, so doctor transcribes a second of silence, which **loads the configured model into the doctor process** (3914 MiB resident for `large-v3` after its first call); `--no-probe` avoids that. Anything that throws during the probe, a failing release included, is reported as a failed probe (exit 1). If `OMP_THREAD_LIMIT`, `KMP_ALL_THREADS`, `KMP_DEVICE_THREAD_LIMIT`, `OMP_DYNAMIC` or `OMP_MAX_ACTIVE_LEVELS` cap the team, the Transcript follows the lower count, and doctor warns and names them. It reads the environment of *its own process*: a queue worker, Octane or FPM may have another.
 - **Workers and job timeouts** are visible only in Horizon's config (`horizon.defaults` and `horizon.environments`; `--queue=transcribe` counts the supervisors serving that queue). A plain `queue:work` has them on its command line, which doctor cannot read.
-- **Memory** uses the measured resident size of a loaded model after its first call ([#37](https://github.com/sussurrante/whisper/blob/main/docs/measurements/37/README.md)): `tiny` 177 MB, `base` 284 MB, `small` 752 MB, `medium` 2076 MB, `large-v3-turbo` 1811 MB, `large-v3` 3914 MB, per worker (one sample each, GitHub Actions 4-vCPU Linux x86-64 runner, whisper.cpp v1.9.6 `96ec4d98`, an 11 s clip). Long audio adds to that; doctor's allowance for it is an estimate, not a measurement ([operations guide](https://github.com/sussurrante/whisper/blob/main/docs/operations.md#worker-sizing)). Other models (quantised, `.en`, `large-v1`, `large-v2`, a path) were not measured, so doctor does not compare them.
+- **Memory** uses the measured resident size of a loaded model after its first call ([#37](https://github.com/sussurrante/whisper/blob/main/docs/measurements/37/README.md)): `tiny` 177 MiB, `base` 284 MiB, `small` 752 MiB, `medium` 2076 MiB, `large-v3-turbo` 1811 MiB, `large-v3` 3914 MiB, per worker (one sample each, GitHub Actions 4-vCPU Linux x86-64 runner, whisper.cpp v1.9.6 `96ec4d98`, an 11 s clip). Long audio adds to that: doctor prints a note saying so and no number, because none is measured for the shipped core ([operations guide](https://github.com/sussurrante/whisper/blob/main/docs/operations.md#worker-sizing)). Other models (quantised, `.en`, `large-v1`, `large-v2`, a path) were not measured, so doctor does not compare them.
 - **It can't see FPM's php.ini** (`ffi.enable`, `disable_functions`, `memory_limit`) or the environment of FPM, Octane and queue workers: it runs in the command line.
 
 ## Configuration
@@ -118,7 +118,7 @@ Three numbers must fit together ([operations guide](https://github.com/sussurran
 - the job's `timeout` above the Timeout, so the transcription ends with the `timeout` outcome first;
 - the queue connection's `retry_after` **above** the job `timeout`.
 
-An example for an 8-core host (illustrative values, not recommendations): two workers of four threads each.
+An example for an 8-core host (illustrative values, not measured and not recommendations: 900, 960, 840 and 2 are only there to show how the three numbers nest): two workers of four threads each.
 
 ```php
 // config/horizon.php, in 'defaults'

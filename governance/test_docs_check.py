@@ -11,10 +11,14 @@ docs_check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(docs_check)
 
 GH = "https://github.com/sussurrante/whisper/blob/main"
-MEASURED = """| model | RSS loaded MB | RSS after first call MB |
+MEASURED = """| model | RSS loaded MiB | RSS after first call MiB |
 |---|---|---|
 | tiny | 112 | 177 |
 | base | 191 | 284 |
+
+| model | self at load (1x) MB | cross MB |
+|---|---|---|
+| base | 6.29 | 18.87 |
 """
 
 
@@ -87,10 +91,26 @@ class DocsCheck(unittest.TestCase):
         self.assertTrue(any("huge" in m for m in f))
 
     def test_kv_cache_table_must_match_measurement(self):
-        kv = "\n| model | self at load (1x) MB | cross MB |\n|---|---|---|\n| base | 6.29 | 18.87 |\n"
-        files = {"docs/measurements/37/README.md": MEASURED + kv, "docs/operations.md": MEASURED + kv.replace("6.29", "6.30")}
+        files = {"docs/operations.md": MEASURED.replace("6.29", "6.30")}
         f = self.run_check(self.base(**files))
         self.assertTrue(any("base" in m and "6.30" in m for m in f))
+
+    def test_renamed_header_fails_instead_of_going_silent(self):
+        renamed = MEASURED.replace("RSS after first call MiB", "RSS after the first call MiB")
+        f = self.run_check(self.base(**{"docs/operations.md": renamed}))
+        self.assertTrue(any("RSS after first call" in m and "operations.md" in m for m in f))
+        f = self.run_check(self.base(**{"docs/measurements/37/README.md": renamed}))
+        self.assertTrue(any("RSS after first call" in m and "measurements/37" in m for m in f))
+
+    def test_laravel_readme_memory_list_must_match(self):
+        ok = "- **Memory** uses: `tiny` 177 MiB, `base` 284 MiB, per worker.\n"
+        self.assertEqual(self.run_check(self.base(**{"laravel/README.md": ok})), [])
+        f = self.run_check(self.base(**{"laravel/README.md": ok.replace("284", "300")}))
+        self.assertTrue(any("laravel/README.md" in m and "base" in m and "300" in m for m in f))
+
+    def test_mb_label_on_an_rss_figure_fails(self):
+        f = self.run_check(self.base(**{"laravel/README.md": "- **Memory**: `tiny` 177 MB, per worker.\n"}))
+        self.assertTrue(any("MiB" in m for m in f))
 
 
 if __name__ == "__main__":

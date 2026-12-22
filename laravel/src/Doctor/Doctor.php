@@ -220,12 +220,12 @@ final class Doctor
         $model = (string) array_key_first($measured);
         $need = $measured[$model];
         if ($f->memoryAvailableBytes === null) {
-            return new Check('memory', Status::Info, "model $model needs about $need MB per worker; this host's available memory could not be read");
+            return new Check('memory', Status::Info, "model $model needs about $need MiB per worker; this host's available memory could not be read");
         }
         $workers = max(1, $f->supervisors === null ? 1 : array_sum(array_map(fn(Supervisor $s) => $s->workers, $f->supervisors)));
         $total = $need * $workers;
         $available = intdiv($f->memoryAvailableBytes, 1024 ** 2);
-        $text = "model $model needs about $need MB per worker once loaded and used (measured on an 11 s clip; long audio adds about 0.4 GB per hour); $workers worker" . ($workers === 1 ? '' : 's') . ' ' . ($workers === 1 ? 'needs' : 'need') . " $total MB, $available MB available ({$f->memorySource})"
+        $text = "model $model needs about $need MiB per worker once loaded and used (measured on an 11 s clip; long audio adds to this and is not measured for the shipped core: see the operations guide); $workers worker" . ($workers === 1 ? '' : 's') . ' ' . ($workers === 1 ? 'needs' : 'need') . " $total MiB, $available MiB available ({$f->memorySource})"
             . ($unmeasured === [] ? '' : '; not measured, so not counted: ' . implode(', ', $unmeasured));
 
         return $total > $available ? new Check('memory', Status::Warn, $text) : new Check('memory', Status::Ok, $text);

@@ -90,7 +90,9 @@ final class DoctorTest extends TestCase
         $checks = $this->checks(['models' => ['base' => true, 'medium' => true, 'base-q5_1' => true], 'memoryAvailableBytes' => 1000 * 1024 ** 2]);
 
         $this->assertSame(Status::Warn, $checks['memory']->status);
-        $this->assertStringContainsString('model medium needs about 2076 MB', $checks['memory']->message);
+        $this->assertStringContainsString('model medium needs about 2076 MiB', $checks['memory']->message);
+        $this->assertStringNotContainsString('0.4 GB', $checks['memory']->message);
+        $this->assertStringContainsString('long audio adds to this and is not measured for the shipped core', $checks['memory']->message);
         $this->assertStringContainsString('not counted: base-q5_1', $checks['memory']->message);
     }
 

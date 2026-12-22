@@ -16,7 +16,7 @@ import sys
 REPO_URL = "https://github.com/sussurrante/whisper/"
 LINK = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)|!\[[^\]]*\]\(([^)\s]+)\)")
 PACKAGE_READMES = ("php/README.md", "laravel/README.md")
-BANNED = ("faster than", "byte-identical across", "identical across languages", "identical across targets", "identical on every")
+BANNED = ("faster than", "quicker than", "outperform", "blazing", "byte-for-byte identical", "bit-identical", "byte-identical across", "identical across languages", "identical across targets", "identical on every")
 
 
 def links(text):
@@ -82,16 +82,34 @@ def check_docs(root):
             failures.append(f"{rel}: mentions Package overhead without linking bench/README.md (its published figure is pending there)")
 
     ops, measured = read("docs/operations.md"), read("docs/measurements/37/README.md")
+    ref_rss = {}
     if ops is not None and measured is not None:
         for word in ("RSS after first call", "self at load"):
-            ref = table(measured, word)
-            for model, cells in table(ops, word).items():
+            ref, quoted = table(measured, word), table(ops, word)
+            if not ref:
+                failures.append(f"docs/measurements/37/README.md: no table with a header containing '{word}' (renamed? the docs check finds tables by it)")
+            if not quoted:
+                failures.append(f"docs/operations.md: no table with a header containing '{word}' (renamed? the docs check finds tables by it)")
+            if word == "RSS after first call":
+                ref_rss = ref
+            for model, cells in quoted.items():
                 if model not in ref:
                     failures.append(f"docs/operations.md: model {model} is quoted but docs/measurements/37 has no figure for it")
                     continue
                 for col, value in cells.items():
                     if col in ref[model] and value != ref[model][col]:
                         failures.append(f"docs/operations.md: {model} {col} is {value}, docs/measurements/37 says {ref[model][col]}")
+    # The Laravel README's list of measured resident sizes: `model` N MiB.
+    lara = read("laravel/README.md")
+    if lara is not None and ref_rss:
+        col = next((c for c in next(iter(ref_rss.values())) if c.startswith("RSS after first call")), None)
+        for line in lara.splitlines():
+            if line.startswith("- **Memory**"):
+                for model, value, unit in re.findall(r"`([a-z0-9.-]+)` (\d+) (MiB|MB)\b", line):
+                    if unit != "MiB":
+                        failures.append(f"laravel/README.md: {model} {value} {unit}: resident sizes are MiB")
+                    elif model not in ref_rss or ref_rss[model].get(col) != value:
+                        failures.append(f"laravel/README.md: {model} {value} MiB, docs/measurements/37 says {ref_rss.get(model, {}).get(col)}")
     return failures
 
 
