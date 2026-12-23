@@ -63,7 +63,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		opts = append(opts, whisper.WithCoreDir(*coreDir))
 	}
 	if command == "install" {
-		opts = append(opts, whisper.WithLogger(slog.New(slog.NewTextHandler(stdout, &slog.HandlerOptions{ReplaceAttr: dropTimeAndLevel}))))
+		opts = append(opts, whisper.WithLogger(slog.New(messageHandler{stdout})))
 	}
 	w, err := whisper.New(opts...)
 	if err != nil {
@@ -97,12 +97,16 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func dropTimeAndLevel(groups []string, a slog.Attr) slog.Attr {
-	if len(groups) == 0 && (a.Key == slog.TimeKey || a.Key == slog.LevelKey) {
-		return slog.Attr{}
-	}
-	return a
+// messageHandler prints a record's message and nothing else: the install's steps, one per line.
+type messageHandler struct{ w io.Writer }
+
+func (h messageHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h messageHandler) Handle(_ context.Context, r slog.Record) error {
+	_, err := fmt.Fprintln(h.w, r.Message)
+	return err
 }
+func (h messageHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h messageHandler) WithGroup(string) slog.Handler      { return h }
 
 func orDash(s string) string {
 	if s == "" {

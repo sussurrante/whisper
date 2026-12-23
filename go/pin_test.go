@@ -33,23 +33,20 @@ func TestParsePinAcceptsTheSpecificationsExample(t *testing.T) {
 	}
 }
 
-func TestParsePinRefusesWhatTheSchemaRefuses(t *testing.T) {
-	// Every invalid example of the specification is refused (they are the schema's own tests).
+func TestParsePinRefusesTheSpecificationsInvalidExamples(t *testing.T) {
+	// The schema's own invalid examples. Two kinds are not the package's business: a key it does not
+	// read (extra_key) and the static archive it never installs (missing_static, static_without_engine).
 	files, _ := filepath.Glob(filepath.Join("..", "spec", "schemas", "examples", "core-pin", "invalid", "*.json"))
 	if len(files) == 0 {
 		t.Skip("no spec examples next to the module")
 	}
+	ignored := map[string]bool{"extra_key.json": true, "missing_static.json": true, "static_without_engine.json": true}
 	for _, f := range files {
-		raw, _ := os.ReadFile(f)
-		p, err := parsePin(raw)
-		if strings.Contains(f, "extra_key") || strings.Contains(f, "static") || strings.Contains(f, "missing_static") {
-			// Keys the package does not read (the static archive) are not its business.
-			_ = p
+		if ignored[filepath.Base(f)] {
 			continue
 		}
-		if err == nil {
-			t.Errorf("%s was accepted", filepath.Base(f))
-		} else if code(err) != Internal {
+		raw, _ := os.ReadFile(f)
+		if _, err := parsePin(raw); code(err) != Internal {
 			t.Errorf("%s: %v", filepath.Base(f), err)
 		}
 	}

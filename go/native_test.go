@@ -333,3 +333,30 @@ func TestHelperLoad(t *testing.T) {
 	}
 	os.Stdout.WriteString("cpu_unsupported before dlopen\n")
 }
+
+// TestLoadsACoreInstalledByAnotherSDK is the Go half of the interop check (tests/interop.sh): the PHP
+// SDK's CLI installed the core into WHISPER_INTEROP_CACHE, and Go, which has no core directory, finds
+// it there by the shared layout, verifies it against the pin (SUSSURRANTE_WHISPER_TEST_PIN), loads it
+// and transcribes.
+func TestLoadsACoreInstalledByAnotherSDK(t *testing.T) {
+	root := os.Getenv("WHISPER_INTEROP_CACHE")
+	if root == "" {
+		t.Skip("run by tests/interop.sh")
+	}
+	w, err := whisper.New(whisper.WithCacheDir(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := w.Core().Status(); st.State != whisper.CoreInstalled {
+		t.Fatalf("%+v", st)
+	}
+	m, err := w.Load(baseModel(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	tr, err := m.Transcribe(context.Background(), whisper.File(fixture(t, "silence_5s.wav")), whisper.Options{Language: "en", Threads: 1})
+	if err != nil || tr.Duration != 5*time.Second {
+		t.Fatalf("%+v %v", tr, err)
+	}
+}

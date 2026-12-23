@@ -225,36 +225,18 @@ func TestInstallFailuresLeaveNothingUnderTheFinalName(t *testing.T) {
 	}
 }
 
-func TestInstallRefusesAnArchiveThatDoesNotMatchThePinsFileList(t *testing.T) {
+func TestInstallRefusesAnArchiveWhoseFileIsNotWhatThePinListsForIt(t *testing.T) {
 	r := newRelease(t)
-	// The archive is intact but one of its files is not what the pin lists for it.
-	pinned := r.files[cliName]
-	r.files[cliName] = []byte("another cli")
-	rr := *r
-	_ = pinned
-	var raw bytes.Buffer
-	tw := tar.NewWriter(&raw)
-	for _, n := range []string{cliName, libraryFor(r.target.id)} {
-		tw.WriteHeader(&tar.Header{Name: n, Mode: 0o600, Size: int64(len(r.files[n])), Typeflag: tar.TypeReg})
-		tw.Write(r.files[n])
-	}
-	tw.Close()
-	var out bytes.Buffer
-	zw := gzip.NewWriter(&out)
-	zw.Write(raw.Bytes())
-	zw.Close()
-	// Re-pin the archive itself so only the inner file differs from its listed hash.
+	// The archive itself is pinned correctly, but the CLI inside it is not the one the pin lists.
 	doc, _ := os.ReadFile(r.pin)
 	var m map[string]any
 	json.Unmarshal(doc, &m)
 	shared := m["targets"].(map[string]any)[r.target.id].(map[string]any)["shared"].(map[string]any)
-	shared["sha256"], shared["size"] = sum(out.Bytes()), len(out.Bytes())
 	shared["files"].(map[string]any)[cliName] = sum([]byte("the cli the pin expects"))
 	b, _ := json.Marshal(m)
 	os.WriteFile(r.pin, b, 0o600)
-	rr.archive = out.Bytes()
 	var requests atomic.Int32
-	w, root := newWhisper(t, WithMirror(rr.serve(t, &requests, nil)))
+	w, root := newWhisper(t, WithMirror(r.serve(t, &requests, nil)))
 	err := w.Core().Install(context.Background(), nil)
 	if !errors.Is(err, CoreVerificationFailed) || !strings.Contains(err.Error(), "nothing was installed") {
 		t.Errorf("%v", err)

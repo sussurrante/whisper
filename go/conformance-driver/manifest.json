@@ -1,0 +1,10 @@
+{
+  "package": "go",
+  "spec_version": "1.0",
+  "adapters": [
+    "ffi"
+  ],
+  "surfaces": [
+    "core_install"
+  ]
+}

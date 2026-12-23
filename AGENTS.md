@@ -29,7 +29,7 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | `php/` | PHP Whisper SDK (read-only split for Packagist) |
 | `laravel/` | Laravel PHP provider (read-only split for Packagist) |
 | `rust/` | The Rust language package, crate `sussurrante-whisper`, and its conformance driver ([ADR 0012](docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)) |
-| `go/` | Go module (placeholder; planned, [ADR 0012](docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)) |
+| `go/` | The Go language package, module `github.com/sussurrante/whisper-go` (read-only split later), and its conformance driver ([ADR 0012](docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)) |
 | `bench/` | Benchmark: plan, summariser and `whisper-cli` baseline runner, runbook, published results |
 | `governance/` | Staged org and repo governance files, with the maintainer's manual steps |
 | `docs/` | ADRs, support matrix, upstream gap register, planning record |
@@ -48,7 +48,8 @@ The Laravel Rust and Laravel Go providers will each be a separate crate or modul
 | Check the generated conformance fixtures | `cargo xtask conformance fixtures --check` |
 | Run conformance for the PHP SDK (builds the cdylib and the CLI, packs and pins them as its own never-published release, serves it from the mirror, runs the `core-install` group; `PHP=` a binary with ext-ffi; needs `composer install` in `php/`; `--adapter process` runs the same cases through the process adapter, any PHP, and `php php/tests/conformance/adapters_agree.php target/conformance/php.jsonl target/conformance/php-process.jsonl` proves the two agree) | `cargo xtask conformance php` |
 | Run conformance for the Rust crate (its driver runs the cases through the crate's public API, library adapter, the model-management cases against the fake mirror; judged against this target's goldens; `SUSSURRANTE_WHISPER_RUST_DRIVER=` a prebuilt driver) | `cargo xtask conformance rust` |
-| Run conformance for the Go module | `cargo xtask conformance go` (a stub until its ticket) |
+| Run conformance for the Go module (builds the cdylib and CLI and the driver, `go/conformance-driver`, with `CGO_ENABLED=0`; packs and pins the core as its own never-published release and serves it from the mirror, as the PHP run does; `GO=` a Go 1.26+ binary, `SUSSURRANTE_WHISPER_GO_DRIVER=` a prebuilt driver) | `cargo xtask conformance go` |
+| Go module tests (the native ones need the built cdylib and `cargo xtask core fetch`; skipped without) and the PHP-and-Go install interop check (`PHP=` a binary with ext-ffi) | `go test ./...` (in `go/`) / `go/tests/interop.sh` |
 | Rust crate tests (the model-backed ones need `cargo xtask core fetch`; the PHP interop ones also PHP and `composer install` in `php/`) | `cargo test -p sussurrante-whisper -- --include-ignored` |
 | PHP tests (the `native` suite needs the built cdylib and `cargo xtask core fetch`; skipped without) | `composer test` (in `php/`) |
 | Serve the fake mirror (`--fake DIR` for tiny fake models; `--help` for the flags; CI's prebuilt `mirror` artifact is Linux x86-64, other targets build it with `cargo build -p sussurrante-whisper-conformance --bin mirror`) | `cargo xtask mirror` |

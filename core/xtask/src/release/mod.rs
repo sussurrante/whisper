@@ -4,7 +4,7 @@
 //! the notices and the pin file. The workflow (`.github/workflows/release.yml`) only runs them.
 
 mod archive;
-pub use archive::conformance_release;
+pub use archive::{conformance_release, ConformanceRelease};
 mod drift;
 mod goldens;
 mod notices;

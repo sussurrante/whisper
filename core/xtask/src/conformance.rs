@@ -194,6 +194,73 @@ pub fn sealed(base: Option<String>) -> Result<(), String> {
     }
 }
 
+/// What a package's conformance run with the fake mirror needs, made the one way (#34, #42, #62): the
+/// core is not released, so the run makes its own release (#42): the built cdylib and CLI are packed as
+/// the target's shared archive, a pin file is generated from it with the release tooling, and the fake
+/// mirror serves the archive. Each model-management and core-install case gets its own cache root,
+/// prepared from `cache_before` here with the one implementation (`mirror::cache::prepare`), and judged
+/// from `cache_after` afterwards; the driver is only told where the roots are.
+struct MirrorRun {
+    release: crate::release::ConformanceRelease,
+    core: cache::CoreRelease,
+    cases: Vec<conformance::judge::Case>,
+    registry: PathBuf,
+    roots: PathBuf,
+    mirror: Mirror,
+}
+
+fn mirror_run(root: &Path, lib_dir: &Path, tag: &str) -> Result<MirrorRun, String> {
+    let release = crate::release::conformance_release(
+        lib_dir,
+        &root.join(format!("target/conformance/{tag}-core")),
+    )?;
+    let library = ["libsussurrante_whisper.so", "libsussurrante_whisper.dylib"]
+        .into_iter()
+        .find(|n| lib_dir.join(n).is_file())
+        .ok_or("no cdylib in the core directory")?;
+    let core = cache::CoreRelease::new(&release.version, &release.target, lib_dir, library)?;
+    let cases = load_cases(&spec_dir(root).join("cases"))?;
+    let registry = root.join("spec/registry.json");
+
+    // The fake mirror, in this process, serving the model files `cargo xtask core fetch` cached.
+    let models_dir = crate::fetch::cache_root()?.join("models");
+    let roots = root.join(format!("target/conformance/{tag}-cache-roots"));
+    let _ = fs::remove_dir_all(&roots);
+    fs::create_dir_all(&roots).map_err(|e| e.to_string())?;
+    for case in cases.iter() {
+        if let Some(before) = case.raw.get("cache_before") {
+            cache::prepare_core(&roots.join(&case.id), before, &core)
+                .map_err(|e| format!("case '{}': cache_before.core: {e}", case.id))?;
+        }
+    }
+    for case in cases
+        .iter()
+        .filter(|c| c.op != "transcribe" || c.raw.get("cache_before").is_some())
+    {
+        if let Some(before) = case.raw.get("cache_before") {
+            let model = case.raw["options"]["model"].as_str().unwrap_or_default();
+            cache::prepare(&roots.join(&case.id), before, &registry, &models_dir, model)
+                .map_err(|e| format!("case '{}': cache_before: {e}", case.id))?;
+        }
+    }
+    let mut config = Config::new(&registry, &models_dir);
+    config.cases_dir = Some(spec_dir(root).join("cases"));
+    config.core_dir = Some(release.core_dir.clone());
+    let mirror = Mirror::start(config)?;
+    let (have, total) = mirror.available();
+    if have < total {
+        eprintln!("mirror: serving {have} of {total} registry files; the rest answer 404 (cargo xtask core fetch)");
+    }
+    Ok(MirrorRun {
+        release,
+        core,
+        cases,
+        registry,
+        roots,
+        mirror,
+    })
+}
+
 /// `conformance php`: build the cdylib (dev profile, the one the goldens came from), run the PHP
 /// SDK's conformance driver over the FFI adapter, then judge its JSONL with the comparator
 /// against the core's goldens. `PHP` names the binary (the FFI adapter needs ext-ffi; default
@@ -257,48 +324,14 @@ pub fn php(core_dir: Option<PathBuf>, adapter: &str) -> Result<(), String> {
     } else {
         format!("target/conformance/php-{adapter}.jsonl")
     });
-    let release =
-        crate::release::conformance_release(&lib_dir, &root.join("target/conformance/php-core"))?;
-    let library = ["libsussurrante_whisper.so", "libsussurrante_whisper.dylib"]
-        .into_iter()
-        .find(|n| lib_dir.join(n).is_file())
-        .ok_or("no cdylib in the core directory")?;
-    let core = cache::CoreRelease::new(&release.version, &release.target, &lib_dir, library)?;
-    let cases = load_cases(&spec_dir(&root).join("cases"))?;
-    let registry = root.join("spec/registry.json");
-
-    // The fake mirror, in this process, serving the model files `cargo xtask core fetch` cached.
-    // Each model-management case gets its own cache root, prepared from `cache_before` here with
-    // the one implementation (`mirror::cache::prepare`), and judged from `cache_after` afterwards;
-    // the driver is only told where the roots are.
-    let models_dir = crate::fetch::cache_root()?.join("models");
-    let roots = root.join("target/conformance/php-cache-roots");
-    let _ = fs::remove_dir_all(&roots);
-    fs::create_dir_all(&roots).map_err(|e| e.to_string())?;
-    for case in cases.iter() {
-        if let Some(before) = case.raw.get("cache_before") {
-            cache::prepare_core(&roots.join(&case.id), before, &core)
-                .map_err(|e| format!("case '{}': cache_before.core: {e}", case.id))?;
-        }
-    }
-    for case in cases
-        .iter()
-        .filter(|c| c.op != "transcribe" || c.raw.get("cache_before").is_some())
-    {
-        if let Some(before) = case.raw.get("cache_before") {
-            let model = case.raw["options"]["model"].as_str().unwrap_or_default();
-            cache::prepare(&roots.join(&case.id), before, &registry, &models_dir, model)
-                .map_err(|e| format!("case '{}': cache_before: {e}", case.id))?;
-        }
-    }
-    let mut config = Config::new(&registry, &models_dir);
-    config.cases_dir = Some(spec_dir(&root).join("cases"));
-    config.core_dir = Some(release.core_dir.clone());
-    let mirror = Mirror::start(config)?;
-    let (have, total) = mirror.available();
-    if have < total {
-        eprintln!("mirror: serving {have} of {total} registry files; the rest answer 404 (cargo xtask core fetch)");
-    }
+    let MirrorRun {
+        release,
+        core,
+        cases,
+        registry,
+        roots,
+        mirror,
+    } = mirror_run(&root, &lib_dir, "php")?;
 
     let php = std::env::var_os("PHP").unwrap_or_else(|| "php".into());
     let mut php_cmd = Command::new(&php);
@@ -349,6 +382,146 @@ pub fn php(core_dir: Option<PathBuf>, adapter: &str) -> Result<(), String> {
         core: Some(core),
     };
     let report = judge_with(&cases, &goldens, "php", &lines, Some(&evidence));
+    print!("{}", report.render());
+    if report.failures() == 0 {
+        Ok(())
+    } else {
+        Err(format!("{} case(s) failed", report.failures()))
+    }
+}
+
+/// `conformance go`: build the cdylib (dev profile, the one the goldens came from) and the CLI, build
+/// the Go module's conformance driver (`go/conformance-driver`, its own module: it goes through the
+/// public API only) with `CGO_ENABLED=0` (the module has no cgo), run it over the FFI adapter and judge
+/// its JSONL with the comparator against the core's goldens (#62). `GO` names the binary (the module
+/// needs Go 1.26 or newer; default `go`); `SUSSURRANTE_WHISPER_GO_DRIVER` names a prebuilt driver to run
+/// instead of building one.
+///
+/// The core is not released, so the run makes its own release as `conformance php` does (`mirror_run`):
+/// the transcription cases load the built cdylib from `--core-dir`, checked against that release's pin
+/// (a Go module has no production override of its pin: the driver names it through
+/// `SUSSURRANTE_WHISPER_TEST_PIN`, which is honoured only for a file under the temp directory, so the
+/// pin is copied there), and the core-install cases install from the mirror into their own cache root.
+/// Slice limits: no model management yet (#63), so the `models` cases are `environment` skips, and the
+/// manifest declares only the `core_install` surface, so the samples and abort cases are `not_applicable`.
+pub fn go() -> Result<(), String> {
+    let root = crate::root::find_root()?;
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let status = Command::new(&cargo)
+        .current_dir(&root)
+        .args([
+            "build",
+            "--locked",
+            "-p",
+            "sussurrante-whisper-cdylib",
+            "-p",
+            "sussurrante-whisper-cli",
+        ])
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !status.success() {
+        return Err("building the cdylib failed".into());
+    }
+    let lib_dir = root.join("target/debug");
+    let manifest_path = root.join("go/conformance-driver/manifest.json");
+    let manifest: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&manifest_path)
+            .map_err(|e| format!("{}: {e}", manifest_path.display()))?,
+    )
+    .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+    // The conformance manifest (not the goldens' MANIFEST.json), against its schema.
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../../spec/schemas/manifest.schema.json"))
+            .map_err(|e| e.to_string())?;
+    let validator = jsonschema::validator_for(&schema).map_err(|e| e.to_string())?;
+    if let Some(e) = validator.iter_errors(&manifest).next() {
+        return Err(format!("{}: {e}", manifest_path.display()));
+    }
+
+    let driver_bin = match std::env::var_os("SUSSURRANTE_WHISPER_GO_DRIVER") {
+        Some(bin) => PathBuf::from(bin),
+        None => {
+            let bin = root.join("target/conformance/go-driver");
+            fs::create_dir_all(bin.parent().expect("a parent")).map_err(|e| e.to_string())?;
+            let go = std::env::var_os("GO").unwrap_or_else(|| "go".into());
+            let status = Command::new(&go)
+                .current_dir(root.join("go/conformance-driver"))
+                .env("CGO_ENABLED", "0")
+                .args(["build", "-o"])
+                .arg(&bin)
+                .arg(".")
+                .status()
+                .map_err(|e| {
+                    format!(
+                        "{}: {e} (the Go module needs Go 1.26 or newer; set GO)",
+                        go.to_string_lossy()
+                    )
+                })?;
+            if !status.success() {
+                return Err("building the Go conformance driver failed".into());
+            }
+            bin
+        }
+    };
+
+    let MirrorRun {
+        release,
+        core,
+        cases,
+        registry,
+        roots,
+        mirror,
+    } = mirror_run(&root, &lib_dir, "go")?;
+    // The pin, where the module honours a test pin: under the system temp directory.
+    let pin_dir =
+        std::env::temp_dir().join(format!("whisper-go-conformance-{}", std::process::id()));
+    fs::create_dir_all(&pin_dir).map_err(|e| e.to_string())?;
+    let pin = pin_dir.join("core-pin.json");
+    fs::copy(&release.pin, &pin).map_err(|e| format!("{}: {e}", release.pin.display()))?;
+
+    let out = root.join("target/conformance/go.jsonl");
+    let mut c = Command::new(&driver_bin);
+    scrub_openmp(&mut c);
+    let status = c
+        .current_dir(&root)
+        .env("SUSSURRANTE_WHISPER_TEST_PIN", &pin)
+        .env_remove("SUSSURRANTE_WHISPER_CORE_DIR")
+        .env_remove("SUSSURRANTE_WHISPER_MIRROR")
+        .arg("--cases")
+        .arg(spec_dir(&root).join("cases"))
+        .arg("--fixtures")
+        .arg(spec_dir(&root).join("fixtures"))
+        .arg("--registry")
+        .arg(&registry)
+        .arg("--core-dir")
+        .arg(&lib_dir)
+        .arg("--mirror")
+        .arg(format!("http://{}", mirror.addr()))
+        .arg("--cache-roots")
+        .arg(&roots)
+        .arg("--out")
+        .arg(&out)
+        .status()
+        .map_err(|e| format!("{}: {e}", driver_bin.display()));
+    let _ = fs::remove_dir_all(&pin_dir);
+    if !status?.success() {
+        return Err("the Go conformance driver failed".into());
+    }
+    let dir = driver(&root, &["--print-goldens-dir"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !dir.status.success() {
+        return Err("the reference driver could not name the goldens directory".into());
+    }
+    let goldens = PathBuf::from(String::from_utf8_lossy(&dir.stdout).trim());
+    let lines = fs::read_to_string(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let evidence = Evidence {
+        registry,
+        cache_roots: roots,
+        mirror_log: mirror.log(),
+        core: Some(core),
+    };
+    let report = judge_with(&cases, &goldens, "go", &lines, Some(&evidence));
     print!("{}", report.render());
     if report.failures() == 0 {
         Ok(())
