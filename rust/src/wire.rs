@@ -87,16 +87,7 @@ pub(crate) fn parse_envelope(envelope: &str) -> Result<Transcript, Error> {
             t.diagnostics = d;
             Ok(t)
         }
-        (false, None, None, Some(err)) => Err(match ErrorCategory::from_code(&err.code) {
-            Some(category) => Error::new(category, err.message),
-            None => Error::new(
-                ErrorCategory::Internal,
-                format!(
-                    "the core reported an unknown category '{}': {}",
-                    err.code, err.message
-                ),
-            ),
-        }),
+        (false, None, None, Some(err)) => Err(Error::from_code(&err.code, err.message)),
         _ => Err(internal("not a success and not a failure".into())),
     }
 }

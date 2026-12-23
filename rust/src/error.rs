@@ -89,18 +89,21 @@ impl Error {
         &self.message
     }
 
-    /// From a core error. A code the specification does not list is `internal`, said in the message.
-    pub(crate) fn from_core(e: sussurrante_whisper_core::Error) -> Self {
-        match ErrorCategory::from_code(e.code) {
-            Some(category) => Error::new(category, e.message),
+    /// From a wire category name. A name the specification does not list is `internal`, said in the
+    /// message.
+    pub(crate) fn from_code(code: &str, message: impl Into<String>) -> Self {
+        let message = message.into();
+        match ErrorCategory::from_code(code) {
+            Some(category) => Error::new(category, message),
             None => Error::new(
                 ErrorCategory::Internal,
-                format!(
-                    "the core reported an unknown category '{}': {}",
-                    e.code, e.message
-                ),
+                format!("the core reported an unknown category '{code}': {message}"),
             ),
         }
+    }
+
+    pub(crate) fn from_core(e: sussurrante_whisper_core::Error) -> Self {
+        Error::from_code(e.code, e.message)
     }
 }
 

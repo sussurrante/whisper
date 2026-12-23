@@ -1,4 +1,4 @@
-//! The client and the Loaded model.
+//! The entry point and the Loaded model.
 use crate::audio::{Audio, Borrowed};
 use crate::error::{Error, ErrorCategory};
 use crate::options::Options;
@@ -30,7 +30,7 @@ struct Config {
     timeout: Option<Duration>,
 }
 
-/// The client: settings that outlive one call, and the way to load a model. `Clone + Send + Sync`,
+/// The entry point: settings that outlive one call, and the way to load a model. `Clone + Send + Sync`,
 /// cheap to clone.
 ///
 /// Slice limits (#59): the cache root, the mirror, the Hugging Face settings, offline mode and the
@@ -41,12 +41,12 @@ pub struct Whisper {
 }
 
 impl Whisper {
-    /// A client with all the defaults.
+    /// A `Whisper` with all the defaults.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// A client with settings.
+    /// A `Whisper` with settings.
     pub fn builder() -> WhisperBuilder {
         WhisperBuilder::default()
     }

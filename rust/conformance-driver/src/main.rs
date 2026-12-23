@@ -169,10 +169,16 @@ fn run_case(
     }
     // The wire's `external_decoder`: a path, false (off) or absent (auto).
     let mut ffmpeg = match run.get("external_decoder") {
-        Some(Value::String(p)) => Ffmpeg::Path(p.into()),
+        Some(Value::String(p)) if !p.is_empty() => Ffmpeg::Path(p.into()),
         Some(Value::Bool(false)) => Ffmpeg::Disabled,
         None | Some(Value::Null) => Ffmpeg::Auto,
-        Some(other) => return Err(format!("case '{}': external_decoder {other}", case.id)),
+        // The typed API cannot say it: the wire's `invalid_options`.
+        Some(other) => {
+            return Ok(Ran::Envelope(failure(
+                "invalid_options",
+                format!("external_decoder {other} is not a path, false or null"),
+            )));
+        }
     };
     for tag in &case.requires {
         match tag.as_str() {
