@@ -12,6 +12,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
+	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -416,5 +419,55 @@ func TestTheSamplesInputGivesTheFilesTranscriptExactly(t *testing.T) {
 	// A sample that is not a finite number is audio_corrupt.
 	if _, err := m.Transcribe(ctx, whisper.Samples([]float32{0, float32(math.NaN())}), opts); !errors.Is(err, whisper.AudioCorrupt) {
 		t.Errorf("NaN: %v", err)
+	}
+}
+
+func rssBytes() int64 {
+	b, err := os.ReadFile("/proc/self/statm")
+	if err != nil {
+		return -1
+	}
+	f := strings.Fields(string(b))
+	if len(f) < 2 {
+		return -1
+	}
+	pages, _ := strconv.ParseInt(f[1], 10, 64)
+	return pages * int64(os.Getpagesize())
+}
+
+// 200 jobs through one model leave no callback state behind and no growth in the Go heap or the
+// process (#26 Q12). The input is a 50 ms samples input: the whole call path runs, without an engine
+// pass, so 200 of them take no time.
+func TestTwoHundredJobsLeaveNoCallbackStateAndMemoryFlat(t *testing.T) {
+	m := loaded(t)
+	ctx := context.Background()
+	samples := make([]float32, 800)
+	run := func(n int) {
+		for range n {
+			tr, err := m.Transcribe(ctx, whisper.Samples(samples), whisper.Options{Threads: 1})
+			if err != nil || tr.Duration != 50*time.Millisecond {
+				t.Fatalf("%+v %v", tr, err)
+			}
+		}
+	}
+	measure := func() (heap uint64, rss int64) {
+		runtime.GC()
+		debug.FreeOSMemory()
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		return ms.HeapAlloc, rssBytes()
+	}
+	run(20) // warm up: first use of the callback, the pools and the allocator
+	heap0, rss0 := measure()
+	run(200)
+	heap1, rss1 := measure()
+	if n := whisper.ActiveJobs(); n != 0 {
+		t.Errorf("%d jobs are still registered after 220 calls", n)
+	}
+	if grew := int64(heap1) - int64(heap0); grew > 2<<20 {
+		t.Errorf("the Go heap grew by %d bytes over 200 jobs", grew)
+	}
+	if rss0 >= 0 && rss1-rss0 > 16<<20 {
+		t.Errorf("the process grew by %d bytes over 200 jobs", rss1-rss0)
 	}
 }
