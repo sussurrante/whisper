@@ -4,6 +4,7 @@ version.workspace = true
 edition = "2024"
 license.workspace = true
 publish = false
+default-run = "rust_driver"
 description = "The Rust crate's conformance driver (ADR 0008): runs the conformance cases through the crate's public API only."
 
 [[bin]]

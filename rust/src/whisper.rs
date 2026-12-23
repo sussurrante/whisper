@@ -261,9 +261,18 @@ impl Model {
         let input = match audio.borrow() {
             Borrowed::File(p) => core::AudioInput::File(p),
             Borrowed::Bytes(b) => core::AudioInput::Buffer(b),
+            Borrowed::Samples(s) => core::AudioInput::Samples(s),
         };
+        // The hook runs on this thread, at the core's polls: an atomic load, nothing that unwinds.
+        let hook = options.abort.as_ref().map(|h| move || h.is_aborted());
         let run = catch_unwind(AssertUnwindSafe(|| {
-            model.transcribe_with(input, &options_json, &run_json, None, call)
+            model.transcribe_with(
+                input,
+                &options_json,
+                &run_json,
+                hook.as_ref().map(|h| h as &dyn Fn() -> bool),
+                call,
+            )
         }));
         let result = match run {
             Ok(envelope) => wire::parse_envelope(&envelope),
@@ -285,6 +294,12 @@ impl Model {
                 Err(e)
             }
         }
+    }
+}
+
+impl crate::transcriber::Transcriber for Model {
+    fn transcribe(&mut self, audio: Audio<'_>, options: &Options) -> Result<Transcript, Error> {
+        Model::transcribe(self, audio, options)
     }
 }
 

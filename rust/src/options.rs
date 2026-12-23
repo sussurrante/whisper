@@ -1,5 +1,6 @@
 //! Per-call options. The model is fixed when it is loaded; what can change per call is the
-//! language, the prompt, the threads and the timeout.
+//! language, the prompt, the threads, the timeout and the abort handle.
+use crate::abort::AbortHandle;
 use std::time::Duration;
 
 /// Options for one call, passed by reference: `Options::new().language("it").threads(2)`.
@@ -13,6 +14,7 @@ pub struct Options {
     pub(crate) prompt: Option<String>,
     pub(crate) threads: Option<u32>,
     pub(crate) timeout: Option<Duration>,
+    pub(crate) abort: Option<AbortHandle>,
 }
 
 impl Options {
@@ -45,5 +47,37 @@ impl Options {
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.timeout = Some(timeout);
         self
+    }
+
+    /// Stop the call when this handle is tripped (the abort hook). The options keep a clone, so
+    /// the caller keeps its own to trip.
+    pub fn abort(mut self, handle: &AbortHandle) -> Self {
+        self.abort = Some(handle.clone());
+        self
+    }
+
+    /// The language that was asked for, if any.
+    pub fn requested_language(&self) -> Option<&str> {
+        self.language.as_deref()
+    }
+
+    /// The prompt that was asked for, if any.
+    pub fn requested_prompt(&self) -> Option<&str> {
+        self.prompt.as_deref()
+    }
+
+    /// The thread count that was asked for, if any.
+    pub fn requested_threads(&self) -> Option<u32> {
+        self.threads
+    }
+
+    /// The Timeout that was asked for, if any.
+    pub fn requested_timeout(&self) -> Option<Duration> {
+        self.timeout
+    }
+
+    /// The abort handle the call was given, if any.
+    pub fn abort_handle(&self) -> Option<&AbortHandle> {
+        self.abort.as_ref()
     }
 }

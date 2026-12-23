@@ -17,16 +17,21 @@
 //!   Transcription cases use the cache root `<cache-roots>/_shared`, filled by the crate's own
 //!   `models().download()` from the same mirror. Without a mirror, a `network:mirror` case is a
 //!   reported `environment` skip, and a model ID cannot be resolved.
-//! - **Surfaces.** The manifest declares none yet (#61 adds samples and abort): their cases are
-//!   `not_applicable`; so are the core-install cases, the crate having no core install.
+//! - **Surfaces.** The manifest declares `samples` and `abort`. A samples case reads its WAV
+//!   fixture's data chunk as the specification says (`conformance::samples::from_wav`) and hands the
+//!   crate `Audio::samples`. A case that requires `surface:abort` runs with an `AbortHandle` that
+//!   was tripped before the call, which stops it at the first poll, as the specification's hook
+//!   that answers true at its first poll does. The core-install cases are `not_applicable`, the
+//!   crate having no core install (and the manifest not declaring it).
 use conformance::judge::{Case, load_cases};
+use conformance::samples::from_wav;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
-use sussurrante_whisper::{Audio, Error, Ffmpeg, Model, Options, Whisper};
+use sussurrante_whisper::{AbortHandle, Audio, Error, Ffmpeg, Model, Options, Whisper};
 
 const MANIFEST: &str = include_str!("../manifest.json");
 const PACKAGE: &str = "rust";
@@ -260,7 +265,7 @@ fn run_case(
     }
     let input = &raw["input"];
     let kind = input["kind"].as_str().unwrap_or_default();
-    if !["file", "buffer"].contains(&kind) {
+    if !["file", "buffer", "samples"].contains(&kind) {
         return Err(format!(
             "case '{}': input kind '{kind}' is not implemented in the Rust driver yet",
             case.id
@@ -338,11 +343,20 @@ fn run_case(
         loaded.insert(key.clone(), model);
     }
     let model = loaded.get_mut(&key).expect("loaded above");
-    let audio = if kind == "buffer" {
-        Audio::bytes(fs::read(&audio_path).map_err(|e| format!("{}: {e}", audio_path.display()))?)
-    } else {
-        Audio::file(&audio_path)
+    let read = || fs::read(&audio_path).map_err(|e| format!("{}: {e}", audio_path.display()));
+    let audio = match kind {
+        "buffer" => Audio::bytes(read()?),
+        "samples" => Audio::samples(from_wav(&read()?).map_err(|e| {
+            format!("case '{}': {}: {e}", case.id, audio_path.display())
+        })?),
+        _ => Audio::file(&audio_path),
     };
+    // The abort hook of a case that requires it answers true at its first poll.
+    if case.requires.iter().any(|t| t == "surface:abort") {
+        let handle = AbortHandle::new();
+        handle.abort();
+        options = options.abort(&handle);
+    }
     Ok(Ran::Envelope(match model.transcribe(audio, &options) {
         Ok(t) => format!(
             r#"{{"ok":true,"result":{},"diag":{}}}"#,

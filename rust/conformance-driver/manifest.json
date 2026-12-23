@@ -4,5 +4,8 @@
   "adapters": [
     "library"
   ],
-  "surfaces": []
+  "surfaces": [
+    "samples",
+    "abort"
+  ]
 }

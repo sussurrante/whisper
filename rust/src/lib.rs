@@ -20,11 +20,13 @@
 //! # }
 //! ```
 //!
-//! # What is here yet
+//! # What is here
 //!
-//! File and buffer input, models by ID or by path, the model cache, downloads (the `download`
-//! feature, on by default), verification and the error groups. The samples input, the abort hook
-//! and the `Transcriber` seam (#61) follow.
+//! File, buffer and samples input, models by ID or by path, the model cache, downloads (the
+//! `download` feature, on by default), verification, the error groups, the abort hook
+//! ([`AbortHandle`]) and the [`Transcriber`] seam with its [`FakeTranscriber`]. There is no core
+//! install (the core is compiled in), no progress hook and no async.
+mod abort;
 mod audio;
 mod cache;
 #[cfg(feature = "download")]
@@ -35,15 +37,18 @@ mod http;
 mod models;
 mod options;
 pub mod registry;
+mod transcriber;
 mod transcript;
 mod whisper;
 mod wire;
 
+pub use abort::AbortHandle;
 pub use audio::Audio;
 pub use error::{Error, ErrorCategory, ErrorGroup};
 pub use models::{ModelState, ModelStatus, Models};
 pub use options::Options;
 pub use registry::ModelEntry;
+pub use transcriber::{FakeCall, FakeTranscriber, Transcriber};
 pub use transcript::{Diagnostics, Segment, Transcript, Warning};
 pub use whisper::{Ffmpeg, Model, Whisper, WhisperBuilder};
 
