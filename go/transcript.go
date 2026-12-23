@@ -3,6 +3,8 @@ package whisper
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 )
@@ -221,15 +223,4 @@ func (d *Diagnostics) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-func sortedExtra(m map[string]any) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	for i := 1; i < len(keys); i++ {
-		for j := i; j > 0 && keys[j] < keys[j-1]; j-- {
-			keys[j], keys[j-1] = keys[j-1], keys[j]
-		}
-	}
-	return keys
-}
+func sortedExtra(m map[string]any) []string { return slices.Sorted(maps.Keys(m)) }

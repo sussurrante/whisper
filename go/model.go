@@ -14,7 +14,7 @@ import (
 )
 
 // Options are the per-call settings, passed by value. The zero value is the defaults: the language
-// is detected, there is no prompt, and the thread count is the client's (WithThreads) or the core's
+// is detected, there is no prompt, and the thread count is the one WithThreads set or the core's
 // own min(4, available cores). Nothing is checked here: a value outside its range is invalid_options
 // from the core. The Timeout and the abort are the call's context.
 type Options struct {
@@ -244,7 +244,7 @@ func (w *Whisper) warn(ws []Warning) {
 }
 
 // optionsJSON is options.schema.json: only the keys that are set, so an unset key means the default.
-func optionsJSON(o Options, clientThreads *int) string {
+func optionsJSON(o Options, newThreads *int) string {
 	m := map[string]any{}
 	if o.Language != "" {
 		m["language"] = o.Language
@@ -255,8 +255,8 @@ func optionsJSON(o Options, clientThreads *int) string {
 	switch {
 	case o.Threads > 0:
 		m["threads"] = o.Threads
-	case clientThreads != nil:
-		m["threads"] = *clientThreads
+	case newThreads != nil:
+		m["threads"] = *newThreads
 	}
 	b, _ := json.Marshal(m)
 	return string(b)

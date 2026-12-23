@@ -32,7 +32,7 @@ type ffiLib struct {
 
 	info       func() unsafe.Pointer
 	modelLoad  func(path *byte, errorEnvelope *unsafe.Pointer) unsafe.Pointer
-	file_run   func(model unsafe.Pointer, path, options, run *byte, abort, userData uintptr) unsafe.Pointer
+	fileRun    func(model unsafe.Pointer, path, options, run *byte, abort, userData uintptr) unsafe.Pointer
 	buffer     func(model unsafe.Pointer, data *byte, n uintptr, options, run *byte, abort, userData uintptr) unsafe.Pointer
 	modelFree  func(model unsafe.Pointer)
 	stringFree func(s unsafe.Pointer)
@@ -56,12 +56,12 @@ func openLibrary(path, loadPath string, f *os.File) (*ffiLib, error) {
 	handle, err := purego.Dlopen(loadPath, purego.RTLD_NOW|purego.RTLD_LOCAL)
 	if err != nil {
 		f.Close()
-		return nil, NewError(AdapterUnavailable, fmt.Sprintf("the verified Native core %s could not be loaded: %v", path, err))
+		return nil, NewError(Internal, fmt.Sprintf("the verified Native core %s could not be loaded: %v", path, err))
 	}
 	l := &ffiLib{path: path, file: f}
 	purego.RegisterLibFunc(&l.info, handle, "wsp_info")
 	purego.RegisterLibFunc(&l.modelLoad, handle, "wsp_model_load")
-	purego.RegisterLibFunc(&l.file_run, handle, "wsp_transcribe_file_run")
+	purego.RegisterLibFunc(&l.fileRun, handle, "wsp_transcribe_file_run")
 	purego.RegisterLibFunc(&l.buffer, handle, "wsp_transcribe_buffer")
 	purego.RegisterLibFunc(&l.modelFree, handle, "wsp_model_free")
 	purego.RegisterLibFunc(&l.stringFree, handle, "wsp_string_free")
@@ -145,7 +145,7 @@ func (l *ffiLib) transcribe(model unsafe.Pointer, a Audio, optionsJSON, runJSON 
 		if err != nil {
 			return "", NewError(AudioUnreadable, "the audio path holds a NUL byte")
 		}
-		out = l.file_run(model, path, opts, run, abort, userData)
+		out = l.fileRun(model, path, opts, run, abort, userData)
 		runtime.KeepAlive(path)
 	case AudioBytes:
 		var pin runtime.Pinner

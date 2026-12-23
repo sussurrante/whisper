@@ -2,16 +2,19 @@ package whisper
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -235,7 +238,7 @@ func checkUnpacked(dir string, names []string, pinned pinnedTarget) error {
 func (w *Whisper) download(ctx context.Context, url string, pinned pinnedTarget, to string, progress func(done, total int64)) error {
 	client := w.cfg.httpClient
 	if client == nil {
-		client = &http.Client{Transport: http.DefaultTransport}
+		client = &http.Client{Transport: http.DefaultTransport, CheckRedirect: redirectPolicy}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -293,6 +296,17 @@ func (w *Whisper) download(ctx context.Context, url string, pinned pinnedTarget,
 	}
 	if !equalHash(pinned.sha256, hex.EncodeToString(h.Sum(nil))) {
 		return NewError(CoreVerificationFailed, pinned.asset+" does not match the SHA-256 this module pins: the download was discarded")
+	}
+	return nil
+}
+
+// redirectPolicy is the PHP SDK's: at most 5 redirects, and never from https down to http.
+func redirectPolicy(req *http.Request, via []*http.Request) error {
+	if len(via) >= 5 {
+		return errors.New("stopped after 5 redirects")
+	}
+	if via[len(via)-1].URL.Scheme == "https" && req.URL.Scheme != "https" {
+		return errors.New("refused a redirect from https to " + req.URL.Scheme)
 	}
 	return nil
 }
@@ -411,19 +425,7 @@ func hashFile(path string) (string, error) {
 
 func equalHash(a, b string) bool { return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1 }
 
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	// Names are few; a simple sort keeps the order the same everywhere.
-	for i := 1; i < len(keys); i++ {
-		for j := i; j > 0 && keys[j] < keys[j-1]; j-- {
-			keys[j], keys[j-1] = keys[j-1], keys[j]
-		}
-	}
-	return keys
-}
+func sortedKeys(m map[string]string) []string { return slices.Sorted(maps.Keys(m)) }
 
 // ctxError maps a context's error to the category the caller sees, keeping it as the cause:
 // DeadlineExceeded is a timeout, Canceled an abort (#26 Q3).
@@ -431,12 +433,12 @@ func ctxError(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return newErrorf(Timeout, err, "the Timeout expired")
 	}
-	return newErrorf(Aborted, err, "the call was cancelled")
+	return newErrorf(Aborted, err, "the call was aborted")
 }
 
 func randomHex(n int) string {
 	b := make([]byte, n)
-	if _, err := cryptoRandRead(b); err != nil {
+	if _, err := rand.Read(b); err != nil {
 		return fmt.Sprintf("%x", time.Now().UnixNano())[:n*2]
 	}
 	return hex.EncodeToString(b)

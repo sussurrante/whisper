@@ -319,9 +319,9 @@ func (d *driver) transcribe(c testCase, ffmpeg string, coreCase bool) (string, e
 	if err := json.Unmarshal(c.Options["model"], &modelID); err != nil || modelID == "" {
 		return "", fmt.Errorf("case '%s' has no model", c.ID)
 	}
-	// Per-call options, and the client settings that carry what a per-call zero cannot say.
+	// Per-call options, and the New settings that carry what a per-call zero cannot say.
 	var opts whisper.Options
-	var clientOpts []whisper.Option
+	var setup []whisper.Option
 	key := []string{modelID, ffmpeg}
 	for _, name := range sortedKeys(c.Options) {
 		raw := c.Options[name]
@@ -344,8 +344,8 @@ func (d *driver) transcribe(c testCase, ffmpeg string, coreCase bool) (string, e
 				return rejected("not a count the module can take")
 			}
 			if n == 0 {
-				// A per-call zero means the default, so a zero count is the client's to say.
-				clientOpts = append(clientOpts, whisper.WithThreads(0))
+				// A per-call zero means the default, so a zero count is a New setting.
+				setup = append(setup, whisper.WithThreads(0))
 				key = append(key, "threads=0")
 			} else {
 				opts.Threads = n
@@ -361,8 +361,8 @@ func (d *driver) transcribe(c testCase, ffmpeg string, coreCase bool) (string, e
 			return "", fmt.Errorf("case '%s': timeout_ms %s", c.ID, raw)
 		}
 		if ms <= 0 {
-			// A zero Timeout is the client's (a context with no time left is a timeout, not invalid options).
-			clientOpts = append(clientOpts, whisper.WithTimeout(time.Duration(ms)*time.Millisecond))
+			// A zero Timeout is WithTimeout(0), which is invalid_options (a context with no time left is a timeout instead).
+			setup = append(setup, whisper.WithTimeout(time.Duration(ms)*time.Millisecond))
 			key = append(key, fmt.Sprintf("timeout=%d", ms))
 		} else {
 			var cancel context.CancelFunc
@@ -372,9 +372,9 @@ func (d *driver) transcribe(c testCase, ffmpeg string, coreCase bool) (string, e
 	}
 	switch {
 	case ffmpeg == "off":
-		clientOpts = append(clientOpts, whisper.WithoutFfmpeg())
+		setup = append(setup, whisper.WithoutFfmpeg())
 	case strings.HasPrefix(ffmpeg, "path:"):
-		clientOpts = append(clientOpts, whisper.WithFfmpegPath(strings.TrimPrefix(ffmpeg, "path:")))
+		setup = append(setup, whisper.WithFfmpegPath(strings.TrimPrefix(ffmpeg, "path:")))
 	}
 
 	var model *whisper.Model
@@ -385,7 +385,7 @@ func (d *driver) transcribe(c testCase, ffmpeg string, coreCase bool) (string, e
 		if err != nil {
 			return "", err
 		}
-		w, err := whisper.New(append(clientOpts, whisper.WithCacheDir(filepath.Join(d.args.cacheRoots, c.ID)), whisper.WithMirror(d.args.mirror+"/case/"+c.ID))...)
+		w, err := whisper.New(append(setup, whisper.WithCacheDir(filepath.Join(d.args.cacheRoots, c.ID)), whisper.WithMirror(d.args.mirror+"/case/"+c.ID))...)
 		if err != nil {
 			return envelopeLine(c.ID, errorEnvelope(err)), nil
 		}
@@ -401,7 +401,7 @@ func (d *driver) transcribe(c testCase, ffmpeg string, coreCase bool) (string, e
 			if err != nil {
 				return "", err
 			}
-			w, err := whisper.New(append(clientOpts, whisper.WithCoreDir(d.args.coreDir))...)
+			w, err := whisper.New(append(setup, whisper.WithCoreDir(d.args.coreDir))...)
 			if err != nil {
 				return envelopeLine(c.ID, errorEnvelope(err)), nil
 			}

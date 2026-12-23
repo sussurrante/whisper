@@ -320,7 +320,7 @@ func TestEveryRefusalComesBeforeTheLibraryIsOpened(t *testing.T) {
 	}
 	// A matching, non-ELF library: dlopen is reached, and only then does it fail.
 	os.WriteFile(lib, r.files[libraryFor(r.target.id)], 0o644)
-	if _, err := w.Load(model); !errors.Is(err, AdapterUnavailable) {
+	if _, err := w.Load(model); !errors.Is(err, Internal) {
 		t.Errorf("a verified library that cannot be loaded: %v", err)
 	}
 	// A CPU below the baseline is refused before the (otherwise loadable) library is touched.

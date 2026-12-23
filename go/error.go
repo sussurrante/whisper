@@ -10,7 +10,8 @@ import "errors"
 type Category string
 
 // The 26 categories of spec 1.0, valued as the wire codes. AdapterUnavailable and CoreCrashed are
-// never produced by this package (it has one adapter, and a native crash takes down the process)
+// never produced by this package (it has one adapter, a library that fails to load after its hash matched
+// is internal, and a native crash takes down the process)
 // but stay in the list so the names match the specification.
 const (
 	InvalidOptions         Category = "invalid_options"

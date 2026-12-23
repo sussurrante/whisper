@@ -219,7 +219,7 @@ func TestTheContextCarriesTheTimeoutAndTheAbort(t *testing.T) {
 	}
 }
 
-func TestAClientTimeoutCoversTheWholeCall(t *testing.T) {
+func TestWithTimeoutCoversTheWholeCall(t *testing.T) {
 	m := loaded(t, whisper.WithTimeout(time.Millisecond))
 	if _, err := m.Transcribe(context.Background(), whisper.File(fixture(t, "silence_5s.wav")), whisper.Options{Language: "en"}); !errors.Is(err, whisper.Timeout) {
 		t.Errorf("%v", err)
