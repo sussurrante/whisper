@@ -1,6 +1,6 @@
 # Support matrix
 
-**Status: spec 1.0, intended support.** The Native core builds on all three targets in CI, the PHP SDK and the Laravel provider are built and run in CI as the tables below say, and the release pipeline exists but has released nothing. This is what v1 commits to, consolidated from the decision record. The build effort keeps it current, and it becomes the published matrix when v1 ships. Rows marked *planned* describe a package that is not built yet. Package READMEs link here rather than repeating it.
+**Status: spec 1.0, intended support.** The Native core builds on all three targets in CI, the PHP SDK and the Laravel PHP provider are built and run in CI as the tables below say, and the release pipeline exists but has released nothing. This is what v1 commits to, consolidated from the decision record. The build effort keeps it current, and it becomes the published matrix when v1 ships. Rows marked *planned* describe a package that is not built yet. Package READMEs link here rather than repeating it.
 
 Every row has one **support tier** (see [`CONTEXT.md`](../CONTEXT.md)):
 
@@ -32,7 +32,7 @@ The Native core is built for three targets ([ADR 0005](adr/0005-v1-targets.md)).
 
 Raspberry Pi 4/3, Graviton 1 and Cortex-A72/A53 boards; pre-AVX2 x86; VMs with a generic CPU model (set the CPU type to `host`); musl/Alpine; Windows; Intel Macs; GPU backends. Adding a lower baseline or a new platform is a later, additive effort (map: Out of scope).
 
-## PHP SDK and Laravel provider
+## PHP SDK and Laravel PHP provider
 
 | Component | Constraint | CI |
 |---|---|---|
@@ -64,9 +64,24 @@ In-request use under FPM is meant for small models and short audio only. Queue w
 
 Two static copies of libomp in one process abort with `OMP: Error #15`. The workaround will be documented in the crate's README (a placeholder today).
 
-## Go module (deferred)
+## Go module
 
-`github.com/sussurrante/whisper-go`, `go 1.26`, purego (beta, pinned) on the three targets. It isn't built in v1. Until it is, the root README points Go users to `ardanlabs/bucky`.
+| Component | Constraint | Tier |
+|---|---|---|
+| `github.com/sussurrante/whisper-go` (*planned*: a placeholder until its ticket) | `go 1.26`, purego (beta, pinned), on the three targets | Not built yet. Intended: Supported (CI on all three targets, plus the Go floor leg) |
+
+Not in v1; it follows the Rust crate and does not block the release ([ADR 0012](adr/0012-rust-go-and-laravel-rust-go-providers.md)).
+
+## Laravel Rust and Laravel Go providers
+
+Each is a separate package, versioned `0.x` on its own until its framework is 1.0 or documents its extension point. Floors follow the framework; CI runs the lowest and the latest supported framework release, and only a tested version is Supported ([ADR 0012](adr/0012-rust-go-and-laravel-rust-go-providers.md)). Both lose the language and the detected language, as the framework's transcription response has no field for them ([upstream gap register](upstream.md)).
+
+| Component | Constraint | Tier |
+|---|---|---|
+| Laravel Rust provider (*planned*; a separate crate, name provisional) | `laravel-rust` with its `ai` feature, 0.5.0 or newer; `rust-version` 1.99, edition 2024 | Not built yet. Intended: Supported for the lowest and latest tested `laravel-rust` |
+| Laravel Go provider (*planned*; a separate module, path provisional) | `go.laravel.com/ai`, 0.5.0 or newer; `go 1.27` | Not built yet. Intended: Supported for the lowest and latest tested `go.laravel.com/ai` |
+
+Registration by name is not confirmed for either framework; where it is missing the provider ships a per-call helper (spikes [#64](https://github.com/sussurrante/whisper/issues/64), [#65](https://github.com/sussurrante/whisper/issues/65)).
 
 ## Audio
 

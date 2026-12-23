@@ -1,8 +1,8 @@
 # sussurrante/whisper
 
-Local Whisper speech-to-text for PHP, Rust and Go, held to one shared behavioural specification, plus a `laravel/ai` transcription provider. No separate service to operate. v1 builds the PHP SDK and the Laravel provider; Rust and Go follow.
+Local Whisper speech-to-text for PHP, Rust and Go, held to one shared behavioural specification, plus a transcription provider for each Laravel AI SDK (`laravel/ai`, `laravel-rust`, `go.laravel.com/ai`). No separate service to operate. v1 builds the PHP SDK and the Laravel PHP provider; the Rust crate, the Go module and the Laravel Rust and Laravel Go providers follow, started in parallel and never blocking v1 ([ADR 0012](docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)).
 
-**Status: the v1 build is nearly complete; nothing is released.** The Native core builds on Linux x86-64, Linux arm64 and macOS arm64, the PHP SDK and the Laravel provider are built, and the Rust crate and the Go module are placeholders. There is no release yet: core 0.0.0 is unreleased, so there is no published Native core to install, the package names are provisional and nothing is on Packagist or crates.io. The figures of the published benchmark run (Package overhead, real-time factor, throughput) are pending: see [`bench/README.md`](bench/README.md). The build runs from the [tracking issue #28](https://github.com/sussurrante/whisper/issues/28). Maintained by one person with heavy AI assistance; every change is reviewed by the maintainer.
+**Status: the v1 build is nearly complete; nothing is released.** The Native core builds on Linux x86-64, Linux arm64 and macOS arm64, the PHP SDK and the Laravel PHP provider are built, and the Rust crate and the Go module are placeholders; the Laravel Rust and Laravel Go providers are planned. There is no release yet: core 0.0.0 is unreleased, so there is no published Native core to install, the package names are provisional and nothing is on Packagist or crates.io. The figures of the published benchmark run (Package overhead, real-time factor, throughput) are pending: see [`bench/README.md`](bench/README.md). The build runs from the [tracking issue #28](https://github.com/sussurrante/whisper/issues/28). Maintained by one person with heavy AI assistance; every change is reviewed by the maintainer.
 
 ## Start here
 
@@ -14,7 +14,8 @@ Local Whisper speech-to-text for PHP, Rust and Go, held to one shared behavioura
 | What is supported, by environment | [`docs/support-matrix.md`](docs/support-matrix.md) |
 | Known shortcomings upstream, and our workarounds | [`docs/upstream.md`](docs/upstream.md) |
 | To contribute | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
-| **Go** | Not in v1. Use [`ardanlabs/bucky`](https://github.com/ardanlabs/bucky), a pure-Go whisper.cpp package; this repository's Go module is a deferred placeholder |
+| **Rust or Go** | Not in v1; planned. This repository's `rust/` and `go/` are placeholders until their tickets ([#57](https://github.com/sussurrante/whisper/issues/57)) |
+| **Laravel Rust or Laravel Go** | Not in v1; planned: a separate provider package for each framework ([ADR 0012](docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)) |
 
 - [Planning map](https://github.com/sussurrante/whisper/issues?q=label%3Awayfinder%3Amap): open questions and decisions made so far, as GitHub issues.
 - [`CONTEXT.md`](CONTEXT.md): the glossary (the domain's ubiquitous language).
@@ -32,12 +33,14 @@ One monorepo ([ADR 0006](docs/adr/0006-native-core-delivery.md)):
 | `core/` | The Native core: a Rust workspace (`whisper-sys`, `whisper-core`, `whisper-cdylib`, `whisper-cli`, `xtask`) over whisper.cpp behind a JSON C ABI ([ADR 0002](docs/adr/0002-rust-native-core-json-abi.md)) |
 | `spec/` | Prose specification, JSON Schemas, `registry.json`, conformance cases, fixtures and goldens ([ADR 0008](docs/adr/0008-declarative-conformance-shared-comparator.md)) |
 | `php/` | The PHP Whisper SDK (read-only split for Packagist) |
-| `laravel/` | The Laravel provider (read-only split for Packagist) |
-| `rust/` | The user-facing Rust crate |
+| `laravel/` | The Laravel PHP provider (read-only split for Packagist) |
+| `rust/` | The user-facing Rust crate (planned) |
+| `laravel-rust/` | The Laravel Rust provider, a separate crate (planned; directory provisional, [#66](https://github.com/sussurrante/whisper/issues/66)) |
+| `laravel-go/` | The Laravel Go provider, a separate module (planned; directory provisional, [#67](https://github.com/sussurrante/whisper/issues/67)) |
 | `bench/` | The benchmark harness ([#22](https://github.com/sussurrante/whisper/issues/22)) |
-| `go/` | The Go module, deferred (read-only split to `sussurrante/whisper-go`, module path `github.com/sussurrante/whisper-go`) |
+| `go/` | The Go module, planned (read-only split to `sussurrante/whisper-go`, module path `github.com/sussurrante/whisper-go`) |
 
-The Composer package names (`sussurrante/whisper`, `sussurrante/whisper-laravel`) are provisional until the release work names them ([#21](https://github.com/sussurrante/whisper/issues/21)). `rust/` and `go/` are placeholders until their own tickets. Everyday tasks run through `cargo xtask` (see [`AGENTS.md`](AGENTS.md)).
+The Composer package names (`sussurrante/whisper`, `sussurrante/whisper-laravel`) are provisional until the release work names them ([#21](https://github.com/sussurrante/whisper/issues/21)). `rust/` and `go/` are placeholders until their own tickets, and the two new providers get their own directories and splits. Everyday tasks run through `cargo xtask` (see [`AGENTS.md`](AGENTS.md)).
 
 ## Licence
 

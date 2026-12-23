@@ -27,9 +27,11 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | `core/` | The Native core: Rust workspace (`whisper-sys`, `whisper-core`, `whisper-cdylib`, `whisper-cli`, `xtask`) |
 | `spec/` | Specification, schemas, `registry.json`, conformance cases, fixtures, goldens |
 | `php/` | PHP Whisper SDK (read-only split for Packagist) |
-| `laravel/` | Laravel provider (read-only split for Packagist) |
-| `rust/` | User-facing Rust crate (placeholder) |
-| `go/` | Go module, deferred (placeholder) |
+| `laravel/` | Laravel PHP provider (read-only split for Packagist) |
+| `rust/` | User-facing Rust crate (placeholder; [ADR 0012](docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)) |
+| `go/` | Go module (placeholder; planned, [ADR 0012](docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)) |
+
+The Laravel Rust and Laravel Go providers will each be a separate crate or module in its own directory (tickets [#66](https://github.com/sussurrante/whisper/issues/66), [#67](https://github.com/sussurrante/whisper/issues/67)); the milestone is [#57](https://github.com/sussurrante/whisper/issues/57).
 | `bench/` | Benchmark: plan, summariser and `whisper-cli` baseline runner, runbook, published results |
 | `governance/` | Staged org and repo governance files, with the maintainer's manual steps |
 | `docs/` | ADRs, support matrix, upstream gap register, planning record |

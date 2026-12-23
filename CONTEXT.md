@@ -1,6 +1,6 @@
 # Polyglot Whisper SDK
 
-An open-source SDK for local Whisper speech-to-text in PHP, Rust and Go, held to one shared behavioural specification, plus a `laravel/ai` transcription provider for PHP.
+An open-source SDK for local Whisper speech-to-text in PHP, Rust and Go, held to one shared behavioural specification, plus a transcription provider for each Laravel AI SDK (`laravel/ai`, `laravel-rust`, `go.laravel.com/ai`).
 
 ## Language
 
@@ -13,8 +13,8 @@ The Whisper SDK as published for one language: the Composer package, Cargo crate
 _Avoid_: port, implementation (when meaning the published artefact)
 
 **Laravel provider**:
-The thin layer that registers the PHP Whisper SDK as a transcription provider in `laravel/ai`.
-_Avoid_: driver, integration, gateway (gateway is a `laravel/ai` term for one part of a provider)
+The thin layer that registers a Whisper SDK as a transcription provider in a Laravel AI SDK; one per framework, named by it: the **Laravel PHP provider** (`laravel/ai`), the **Laravel Rust provider** (`laravel-rust`'s `ai` feature) and the **Laravel Go provider** (`go.laravel.com/ai`). It is never part of a language package, which stays framework-agnostic.
+_Avoid_: driver, integration, port, gateway (gateway is a `laravel/ai` term for one part of a provider)
 
 **Specification**:
 The language-independent statement of required behaviour that every language package must satisfy.
