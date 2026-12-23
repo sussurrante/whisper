@@ -211,8 +211,17 @@ fn conformance_core_can_run_a_prebuilt_driver() {
 fn conformance_rust_runs_the_crates_driver_and_can_run_a_prebuilt_one() {
     // `rust` is no longer a stub (#59). SUSSURRANTE_WHISPER_RUST_DRIVER replaces `cargo run` of the
     // driver, as SUSSURRANTE_WHISPER_DRIVER does for the core's.
+    // The model-management cases are prepared from the tooling's dev cache before the driver runs
+    // (#60): a sparse stand-in for the one real model they use, so this test needs no fetch.
+    let cache = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(cache.path().join("models")).unwrap();
+    std::fs::File::create(cache.path().join("models/ggml-silero-v6.2.0.bin"))
+        .unwrap()
+        .set_len(885_098)
+        .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(["conformance", "rust"])
+        .env("SUSSURRANTE_WHISPER_CACHE_DIR", cache.path())
         .env(
             "SUSSURRANTE_WHISPER_RUST_DRIVER",
             "/nonexistent/rust-driver",
