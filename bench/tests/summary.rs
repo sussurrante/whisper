@@ -899,3 +899,142 @@ fn the_report_says_when_a_pinned_wav_differs_from_the_plans_reference() {
     let md = render(&publishable_records(json!({"en_long_3m": f})));
     assert!(!md.contains("differs from the plan's reference"), "{md}");
 }
+
+// The MP3 gate (#48 follow-up, 2026-12-23): on an encoded (derived) fixture the baseline decodes
+// the MP3 itself and gets 16-bit samples that differ from the core's by rounding, so its text
+// may differ. The core adapters must still agree exactly, and a WAV fixture stays strict.
+
+const SENTENCE: &str = "ask not what your country can do for you";
+
+/// Five records per adapter on one tiny cell of `fixture` (given as `provenance`), each adapter
+/// with its own text, on named idle hardware: publishable unless the texts say otherwise.
+fn gate_records(fixture: &str, provenance: &str, texts: &[(&str, &str)]) -> Vec<bench::Record> {
+    let mut h = host(Some("box"), false);
+    h["fixtures"] = json!({ fixture: {"sha256": "a".repeat(64), "duration_ms": 10_000, "provenance": provenance} });
+    let mut v = Vec::new();
+    for (adapter, text) in texts {
+        for i in 0..5 {
+            let mut r: Value = serde_json::from_str(&rec(
+                adapter,
+                "first",
+                "tiny",
+                fixture,
+                1.0,
+                1,
+                None,
+                i,
+                h.clone(),
+            ))
+            .unwrap();
+            r["text"] = json!(text);
+            v.push(r.to_string());
+        }
+    }
+    parse(&lines(&v)).unwrap()
+}
+
+const ONE_WORD_OFF: &str = "ask not what your county can do for you";
+
+#[test]
+fn core_adapters_that_disagree_on_an_mp3_still_refuse_publication() {
+    let rs = gate_records(
+        "en_long_3m_mp3",
+        "derived",
+        &[
+            ("library", SENTENCE),
+            ("ffi", SENTENCE),
+            ("process", ONE_WORD_OFF),
+            ("whisper-cli", SENTENCE),
+        ],
+    );
+    let problems = publishable(&rs);
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("text disagreement") && p.contains("en_long_3m_mp3")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_baseline_that_differs_on_an_mp3_only_publishes_and_the_report_states_the_difference() {
+    let rs = gate_records(
+        "en_long_3m_mp3",
+        "derived",
+        &[
+            ("library", SENTENCE),
+            ("ffi", SENTENCE),
+            ("process", SENTENCE),
+            ("whisper-cli", ONE_WORD_OFF),
+        ],
+    );
+    assert_eq!(publishable(&rs), Vec::<String>::new());
+    let md = render(&rs);
+    assert!(
+        md.contains("1 of 9 words differ"),
+        "the measured difference is stated:\n{md}"
+    );
+    assert!(md.contains("tiny") && md.contains("threads=4"), "{md}");
+    assert!(
+        md.contains("differ from the core's by rounding; texts are not expected to be identical"),
+        "{md}"
+    );
+    assert!(!md.contains("Text disagreement"), "{md}");
+}
+
+#[test]
+fn a_baseline_that_differs_on_a_wav_still_refuses_publication() {
+    let rs = gate_records(
+        "en_clean",
+        "fetched",
+        &[
+            ("library", SENTENCE),
+            ("ffi", SENTENCE),
+            ("process", SENTENCE),
+            ("whisper-cli", ONE_WORD_OFF),
+        ],
+    );
+    let problems = publishable(&rs);
+    assert!(
+        problems.iter().any(|p| p.contains("text disagreement")),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn the_baseline_is_not_compared_for_time_on_an_mp3() {
+    for (fixture, provenance, compared) in [
+        ("en_long_3m_mp3", "derived", false),
+        ("en_clean", "fetched", true),
+    ] {
+        let rs = gate_records(
+            fixture,
+            provenance,
+            &[("ffi", SENTENCE), ("whisper-cli", SENTENCE)],
+        );
+        let g = summarise(&rs);
+        let ffi = g.iter().find(|g| g.adapter == "ffi").unwrap();
+        assert_eq!(ffi.vs_whisper_cli_ms.is_some(), compared, "{fixture}");
+    }
+}
+
+#[test]
+fn the_word_difference_counts_edits_over_the_cores_words() {
+    use bench::baseline_text_differences;
+    let rs = gate_records(
+        "en_long_3m_mp3",
+        "derived",
+        &[
+            ("ffi", "One, two three four five."),
+            // one substitution, one deletion, one insertion at the end
+            ("whisper-cli", "one 3 four five six"),
+        ],
+    );
+    let d = baseline_text_differences(&rs);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!((d[0].differing_words, d[0].total_words), (3, 5), "{d:?}");
+    assert_eq!(
+        (d[0].model.as_str(), d[0].fixture.as_str(), d[0].threads),
+        ("tiny", "en_long_3m_mp3", 4)
+    );
+}

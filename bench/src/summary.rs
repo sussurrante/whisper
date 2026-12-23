@@ -1,5 +1,5 @@
 use crate::record::Record;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stat {
@@ -62,6 +62,9 @@ pub struct Group {
     /// Median host wall time minus the `whisper-cli` baseline's, for the same model, fixture,
     /// threads and mode.
     pub vs_whisper_cli_ms: Option<f64>,
+    /// The fixture is encoded (derived): the baseline decodes it with its own decoder, so its
+    /// time is not a like-for-like comparison and `vs_whisper_cli_ms` is left empty.
+    pub baseline_not_comparable: bool,
     /// Queue groups: audio hours transcribed per wall-clock hour over the concurrent window.
     pub audio_hours_per_hour: Option<Stat>,
     /// Queue groups: independent windows (the repeats of a queue shape); `n` counts records.
@@ -162,6 +165,7 @@ pub fn summarise(records: &[Record]) -> Vec<Group> {
                 rss_before_load_kb: rs.iter().filter_map(|r| r.rss_before_load_kb).min(),
                 rtf,
                 vs_whisper_cli_ms: None,
+                baseline_not_comparable: false,
                 audio_hours_per_hour,
                 windows,
             }
@@ -181,10 +185,15 @@ pub fn summarise(records: &[Record]) -> Vec<Group> {
             )
         })
         .collect();
+    let encoded = encoded_fixtures(records);
     for g in groups
         .iter_mut()
         .filter(|g| g.adapter != "whisper-cli" && g.workers.is_none())
     {
+        if encoded.contains(&g.fixture) {
+            g.baseline_not_comparable = true;
+            continue;
+        }
         if let Some(b) = baselines
             .iter()
             .find(|b| b.0 == g.mode && b.1 == g.model && b.2 == g.fixture && b.3 == g.threads)
@@ -203,14 +212,27 @@ fn normalised(text: &str) -> String {
         .collect()
 }
 
-/// Cells (model, fixture, threads) in which two adapters, `whisper-cli` included, produced a
-/// different text. ADR 0010: the baseline runs the same Decoding profile, so a difference means
-/// the comparison is not between like and like. Records without a text are not compared.
-pub fn text_disagreements(records: &[Record]) -> Vec<String> {
-    let mut cells: BTreeMap<
-        (String, String, u32),
-        BTreeMap<String, std::collections::BTreeSet<String>>,
-    > = BTreeMap::new();
+/// Fixtures the run says are encoded: provenance `derived` (the plan's `from` entries, such as
+/// the MP3). The baseline decodes those itself and receives 16-bit samples that differ from the
+/// core's by rounding (verified on `en_long_3m_mp3`: 1 LSB on 2,765 of 2.88M samples), which can
+/// change a beam search. The decoder is not at fault; the inputs are equivalent, not identical.
+fn encoded_fixtures(records: &[Record]) -> BTreeSet<String> {
+    records
+        .iter()
+        .flat_map(|r| r.host.fixtures.iter())
+        .filter(|(_, f)| f["provenance"] == "derived")
+        .map(|(n, _)| n.clone())
+        .collect()
+}
+
+fn is_core(adapter: &str) -> bool {
+    adapter != "whisper-cli"
+}
+
+type Cells = BTreeMap<(String, String, u32), BTreeMap<String, BTreeSet<String>>>;
+
+fn text_cells(records: &[Record]) -> Cells {
+    let mut cells = Cells::new();
     for r in records.iter().filter(|r| r.queue.is_none()) {
         if let Some(t) = &r.text {
             cells
@@ -221,16 +243,121 @@ pub fn text_disagreements(records: &[Record]) -> Vec<String> {
                 .insert(normalised(t));
         }
     }
+    cells
+}
+
+/// Cells (model, fixture, threads) whose texts must agree and do not (ADR 0010: the baseline
+/// runs the same Decoding profile, so a difference means the comparison is not between like and
+/// like). The core adapters (`library`, `ffi`, `process`) must agree among themselves on every
+/// cell. `whisper-cli` must agree with them on every fixture that is not encoded; on an encoded
+/// one its difference is measured by `baseline_text_differences` instead. Records without a text
+/// are not compared.
+pub fn text_disagreements(records: &[Record]) -> Vec<String> {
+    let encoded = encoded_fixtures(records);
     let mut out = Vec::new();
-    for ((model, fixture, threads), by_adapter) in cells {
-        let all: std::collections::BTreeSet<&String> = by_adapter.values().flatten().collect();
+    for ((model, fixture, threads), by_adapter) in text_cells(records) {
+        let strict = !encoded.contains(&fixture);
+        let all: BTreeSet<&String> = by_adapter
+            .iter()
+            .filter(|(a, _)| strict || is_core(a))
+            .flat_map(|(_, t)| t)
+            .collect();
         if all.len() > 1 {
-            let adapters: Vec<&str> = by_adapter.keys().map(String::as_str).collect();
+            let adapters: Vec<&str> = by_adapter
+                .keys()
+                .map(String::as_str)
+                .filter(|a| strict || is_core(a))
+                .collect();
             out.push(format!(
                 "{model} {fixture} threads={threads}: {} different texts across {}",
                 all.len(),
                 adapters.join(", ")
             ));
+        }
+    }
+    out
+}
+
+/// How far the baseline's text is from the core's on one cell of an encoded fixture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BaselineDifference {
+    pub model: String,
+    pub fixture: String,
+    pub threads: u32,
+    /// Word-level edit distance (substitutions, insertions, deletions); the largest over the
+    /// baseline's distinct texts in the cell.
+    pub differing_words: usize,
+    /// Words in the core's text.
+    pub total_words: usize,
+}
+
+fn words(text: &str) -> Vec<String> {
+    text
+        .split_whitespace()
+        .map(normalised)
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+fn edit_distance(a: &[String], b: &[String]) -> usize {
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.iter().enumerate() {
+        let mut cur = vec![i + 1];
+        for (j, y) in b.iter().enumerate() {
+            cur.push(
+                (prev[j] + usize::from(x != y))
+                    .min(prev[j + 1] + 1)
+                    .min(cur[j] + 1),
+            );
+        }
+        prev = cur;
+    }
+    prev[b.len()]
+}
+
+/// The cells of encoded fixtures where the baseline's text differs from the core's (the core
+/// adapters agree there, or `text_disagreements` already refuses). Words, not characters: the
+/// text is split on whitespace, then case and punctuation are ignored as in the strict comparison.
+pub fn baseline_text_differences(records: &[Record]) -> Vec<BaselineDifference> {
+    let encoded = encoded_fixtures(records);
+    // Raw texts keep their word boundaries; the normalised set only decides equality.
+    let mut raw: BTreeMap<(String, String, u32, bool), BTreeSet<String>> = BTreeMap::new();
+    for r in records.iter().filter(|r| r.queue.is_none()) {
+        if let (Some(t), true) = (&r.text, encoded.contains(&r.fixture)) {
+            raw.entry((
+                r.model.clone(),
+                r.fixture.clone(),
+                r.threads,
+                is_core(&r.adapter),
+            ))
+            .or_default()
+            .insert(t.clone());
+        }
+    }
+    let mut out = Vec::new();
+    for ((model, fixture, threads, core), core_texts) in raw.clone() {
+        if !core {
+            continue;
+        }
+        let Some(base) = raw.get(&(model.clone(), fixture.clone(), threads, false)) else {
+            continue;
+        };
+        let Some(c) = core_texts.iter().next().map(|t| words(t)) else {
+            continue;
+        };
+        let worst = base
+            .iter()
+            .map(|b| edit_distance(&c, &words(b)))
+            .max()
+            .unwrap_or(0);
+        if worst > 0 {
+            out.push(BaselineDifference {
+                model,
+                fixture,
+                threads,
+                differing_words: worst,
+                total_words: c.len(),
+            });
         }
     }
     out

@@ -1,5 +1,5 @@
 use crate::record::Record;
-use crate::summary::{summarise, text_disagreements, Group, Stat};
+use crate::summary::{baseline_text_differences, summarise, text_disagreements, Group, Stat};
 use std::fmt::Write;
 
 fn ms(s: &Option<Stat>) -> String {
@@ -112,6 +112,19 @@ pub fn render(records: &[Record]) -> String {
     for d in text_disagreements(records) {
         writeln!(s, "> **Text disagreement** (the adapters did not produce the same text, so this cell is not like for like): {d}\n").unwrap();
     }
+    let differences = baseline_text_differences(records);
+    if !differences.is_empty() {
+        writeln!(s, "**Baseline text on encoded fixtures.** `whisper-cli` decodes the MP3 itself and receives 16-bit samples that differ from the core's by rounding; texts are not expected to be identical. The three core adapters agree exactly on these cells (otherwise the run is refused). The baseline's time on these fixtures is not compared with the core's (the `wall vs whisper-cli` column reads `not comparable`).\n").unwrap();
+        for d in &differences {
+            writeln!(
+                s,
+                "- {} {} threads={}: {} of {} words differ from the core's text (word-level edit distance)",
+                d.model, d.fixture, d.threads, d.differing_words, d.total_words
+            )
+            .unwrap();
+        }
+        writeln!(s).unwrap();
+    }
     let table = |s: &mut String,
                  title: &str,
                  note: &str,
@@ -145,7 +158,7 @@ pub fn render(records: &[Record]) -> String {
         "First transcription (the load is included)",
         "Load time is `load_ms`, model initialisation only. The process adapter loads on every call, so all its calls are First transcriptions.",
         "first",
-        &|g| vec![g.model.clone(), g.fixture.clone(), format!("{}", g.threads), g.adapter.clone(), g.n.to_string(), ms(&Some(g.wall_ms.clone())), ms(&g.cpu_ms), ms(&g.load_ms), mb(g.peak_rss_kb), g.vs_whisper_cli_ms.map_or("-".into(), |d| format!("{d:+.0}"))],
+        &|g| vec![g.model.clone(), g.fixture.clone(), format!("{}", g.threads), g.adapter.clone(), g.n.to_string(), ms(&Some(g.wall_ms.clone())), ms(&g.cpu_ms), ms(&g.load_ms), mb(g.peak_rss_kb), if g.baseline_not_comparable { "not comparable".into() } else { g.vs_whisper_cli_ms.map_or("-".into(), |d| format!("{d:+.0}")) }],
         "| model | fixture | threads | adapter | n | wall ms | CPU ms | load ms | process peak so far MiB | wall vs whisper-cli ms |",
     );
     {

@@ -20,4 +20,6 @@ pub use annotation::{annotation_filtered_text, is_annotation_only};
 pub use publish::{publishable, IDLE_LOAD1_MAX, MIN_REPEATS};
 pub use record::{parse, Diag, Host, Queue, Record};
 pub use render::render;
-pub use summary::{summarise, text_disagreements, Group, Stat};
+pub use summary::{
+    baseline_text_differences, summarise, text_disagreements, BaselineDifference, Group, Stat,
+};
