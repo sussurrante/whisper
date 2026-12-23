@@ -10,7 +10,7 @@ AI failover doesn't move on when a transcription provider times out or refuses t
 
 ## Summary
 
-With a failover list of two OpenAI-compatible transcription providers, if the first one times out or its port is closed, the call fails and the second provider is never tried. HTTP 429, 402, 408, 5xx and 503 do fail over. The code in `is_failoverable` clearly intends a connection error to fail over, but the error that reaches it is the client's wrapping `Error` enum, not a bare `ConnectionError`.
+With a failover list of two OpenAI-compatible transcription providers, if the first one times out or its port is closed, the call fails and the second provider is never tried. HTTP 429, 402, 408, 5xx and 503 do fail over. The code in `is_failoverable` tests for a connection error, apparently so that it fails over, but the error that reaches it is the client's wrapping `Error` enum, not a bare `ConnectionError`.
 
 ## What is true (laravel-rust 0.5.0)
 
