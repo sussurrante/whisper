@@ -313,3 +313,21 @@ func TestADownloadWaitsForTheModelLockAndAContextEndsTheWait(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAStalledTransferEndsAsDownloadFailedAndKeepsThePart(t *testing.T) {
+	defer whisper.SetStallTimeout(300 * time.Millisecond)()
+	h := newHub(t, func(h *hub, w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", strconv.Itoa(len(h.body)))
+		w.Write(h.body[:100000])
+		w.(http.Flusher).Flush()
+		<-r.Context().Done() // the server goes quiet and keeps the connection open
+	})
+	root := t.TempDir()
+	e := wantCategory(t, newWhisper(t, root, downloadOpts(h)...).Models().Download(context.Background(), sileroID, nil), whisper.DownloadFailed)
+	if !strings.Contains(e.Message, "nothing received") {
+		t.Errorf("message: %s", e.Message)
+	}
+	if st, err := os.Stat(modelFile(root, specModel(t, sileroID).SHA256+".bin.part")); err != nil || st.Size() != 100000 {
+		t.Errorf("the .part: %v", err)
+	}
+}

@@ -53,6 +53,7 @@ func (l *modelLock) release() {
 // also have to work on a read-only cache) a lock file that cannot be opened for writing is lockReadOnly
 // instead of an error.
 func (w *Whisper) lockModel(ctx context.Context, root, id, sha256 string, create, optional bool) (*modelLock, lockState, error) {
+	var last error
 	for range 5 {
 		dir := modelDir(root, id)
 		if create {
@@ -70,6 +71,7 @@ func (w *Whisper) lockModel(ctx context.Context, root, id, sha256 string, create
 			if optional && (errors.Is(err, syscall.EACCES) || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.EROFS)) {
 				return nil, lockReadOnly, nil
 			}
+			last = err
 			continue
 		}
 		if err := flockExclusive(ctx, f, "the model lock "+path); err != nil {
@@ -82,5 +84,9 @@ func (w *Whisper) lockModel(ctx context.Context, root, id, sha256 string, create
 		funlock(f)
 		f.Close()
 	}
-	return nil, 0, NewError(CacheUnusable, fmt.Sprintf("cannot open the lock file in %s: pass another WithCacheDir or set %s", modelDir(root, id), cacheEnv))
+	why := "the directory kept vanishing"
+	if last != nil {
+		why = last.Error()
+	}
+	return nil, 0, NewError(CacheUnusable, fmt.Sprintf("cannot open the lock file in %s (%s): pass another WithCacheDir or set %s", modelDir(root, id), why, cacheEnv))
 }

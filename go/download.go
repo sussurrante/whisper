@@ -17,6 +17,9 @@ import (
 	"time"
 )
 
+// stallTimeout is how long a read may get nothing before the transfer ends (a var: tests shorten it).
+var stallTimeout = 30 * time.Second
+
 const (
 	hfEnv           = "HF_ENDPOINT"
 	hfOfflineEnv    = "HF_HUB_OFFLINE"
@@ -147,7 +150,11 @@ func (w *Whisper) fetch(ctx context.Context, e RegistryEntry, dir, final string,
 		if err != nil {
 			return err
 		}
-		resp, err := w.openModel(ctx, w.modelURL(e), have, token)
+		// A read that gets nothing for stallTimeout ends the transfer (the caller's throughput floor ends
+		// a drip): the watchdog cancels the request's own context, not the caller's.
+		rctx, stop := context.WithCancel(ctx)
+		defer stop()
+		resp, err := w.openModel(rctx, w.modelURL(e), have, token)
 		if err != nil {
 			return err
 		}
@@ -170,7 +177,7 @@ func (w *Whisper) fetch(ctx context.Context, e RegistryEntry, dir, final string,
 		if err != nil {
 			return cacheWriteError(part, err)
 		}
-		err = w.copyModel(ctx, resp.Body, out, hasher, have, e, part, progress)
+		err = w.copyModel(ctx, rctx, stop, resp.Body, out, hasher, have, e, part, progress)
 		if err == nil {
 			err = out.Sync() // durable before the rename names it verified
 			if err != nil {
@@ -202,11 +209,14 @@ func orNone(s string) string {
 	return s
 }
 
-func (w *Whisper) copyModel(ctx context.Context, body io.Reader, out *os.File, hasher io.Writer, have int64, e RegistryEntry, part string, progress func(done, total int64)) error {
+func (w *Whisper) copyModel(ctx, rctx context.Context, stop context.CancelFunc, body io.Reader, out *os.File, hasher io.Writer, have int64, e RegistryEntry, part string, progress func(done, total int64)) error {
 	began := time.Now()
 	var received int64
 	buf := make([]byte, downloadChunk)
+	watchdog := time.AfterFunc(stallTimeout, stop)
+	defer watchdog.Stop()
 	for {
+		watchdog.Reset(stallTimeout)
 		n, rerr := body.Read(buf)
 		if n > 0 {
 			if have+int64(n) > e.Size {
@@ -233,6 +243,9 @@ func (w *Whisper) copyModel(ctx context.Context, body io.Reader, out *os.File, h
 		if rerr != nil {
 			if cerr := ctx.Err(); cerr != nil {
 				return ctxError(cerr)
+			}
+			if rctx.Err() != nil {
+				rerr = fmt.Errorf("nothing received for %v", stallTimeout)
 			}
 			return NewError(DownloadFailed, fmt.Sprintf("the connection for '%s' failed after %d of %d bytes (%v); the partial file is kept and the next download resumes it", e.ID, have, e.Size, rerr))
 		}

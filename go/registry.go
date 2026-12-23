@@ -64,7 +64,14 @@ func embeddedRegistry() []RegistryEntry {
 
 // Registry lists every model of the Model registry in the specification's order. The slice is a copy.
 func Registry() []RegistryEntry {
-	return append([]RegistryEntry(nil), embeddedRegistry()...)
+	out := append([]RegistryEntry(nil), embeddedRegistry()...)
+	for i := range out {
+		if m := out[i].Multilingual; m != nil {
+			v := *m
+			out[i].Multilingual = &v
+		}
+	}
+	return out
 }
 
 func findModel(id string) (RegistryEntry, bool) {

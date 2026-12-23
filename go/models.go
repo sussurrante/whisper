@@ -198,10 +198,15 @@ func (m *Models) Verify(ctx context.Context, id string) error {
 		return NewError(ModelMissing, fmt.Sprintf("model '%s' is not in the cache: run Models().Download(ctx, \"%s\", nil)", id, id))
 	}
 	if st, err := os.Stat(path); err == nil && st.Size() == entry.Size {
-		if got, err := sha256File(ctx, path); err == nil && got == entry.SHA256 {
-			return nil
-		} else if err != nil && ctx.Err() != nil {
+		got, err := sha256File(ctx, path)
+		switch {
+		case err != nil && ctx.Err() != nil:
 			return ctxError(ctx.Err())
+		case err != nil:
+			// A read error says nothing about the content: never remove a model for it.
+			return NewError(CacheUnusable, fmt.Sprintf("cannot read %s to verify it: %v", path, err))
+		case got == entry.SHA256:
+			return nil
 		}
 	}
 	const readOnly = "; the cache is read-only, so the file was left in place: remove it where the cache is writable and download it again"

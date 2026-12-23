@@ -27,19 +27,19 @@ type FakeTranscriber struct {
 
 var _ whisper.Transcriber = (*FakeTranscriber)(nil)
 
-// New makes a fake with the given responses queued; see Queue.
-func New(responses ...any) *FakeTranscriber {
+// New makes a fake with the given answers queued; see Queue.
+func New(answers ...any) *FakeTranscriber {
 	f := &FakeTranscriber{}
-	f.Queue(responses...)
+	f.Queue(answers...)
 	return f
 }
 
-// Queue appends responses, each used by one call, in order: a *whisper.Transcript is returned, an
+// Queue appends answers, each used by one call, in order: a *whisper.Transcript is returned, an
 // error is returned as the failure (use whisper.NewError for a category), and a
 // func(context.Context, whisper.Audio, whisper.Options) (*whisper.Transcript, error) is called. Anything
 // else panics: it is a mistake in the test.
-func (f *FakeTranscriber) Queue(responses ...any) {
-	for _, r := range responses {
+func (f *FakeTranscriber) Queue(answers ...any) {
+	for _, r := range answers {
 		switch r.(type) {
 		case *whisper.Transcript, error, func(context.Context, whisper.Audio, whisper.Options) (*whisper.Transcript, error):
 		default:
@@ -48,13 +48,13 @@ func (f *FakeTranscriber) Queue(responses ...any) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.queue = append(f.queue, responses...)
+	f.queue = append(f.queue, answers...)
 }
 
-// Transcribe records the call and answers with the next queued response. With the queue empty it
+// Transcribe records the call and answers with the next queued answer. With the queue empty it
 // returns a default Transcript: empty text, language "en", no segments (an empty, not nil, slice). A
-// context that has ended returns the Timeout or Aborted error a real call would, without using up a
-// response.
+// context that has ended returns the Timeout or Aborted error a real call would, without using up an
+// answer.
 func (f *FakeTranscriber) Transcribe(ctx context.Context, audio whisper.Audio, opts whisper.Options) (*whisper.Transcript, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, Call{Audio: audio, Options: opts})

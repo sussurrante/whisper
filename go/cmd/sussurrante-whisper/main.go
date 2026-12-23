@@ -133,6 +133,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "install":
 		fs.StringVar(&model, "model", "", "the model to install (default: the default model)")
 		fs.BoolVar(&noModel, "no-model", false, "install the Native core only")
+	case "transcribe", "doctor":
+		fs.StringVar(&ffmpeg, "ffmpeg", "", "the path of the external decoder (default: ffmpeg on PATH)")
+		fs.BoolVar(&noFfmpeg, "no-ffmpeg", false, "never use the external decoder")
+	}
+	switch command {
 	case "transcribe":
 		fs.StringVar(&model, "model", "", "a Model ID or the path of a Custom model (default: the default model)")
 		fs.StringVar(&language, "language", "", "force a language by its engine code (default: detect it)")
@@ -140,8 +145,6 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		fs.IntVar(&threads, "threads", 0, "the thread count, 1 to 512 (default: the core's own)")
 		fs.DurationVar(&timeout, "timeout", 0, "the Timeout of the call, as 90s or 5m (default: none)")
 		fs.BoolVar(&asJSON, "json", false, "print the Transcript as the specification's JSON")
-		fs.StringVar(&ffmpeg, "ffmpeg", "", "the path of the external decoder (default: ffmpeg on PATH)")
-		fs.BoolVar(&noFfmpeg, "no-ffmpeg", false, "never use the external decoder")
 	}
 	positional, err := parse(fs, args[1:])
 	if err != nil {
@@ -163,7 +166,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(stderr, err)
 	}
-	c := &cli{ctx: ctx, w: w, out: stdout, errOut: stderr}
+	c := &cli{ctx: ctx, w: w, out: stdout, errOut: stderr, ffmpeg: ffmpeg, noFfmpeg: noFfmpeg}
 	switch command {
 	case "install":
 		if len(positional) > 0 {
@@ -188,6 +191,8 @@ type cli struct {
 	ctx         context.Context
 	w           *whisper.Whisper
 	out, errOut io.Writer
+	ffmpeg      string
+	noFfmpeg    bool
 }
 
 func (c *cli) usage() int {
@@ -321,11 +326,21 @@ func (c *cli) doctor() int {
 	fmt.Fprintf(c.out, "default model: %s (%s)\n", id, state)
 	if state == "missing" {
 		fmt.Fprintf(c.out, "  run: sussurrante-whisper models download %s\n", id)
+		problems++
 	}
-	if path, err := exec.LookPath("ffmpeg"); err == nil {
-		fmt.Fprintf(c.out, "external decoder: %s\n", path)
-	} else {
-		fmt.Fprintln(c.out, "external decoder: none (WAV, MP3, FLAC and OGG/Vorbis only)")
+	switch {
+	case c.noFfmpeg:
+		fmt.Fprintln(c.out, "external decoder: off (--no-ffmpeg; WAV, MP3, FLAC and OGG/Vorbis only)")
+	default:
+		name := "ffmpeg"
+		if c.ffmpeg != "" {
+			name = c.ffmpeg
+		}
+		if path, err := exec.LookPath(name); err == nil {
+			fmt.Fprintf(c.out, "external decoder: %s\n", path)
+		} else {
+			fmt.Fprintln(c.out, "external decoder: none (WAV, MP3, FLAC and OGG/Vorbis only)")
+		}
 	}
 	if problems > 0 {
 		return 1

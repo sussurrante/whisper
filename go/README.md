@@ -72,7 +72,7 @@ func main() {
 
 ## Testing your code
 
-`whisper.Transcriber` is the one-method interface `*Model` implements. `whispertest.FakeTranscriber` stands in for it: an ordered queue of `*Transcript`, `error` or function responses, a default Transcript when the queue is empty, `Calls()` to inspect what was asked, and it is safe for concurrent use. `whisper.NewError(category, message)` makes the failures. `Models()` and `Core()` are not faked.
+`whisper.Transcriber` is the one-method interface `*Model` implements. `whispertest.FakeTranscriber` stands in for it: an ordered queue of `*Transcript`, `error` or function answers, a default Transcript when the queue is empty, `Calls()` to inspect what was asked, and it is safe for concurrent use. `whisper.NewError(category, message)` makes the failures. `Models()` and `Core()` are not faked.
 
 ```go
 fake := whispertest.New(&whisper.Transcript{Text: "hello"}, whisper.NewError(whisper.InferenceFailed, "boom"))
