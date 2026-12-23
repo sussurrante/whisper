@@ -31,10 +31,11 @@ fn core_build_is_a_stub_that_fails_loudly() {
 }
 
 #[test]
-fn conformance_go_is_a_stub_until_its_ticket() {
-    let out = xtask(&["conformance", "go"]);
-    assert!(!out.status.success());
-    assert!(text(&out.stderr).contains("not implemented"));
+fn conformance_help_lists_the_go_task() {
+    // `conformance go` builds the core and runs the driver: it is run for real by CI, not here.
+    let out = xtask(&["conformance", "--help"]);
+    assert!(out.status.success());
+    assert!(text(&out.stdout).contains("go"));
 }
 
 #[test]
