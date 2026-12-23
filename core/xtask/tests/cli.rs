@@ -31,8 +31,8 @@ fn core_build_is_a_stub_that_fails_loudly() {
 }
 
 #[test]
-fn conformance_takes_a_package_and_is_a_stub() {
-    let out = xtask(&["conformance", "rust"]);
+fn conformance_go_is_a_stub_until_its_ticket() {
+    let out = xtask(&["conformance", "go"]);
     assert!(!out.status.success());
     assert!(text(&out.stderr).contains("not implemented"));
 }
@@ -205,4 +205,22 @@ fn conformance_core_can_run_a_prebuilt_driver() {
         "{}",
         text(&out.stderr)
     );
+}
+
+#[test]
+fn conformance_rust_runs_the_crates_driver_and_can_run_a_prebuilt_one() {
+    // `rust` is no longer a stub (#59). SUSSURRANTE_WHISPER_RUST_DRIVER replaces `cargo run` of the
+    // driver, as SUSSURRANTE_WHISPER_DRIVER does for the core's.
+    let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["conformance", "rust"])
+        .env(
+            "SUSSURRANTE_WHISPER_RUST_DRIVER",
+            "/nonexistent/rust-driver",
+        )
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    let err = text(&out.stderr);
+    assert!(err.contains("/nonexistent/rust-driver"), "{err}");
+    assert!(!err.contains("not implemented"), "{err}");
 }

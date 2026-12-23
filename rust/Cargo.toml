@@ -1,0 +1,17 @@
+[package]
+name = "sussurrante-whisper"
+# The language package's own semver (spec 1.0 is its first target); the core crates are pinned `=`.
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+license.workspace = true
+# Crate metadata and the publishing step are the release ticket's (#61); no agent publishes.
+publish = false
+description = "Local Whisper speech-to-text for Rust: the Rust language package of the Sussurrante Whisper SDK."
+
+[dependencies]
+# The Native core's library crate, compiled into the host program (the library adapter). Exactly one
+# core version, as PHP pins one (#25 Q1).
+sussurrante-whisper-core = { version = "=0.0.0", path = "../core/whisper-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

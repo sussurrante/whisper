@@ -1,0 +1,8 @@
+{
+  "package": "rust",
+  "spec_version": "1.0",
+  "adapters": [
+    "library"
+  ],
+  "surfaces": []
+}

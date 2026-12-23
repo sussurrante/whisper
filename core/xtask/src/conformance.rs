@@ -430,3 +430,77 @@ pub fn cli(cli: &Path) -> Result<(), String> {
         Err(format!("{} case(s) failed", report.failures()))
     }
 }
+
+/// `conformance rust`: the Rust crate's conformance driver (`rust/conformance-driver`), which runs the
+/// cases through the crate's public API and the library adapter, judged with the comparator against
+/// the goldens of the core version and target it was built with (the reference driver names them:
+/// the crate compiles the same core). `SUSSURRANTE_WHISPER_RUST_DRIVER` names a prebuilt driver
+/// binary to run instead of `cargo run`. Slice limits (#59): no mirror, so the model-management
+/// and core-install cases are reported `environment` skips, and the manifest declares no optional
+/// surface, so the samples and abort cases are `not_applicable`.
+pub fn rust() -> Result<(), String> {
+    let root = crate::root::find_root()?;
+    let manifest_path = root.join("rust/conformance-driver/manifest.json");
+    let manifest: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(&manifest_path)
+            .map_err(|e| format!("{}: {e}", manifest_path.display()))?,
+    )
+    .map_err(|e| format!("{}: {e}", manifest_path.display()))?;
+    // The conformance manifest (not the goldens' MANIFEST.json), against its schema.
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../../spec/schemas/manifest.schema.json"))
+            .map_err(|e| e.to_string())?;
+    let validator = jsonschema::validator_for(&schema).map_err(|e| e.to_string())?;
+    if let Some(e) = validator.iter_errors(&manifest).next() {
+        return Err(format!("{}: {e}", manifest_path.display()));
+    }
+    let out = root.join("target/conformance/rust.jsonl");
+    let mut c = match std::env::var_os("SUSSURRANTE_WHISPER_RUST_DRIVER") {
+        Some(bin) => Command::new(bin),
+        None => {
+            let mut c = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
+            c.args([
+                "run",
+                "--locked",
+                "--quiet",
+                "-p",
+                "sussurrante-whisper-rust-driver",
+                "--",
+            ]);
+            c
+        }
+    };
+    scrub_openmp(&mut c);
+    let program = c.get_program().to_string_lossy().into_owned();
+    let status = c
+        .current_dir(&root)
+        .arg("--cases")
+        .arg(spec_dir(&root).join("cases"))
+        .arg("--fixtures")
+        .arg(spec_dir(&root).join("fixtures"))
+        .arg("--registry")
+        .arg(root.join("spec/registry.json"))
+        .arg("--out")
+        .arg(&out)
+        .status()
+        .map_err(|e| format!("{program}: {e}"))?;
+    if !status.success() {
+        return Err("the Rust conformance driver failed".into());
+    }
+    let dir = driver(&root, &["--print-goldens-dir"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !dir.status.success() {
+        return Err("the reference driver could not name the goldens directory".into());
+    }
+    let goldens = PathBuf::from(String::from_utf8_lossy(&dir.stdout).trim());
+    let cases = load_cases(&spec_dir(&root).join("cases"))?;
+    let lines = fs::read_to_string(&out).map_err(|e| format!("{}: {e}", out.display()))?;
+    let report = judge(&cases, &goldens, "rust", &lines);
+    print!("{}", report.render());
+    if report.failures() == 0 {
+        Ok(())
+    } else {
+        Err(format!("{} case(s) failed", report.failures()))
+    }
+}

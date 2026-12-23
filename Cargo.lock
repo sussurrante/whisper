@@ -1002,6 +1002,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sussurrante-whisper"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sussurrante-whisper-core",
+]
+
+[[package]]
 name = "sussurrante-whisper-bench"
 version = "0.0.0"
 dependencies = [
@@ -1069,6 +1078,16 @@ dependencies = [
  "sussurrante-whisper-conformance",
  "sussurrante-whisper-core",
  "tempfile",
+]
+
+[[package]]
+name = "sussurrante-whisper-rust-driver"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "sha2",
+ "sussurrante-whisper",
+ "sussurrante-whisper-conformance",
 ]
 
 [[package]]

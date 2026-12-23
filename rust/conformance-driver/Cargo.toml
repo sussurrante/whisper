@@ -1,0 +1,18 @@
+[package]
+name = "sussurrante-whisper-rust-driver"
+version.workspace = true
+edition = "2024"
+license.workspace = true
+publish = false
+description = "The Rust crate's conformance driver (ADR 0008): runs the conformance cases through the crate's public API only."
+
+[[bin]]
+name = "rust_driver"
+path = "src/main.rs"
+
+[dependencies]
+# The public crate is the only route to the Native core: the driver does not depend on the core crates.
+sussurrante-whisper = { path = ".." }
+sussurrante-whisper-conformance = { path = "../../core/conformance" }
+serde_json = "1"
+sha2 = "0.10"

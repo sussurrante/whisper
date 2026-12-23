@@ -177,7 +177,7 @@ enum ConformanceTask {
     },
     /// The Laravel provider (no driver; its smoke test is separate)
     Laravel,
-    /// The Rust crate's conformance driver (not implemented yet)
+    /// The Rust crate's conformance driver, through the crate's public API (the library adapter)
     Rust,
     /// The Go module's conformance driver (not implemented yet)
     Go,
@@ -359,7 +359,7 @@ fn main() -> ExitCode {
                 return finish("conformance cli", conformance::cli(&cli))
             }
             ConformanceTask::Laravel => "conformance laravel".to_string(),
-            ConformanceTask::Rust => "conformance rust".to_string(),
+            ConformanceTask::Rust => return finish("conformance rust", conformance::rust()),
             ConformanceTask::Go => "conformance go".to_string(),
         },
         Command::Mirror { args } => {

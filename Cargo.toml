@@ -9,6 +9,8 @@ members = [
     "core/conformance",
     "core/reference-driver",
     "bench",
+    "rust",
+    "rust/conformance-driver",
 ]
 
 [workspace.package]

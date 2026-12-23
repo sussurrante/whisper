@@ -225,6 +225,12 @@ jobs:
           if [ -d "$d" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
       - if: steps.goldens.outputs.present == 'true'
         run: cargo xtask conformance core --check
+      # #59: the Rust crate's conformance driver, through the crate's public API (the library
+      # adapter), judged against the same goldens. Linux x86-64 only for now; the other targets
+      # come with the crate's CI ticket (#61). ffmpeg is installed above, so the external-decoder
+      # cases run.
+      - if: matrix.target == 'linux-x86_64-v3' && steps.goldens.outputs.present == 'true'
+        run: cargo xtask conformance rust
       - if: steps.goldens.outputs.present != 'true'
         run: cargo xtask conformance core --bless
       - if: steps.goldens.outputs.present != 'true'

@@ -9,6 +9,8 @@ description = "The Native core as a shared library: the JSON C ABI, for the FFI 
 [lib]
 name = "sussurrante_whisper"
 crate-type = ["cdylib"]
+# The Rust crate `sussurrante-whisper` has the same library name; the cdylib has no API docs to build.
+doc = false
 
 [dependencies]
 sussurrante-whisper-core = { path = "../whisper-core" }

@@ -15,7 +15,7 @@ import sys
 
 REPO_URL = "https://github.com/sussurrante/whisper/"
 LINK = re.compile(r"(?<!\!)\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)|!\[[^\]]*\]\(([^)\s]+)\)")
-PACKAGE_READMES = ("php/README.md", "laravel/README.md")
+PACKAGE_READMES = ("php/README.md", "laravel/README.md", "rust/README.md")
 BANNED = ("faster than", "quicker than", "outperform", "blazing", "byte-for-byte identical", "bit-identical", "byte-identical across", "identical across languages", "identical across targets", "identical on every")
 
 
