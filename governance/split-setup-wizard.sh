@@ -298,7 +298,26 @@ for r in "${SPLITS[@]}"; do
 done
 
 # ── 4 ─────────────────────────────────────────────────────────────────────
+
+# GitHub blocks `pull_request_target` on public repos by default (an Actions event policy). Close PRs
+# needs it: with `pull_request` a fork's token is read-only and could not close the PR. The workflow
+# never checks out or runs PR code and holds only `pull-requests: write`.
+has_event_policy() {
+  gh api "repos/$1/actions/policies" -H "X-GitHub-Api-Version: 2026-03-10" \
+    --jq '[.policies[]?|select(.enforcement=="active")]|length' 2>/dev/null | grep -qE '^[1-9]'
+}
+ensure_event_policy() {
+  local r=$1
+  if has_event_policy "$r"; then printf '  %s✓%s %s: policy sugli eventi presente\n' "$GREEN" "$RESET" "$r"; return 0; fi
+  warn "$r: nessuna policy Actions attiva: GitHub blocca pull_request_target sui repo pubblici"
+  confirm "Creo su $r una policy che consente solo pull_request_target?" || { warn "senza la policy Close PRs non parte"; return 0; }
+  printf '%s' '{"name":"Allow pull_request_target for the Close PRs workflow","enforcement":"active","rules":[{"type":"restrict_action_events","parameters":{"allowed_events":["pull_request_target"]}}]}' |
+    gh api -X POST "repos/$r/actions/policies" -H "X-GitHub-Api-Version: 2026-03-10" --input - >/dev/null &&
+    printf '  %s✓%s %s: policy creata\n' "$GREEN" "$RESET" "$r"
+}
+
 stage "PR di prova: Close PRs deve chiuderla"
+for r in "${SPLITS[@]}"; do ensure_event_policy "$r"; done
 say "Apro una PR di prova su ciascun repo split e controllo che il workflow la chiuda con il rimando al monorepo."
 confirm "Procedo con le PR di prova (vengono chiuse e il branch viene cancellato)?" || { SKIPPED+=("PR di prova su whisper-php e whisper-laravel"); warn "saltato"; }
 if [[ ! " ${SKIPPED[*]:-} " =~ "PR di prova" ]]; then
