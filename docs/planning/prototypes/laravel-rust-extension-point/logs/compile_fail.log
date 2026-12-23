@@ -1,4 +1,4 @@
-    Checking compile-fail-spike v0.0.0 (/home/roberto/code/packages/whisper-wt/64-spike-rust/docs/planning/prototypes/laravel-rust-extension-point/compile_fail)
+    Checking compile-fail-spike v0.0.0 (<repo>/docs/planning/prototypes/laravel-rust-extension-point/compile_fail)
 error[E0432]: unresolved import `laravel::ai::TranscriptionProvider`
  --> src/lib.rs:2:5
   |
