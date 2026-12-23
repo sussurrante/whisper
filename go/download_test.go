@@ -281,18 +281,19 @@ func TestAnEndpointThatIsNotHTTPIsRefused(t *testing.T) {
 
 func TestACancelledContextStopsTheDownloadAndKeepsThePart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	h := newHub(t, func(h *hub, w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(h.body)))
 		w.Write(h.body[:200000])
 		w.(http.Flusher).Flush()
-		cancel()
-		<-r.Context().Done()
+		<-r.Context().Done() // the rest never comes
 	})
 	root := t.TempDir()
-	err := newWhisper(t, root, downloadOpts(h)...).Models().Download(ctx, sileroID, nil)
+	// The client cancels once bytes have landed, so the .part exists whatever the timing.
+	err := newWhisper(t, root, downloadOpts(h)...).Models().Download(ctx, sileroID, func(done, total int64) { cancel() })
 	wantCategory(t, err, whisper.Aborted)
-	if _, err := os.Stat(modelFile(root, specModel(t, sileroID).SHA256+".bin.part")); err != nil {
-		t.Error("the .part was not kept")
+	if st, err := os.Stat(modelFile(root, specModel(t, sileroID).SHA256+".bin.part")); err != nil || st.Size() == 0 {
+		t.Errorf("the .part was not kept: %v", err)
 	}
 }
 
