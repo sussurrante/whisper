@@ -113,6 +113,16 @@ func NewError(category Category, message string) *Error {
 	return &Error{Category: category, Message: message}
 }
 
+// NewErrorFrom is NewError with a cause, which Unwrap gives (a fake of a Timeout or an abort carries the
+// context's error, as the real call does).
+func NewErrorFrom(category Category, message string, cause error) *Error {
+	return &Error{Category: category, Message: message, err: cause}
+}
+
+// ContextError is the *Error a context's error is for a call: DeadlineExceeded is a Timeout, anything
+// else (Canceled) an Aborted, either unwrapping to err.
+func ContextError(err error) *Error { return ctxError(err).(*Error) }
+
 func newErrorf(category Category, cause error, message string) *Error {
 	return &Error{Category: category, Message: message, err: cause}
 }

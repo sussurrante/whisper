@@ -3,9 +3,11 @@ package whisper_test
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -358,5 +360,61 @@ func TestLoadsACoreInstalledByAnotherSDK(t *testing.T) {
 	tr, err := m.Transcribe(context.Background(), whisper.File(fixture(t, "silence_5s.wav")), whisper.Options{Language: "en", Threads: 1})
 	if err != nil || tr.Duration != 5*time.Second {
 		t.Fatalf("%+v %v", tr, err)
+	}
+}
+
+// wavSamples reads a 16 kHz mono signed 16-bit PCM WAV: the data chunk (walking past other chunks and
+// their padding byte), each sample s as s/32768.0, the value the core's own WAV decoder produces.
+func wavSamples(t *testing.T, path string) []float32 {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil || len(b) < 12 {
+		t.Fatalf("%s: %v", path, err)
+	}
+	for pos := 12; pos+8 <= len(b); {
+		size := int(binary.LittleEndian.Uint32(b[pos+4:]))
+		if string(b[pos:pos+4]) == "data" {
+			end := min(pos+8+size, len(b))
+			data := b[pos+8 : end]
+			out := make([]float32, len(data)/2)
+			for i := range out {
+				out[i] = float32(int16(binary.LittleEndian.Uint16(data[2*i:]))) / 32768
+			}
+			return out
+		}
+		pos += 8 + size + size%2
+	}
+	t.Fatalf("%s has no data chunk", path)
+	return nil
+}
+
+func TestTheSamplesInputGivesTheFilesTranscriptExactly(t *testing.T) {
+	m := loaded(t)
+	ctx := context.Background()
+	opts := whisper.Options{Language: "en", Threads: 2}
+	file, err := m.Transcribe(ctx, whisper.File(fixture(t, "jfk.wav")), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	samples := wavSamples(t, fixture(t, "jfk.wav"))
+	a := whisper.Samples(samples)
+	if a.Kind() != whisper.AudioSamples || a.Len() != len(samples) {
+		t.Errorf("kind %v, len %d", a.Kind(), a.Len())
+	}
+	got, err := m.Transcribe(ctx, a, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Equal(file) || got.Diagnostics.Decoder != "samples" {
+		t.Errorf("the samples input differs from the file's:\n%+v\n%+v (decoder %q)", got, file, got.Diagnostics.Decoder)
+	}
+	// Zero samples is an empty transcript, not an error and not a NULL dereference.
+	empty, err := m.Transcribe(ctx, whisper.Samples(nil), opts)
+	if err != nil || empty.Duration != 0 || len(empty.Segments) != 0 {
+		t.Errorf("%+v %v", empty, err)
+	}
+	// A sample that is not a finite number is audio_corrupt.
+	if _, err := m.Transcribe(ctx, whisper.Samples([]float32{0, float32(math.NaN())}), opts); !errors.Is(err, whisper.AudioCorrupt) {
+		t.Errorf("NaN: %v", err)
 	}
 }

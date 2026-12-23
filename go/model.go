@@ -189,8 +189,8 @@ func discardsTheEngine(c Category) bool { return c == InferenceFailed || c == In
 // is a *Error of category Timeout and a cancellation one of category Aborted, both unwrapping to
 // ctx.Err(). After inference_failed or internal the model loads itself again on the next call.
 func (m *Model) Transcribe(ctx context.Context, audio Audio, opts Options) (*Transcript, error) {
-	if audio.kind != AudioFile && audio.kind != AudioBytes {
-		return nil, NewError(InvalidOptions, "the Audio is empty: make one with whisper.File or whisper.Bytes")
+	if audio.kind != AudioFile && audio.kind != AudioBytes && audio.kind != AudioSamples {
+		return nil, NewError(InvalidOptions, "the Audio is empty: make one with whisper.File, whisper.Bytes or whisper.Samples")
 	}
 	if opts.Threads < 0 {
 		return nil, NewError(InvalidOptions, "threads must be 1 to 512")

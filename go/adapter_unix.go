@@ -24,6 +24,8 @@ import (
 //	                                   const char *run_json, int (*abort)(void *), void *user_data);
 //	char      *wsp_transcribe_buffer(wsp_model *, const uint8_t *data, size_t len, const char *options_json,
 //	                                 const char *run_json, int (*abort)(void *), void *user_data);
+//	char      *wsp_transcribe_samples(wsp_model *, const float *samples, size_t len, const char *options_json,
+//	                                  const char *run_json, int (*abort)(void *), void *user_data);
 //	void       wsp_model_free(wsp_model *);
 //	void       wsp_string_free(char *);
 type ffiLib struct {
@@ -34,6 +36,7 @@ type ffiLib struct {
 	modelLoad  func(path *byte, errorEnvelope *unsafe.Pointer) unsafe.Pointer
 	fileRun    func(model unsafe.Pointer, path, options, run *byte, abort, userData uintptr) unsafe.Pointer
 	buffer     func(model unsafe.Pointer, data *byte, n uintptr, options, run *byte, abort, userData uintptr) unsafe.Pointer
+	samples    func(model unsafe.Pointer, samples *float32, n uintptr, options, run *byte, abort, userData uintptr) unsafe.Pointer
 	modelFree  func(model unsafe.Pointer)
 	stringFree func(s unsafe.Pointer)
 }
@@ -63,6 +66,7 @@ func openLibrary(path, loadPath string, f *os.File) (*ffiLib, error) {
 	purego.RegisterLibFunc(&l.modelLoad, handle, "wsp_model_load")
 	purego.RegisterLibFunc(&l.fileRun, handle, "wsp_transcribe_file_run")
 	purego.RegisterLibFunc(&l.buffer, handle, "wsp_transcribe_buffer")
+	purego.RegisterLibFunc(&l.samples, handle, "wsp_transcribe_samples")
 	purego.RegisterLibFunc(&l.modelFree, handle, "wsp_model_free")
 	purego.RegisterLibFunc(&l.stringFree, handle, "wsp_string_free")
 	libs[path] = l
@@ -156,8 +160,17 @@ func (l *ffiLib) transcribe(model unsafe.Pointer, a Audio, optionsJSON, runJSON 
 		}
 		out = l.buffer(model, data, uintptr(len(a.data)), opts, run, abort, userData)
 		pin.Unpin()
+	case AudioSamples:
+		var pin runtime.Pinner
+		var data *float32
+		if len(a.samples) > 0 {
+			data = &a.samples[0]
+			pin.Pin(data)
+		}
+		out = l.samples(model, data, uintptr(len(a.samples)), opts, run, abort, userData)
+		pin.Unpin()
 	default:
-		return "", NewError(InvalidOptions, "the Audio is empty: make one with whisper.File or whisper.Bytes")
+		return "", NewError(InvalidOptions, "the Audio is empty: make one with whisper.File, whisper.Bytes or whisper.Samples")
 	}
 	runtime.KeepAlive(opts)
 	runtime.KeepAlive(run)
