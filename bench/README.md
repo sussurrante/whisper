@@ -88,9 +88,21 @@ Published figures are the maintainer's: an agent never runs, signs off or commit
 | `../core/reference-driver/src/bench.rs` | `reference_driver --bench`: the library adapter |
 | `../php/tests/conformance/bench.php` | `driver.php --bench`: the `ffi` and `process` adapters, and queue workers |
 | `../core/xtask/src/bench/` | `cargo xtask bench`: the plan, the fixtures, the host's facts, building `whisper-cli`, running everything, publishing |
-| `results/` | published runs only (empty until the maintainer commits one) |
+| `results/` | published runs only: `0.0.0/linux-x86_64-v3/2026-12-23.{jsonl,md}` so far (see the note below); `linux-arm64-v8.2` and `macos-arm64` have none yet |
 
 A bench mode is not a conformance run: both drivers (the core reference driver and the PHP driver) refuse `--bench` together with a conformance flag or input (`--bless`, `--seal`, `--check`, `--print-goldens-dir`, `--cases`, `--fixtures`, `--goldens-root`, `--mirror`, `--cache-roots`) and write no golden.
+
+## Note on the published run of 2026-12-23
+
+Run of 2026-12-23 (`linux-x86_64-v3`, Intel Core Ultra 7 155H, core 0.0.0, engine `96ec4d98`). The generated report and records are unedited; these points qualify them.
+
+1. Peak RSS for `library` and `ffi` on `tiny`, `base`, `small` and `large-v3-turbo-q5_0` is a constant 1560 MiB shared by both hosts: an inherited high-water mark, not a measurement, so it must not be quoted. Use the `process` and `whisper-cli` rows. The `large-v3-turbo` `library` and `ffi` rows are upper bounds.
+2. The machine ran under governor `powersave`, and the load during the run was not recorded (0.40 before it). Repeat spread rises after about hour 12, so treat the `large-v3-turbo-q5_0` `ffi`, `process` and `whisper-cli` cells as less certain.
+3. `large-v3-turbo` on `en_long_3m` (WAV) is about 34% slower than on its MP3 and transcribes differently (the baseline too): its decode path is content-specific.
+4. The 4x5 queue shape was dropped because 22 is not divisible by 4.
+5. `whisper-cli` used more CPU time than the core at the same wall time on small models at 22 threads; the cause is not determined.
+
+Follow-ups: measure the in-process peak RSS correctly; have the report list dropped queue shapes.
 
 ## Records
 

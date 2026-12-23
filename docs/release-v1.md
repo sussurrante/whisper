@@ -28,14 +28,14 @@ Checked online on 2026-12-22 against `main` at `e63019d` (116 check runs read ov
 | `ruleset-file` | pass | `governance/rulesets/release-tags.json` is a tag ruleset over the four families. |
 | `release-report` | pending | Nothing attaches a conformance report to a release (gap 1 below). On the interim route this stays the one accepted pending, so `READY` is never printed. |
 | `herd-check` | pending | The Herd row still says "not yet run" ([#52](https://github.com/sussurrante/whisper/issues/52)). |
-| `bench-figures` | pending | No `bench/results/`: the published run is not done ([#48](https://github.com/sussurrante/whisper/issues/48)). |
+| `bench-figures` | pass | `bench/results/` holds the published run for `linux-x86_64-v3` (`0.0.0/linux-x86_64-v3/`, [#48](https://github.com/sussurrante/whisper/issues/48)). The check only looks for the directory: `linux-arm64-v8.2` and `macos-arm64` have no figures yet (they need their own machines). |
 | `ci-main` | pending | All check runs of `main` HEAD, read page by page, none failed; two were still running after a re-run. `FAIL` if any check run failed or was cancelled (re-run those). |
 | `ruleset-imported` | pending | `gh api repos/sussurrante/whisper/rulesets` returns `[]`. |
 | `environment-release` | pending | No `release` environment (it must have a required reviewer, or `publish` runs unattended: `FAIL` without one). |
 | `repo-.github`, `repo-whisper-php`, `repo-whisper-laravel` | pending | None exists: the org holds only `whisper`. |
 | `secret-split-push-token` | pending | `SPLIT_PUSH_TOKEN` is not set, so Split is a no-op. |
 
-At the time of writing: 7 pass, 13 pending, 0 unknown, 0 fail.
+At the time of writing: 8 pass, 12 pending, 0 unknown, 0 fail.
 
 ### Not checkable: maintainer actions and decisions
 
@@ -44,7 +44,7 @@ At the time of writing: 7 pass, 13 pending, 0 unknown, 0 fail.
 | **#53's open blockers per the issue graph:** #49 (its box waits on #48's published figures, so #48 blocks #53 through it), #50, #51, #52 | [#53](https://github.com/sussurrante/whisper/issues/53) blocked-by | All four are open. Suggestions, yours to decide: #51's posts and #52's Herd run change no byte and no row but "not yet reported" and "Unverified", so you could release without them and say so in the notes; #49 and #48 need the published run on named hardware; #50 is a technical blocker (below). |
 | Org and repo governance created (`.github` repo, code-of-conduct contact, split repos, PAT, Split run, test PR) | [#50](https://github.com/sussurrante/whisper/issues/50), [`governance/README.md`](../governance/README.md) | Drafts only; the checklist there is untouched. |
 | Ruleset's bypass list shows "Repository admin" only (`actor_id: 5` is unconfirmed) | #40 Resolution, `governance/README.md` | Open until you import it. |
-| #48 published figures | [`bench/README.md`](../bench/README.md) | Pending; blocks #49's box 1, so #53 through it. The docs say "pending" where a figure would be. |
+| #48 published figures | [`bench/README.md`](../bench/README.md) | Figures for `linux-x86_64-v3` are published under `bench/results/0.0.0/linux-x86_64-v3/`; `linux-arm64-v8.2` and `macos-arm64` are still missing (they need their own machines). Blocks #49's box 1, so #53 through it, until those are in or the maintainer decides otherwise. |
 | #52 Herd result | [`herd-check/README.md`](herd-check/README.md) | Pending; a blocker per the graph. It changes one row of the support matrix. |
 | #51 upstream reports | [`upstream-drafts/README.md`](upstream-drafts/README.md) | Drafts only; a blocker per the graph. Replace each "not yet reported" cell after posting. |
 | Spec freeze | #12, ADR 0008 | Not done; the rule is decided (step 1), the commit is yours. |

@@ -5,7 +5,7 @@ Sizing and running Whisper workers in production: the PHP SDK and the Laravel pr
 **Where the figures come from.**
 
 - **#37 measurements** ([`docs/measurements/37`](measurements/37/README.md)): the `kv-cache` CI job of run 50568124961, a GitHub Actions 4-vCPU Linux x86-64 runner (the CPU model is not recorded for this job; the same run's blocktime jobs report an AMD EPYC 7763), engine whisper.cpp v1.9.6 (`96ec4d98`), the beam-5 Decoding profile ([ADR 0010](adr/0010-beam5-decoding-profile-pinned-explicitly.md)), an 11 s clip, 4 threads, one sample per model. The RSS columns are the process's resident set read from `/proc` in kB and shown in MiB (1024² bytes); the cache sizes are as the engine logs them, in 10⁶-byte MB.
-- **Package overhead, real-time factor, load time and queue throughput** come from the benchmark's published run, which the maintainer has not made yet ([`bench/README.md`](../bench/README.md)). Until then this guide has no figure for them, and the benchmark's indicative output is never quoted.
+- **Package overhead, real-time factor, load time and queue throughput** come from the benchmark's published run ([`bench/README.md`](../bench/README.md)): figures for `linux-x86_64-v3` are published under `bench/results/0.0.0/linux-x86_64-v3/`, `linux-arm64-v8.2` and `macos-arm64` are still missing (they need their own machines). This guide quotes no figure for them yet, and the benchmark's indicative output is never quoted.
 
 ## Worker sizing
 
@@ -35,7 +35,7 @@ The first call is the one that grows. Beam-5 decoding allocates its self-attenti
 
 The resident growth on the first call is larger than the cache alone (the mel and the compute scratch are in it), so size workers by the RSS table above, not by this one. The RSS figures are one sample each on a shared runner.
 
-**Audio length adds to a worker's peak.** The shipped Native core has no measured figure for megabytes per hour of audio: the benchmark's sizing run will give one ([`bench/README.md`](../bench/README.md)), and until then none is quoted. The only measurement there is, is from a throwaway prototype of the decoder (it held the whole decoded audio in memory), not from the shipped core: on an Intel Core Ultra 7 155H, 4 E-core threads, whisper.cpp v1.9.6 (engine commit not recorded in the prototype), with other load on the machine, its peak grew by about 530 MB per hour of 16 kHz mono WAV and about 826 MB per hour of 44.1 kHz stereo MP3, one run each ([`docs/planning/prototypes/runtime/README.md`](planning/prototypes/runtime/README.md)). Treat both as an upper bound to plan with, not as the shipped core's figure.
+**Audio length adds to a worker's peak.** The shipped Native core has no measured figure for megabytes per hour of audio: the benchmark's published run does not give one ([`bench/README.md`](../bench/README.md)), so none is quoted. The only measurement there is, is from a throwaway prototype of the decoder (it held the whole decoded audio in memory), not from the shipped core: on an Intel Core Ultra 7 155H, 4 E-core threads, whisper.cpp v1.9.6 (engine commit not recorded in the prototype), with other load on the machine, its peak grew by about 530 MB per hour of 16 kHz mono WAV and about 826 MB per hour of 44.1 kHz stereo MP3, one run each ([`docs/planning/prototypes/runtime/README.md`](planning/prototypes/runtime/README.md)). Treat both as an upper bound to plan with, not as the shipped core's figure.
 
 The process adapter loads the model in every job's own process, so a job's resident set is the model's plus the audio's, and nothing is held between jobs.
 
@@ -59,7 +59,7 @@ Three clocks apply to a queued transcription, and they must nest:
 
 Set the Timeout a little below the job `timeout`, so the transcription ends with the `timeout` outcome and the job can fail cleanly, rather than the worker being killed mid-call. `whisper:doctor --queue=<name>` warns when `retry_after` is not above the job timeout of a Horizon supervisor.
 
-No per-model transcription times are published yet (they come from the benchmark's published run, [`bench/README.md`](../bench/README.md)), so no job timeout is recommended here. Time your own audio with `php artisan whisper:transcribe FILE -v`, which prints the Diagnostics, and set the job timeout from that with room to spare. `whisper:doctor` prints an info line about this for now; once the figures are published it will warn when a job timeout is short for the model (a minor release).
+Per-model transcription times are published for `linux-x86_64-v3` only (benchmark run, [`bench/results/0.0.0/linux-x86_64-v3/`](../bench/results/0.0.0/linux-x86_64-v3/); `linux-arm64-v8.2` and `macos-arm64` are missing), and this guide quotes none, so no job timeout is recommended here. Time your own audio with `php artisan whisper:transcribe FILE -v`, which prints the Diagnostics, and set the job timeout from that with room to spare. `whisper:doctor` prints an info line about this for now; once the figures are published it will warn when a job timeout is short for the model (a minor release).
 
 ### How far a Timeout can overshoot
 
