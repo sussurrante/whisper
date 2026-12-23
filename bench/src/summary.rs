@@ -292,8 +292,7 @@ pub struct BaselineDifference {
 }
 
 fn words(text: &str) -> Vec<String> {
-    text
-        .split_whitespace()
+    text.split_whitespace()
         .map(normalised)
         .filter(|w| !w.is_empty())
         .collect()
