@@ -285,6 +285,7 @@ impl Model {
                 t.diagnostics
                     .warnings
                     .retain(|w| w.code != "multiple_loaded_models");
+                log_warnings(&t.diagnostics);
                 Ok(t)
             }
             Err(e) => {
@@ -303,9 +304,48 @@ impl crate::transcriber::Transcriber for Model {
     }
 }
 
+/// Diagnostics warnings also go out through the `log` facade at `warn` (#25 Q13).
+fn log_warnings(diagnostics: &crate::transcript::Diagnostics) {
+    for w in &diagnostics.warnings {
+        log::warn!(target: "sussurrante_whisper", "{}: {}", w.code, w.message);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Mutex;
+
+    struct Capture(Mutex<Vec<(log::Level, String)>>);
+    impl log::Log for Capture {
+        fn enabled(&self, _: &log::Metadata) -> bool {
+            true
+        }
+        fn log(&self, r: &log::Record) {
+            self.0
+                .lock()
+                .unwrap()
+                .push((r.level(), r.args().to_string()));
+        }
+        fn flush(&self) {}
+    }
+
+    #[test]
+    fn each_warning_is_logged_at_warn() {
+        static CAPTURE: Capture = Capture(Mutex::new(Vec::new()));
+        log::set_logger(&CAPTURE).unwrap();
+        log::set_max_level(log::LevelFilter::Trace);
+        let mut d = crate::transcript::Diagnostics::default();
+        d.warnings
+            .push(crate::Warning::new("some_code", "something"));
+        log_warnings(&d);
+        log_warnings(&crate::transcript::Diagnostics::default());
+        let got = CAPTURE.0.lock().unwrap();
+        assert_eq!(
+            &*got,
+            &[(log::Level::Warn, "some_code: something".to_string())]
+        );
+    }
 
     #[test]
     fn only_a_failure_that_leaves_the_engine_in_doubt_discards_it() {

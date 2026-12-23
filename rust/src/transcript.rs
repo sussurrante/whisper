@@ -78,6 +78,16 @@ pub struct Warning {
     pub message: String,
 }
 
+impl Warning {
+    /// A warning, for fakes and tests.
+    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Warning {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+}
+
 /// Run-dependent facts about one transcription. The values are never compared by the conformance
 /// suite; the names are the wire's.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
