@@ -47,9 +47,9 @@ The Laravel Rust and Laravel Go providers will each be a separate crate or modul
 | Regenerate this core version's goldens (the only way to write one) | `cargo xtask conformance core --bless` |
 | Check the generated conformance fixtures | `cargo xtask conformance fixtures --check` |
 | Run conformance for the PHP SDK (builds the cdylib and the CLI, packs and pins them as its own never-published release, serves it from the mirror, runs the `core-install` group; `PHP=` a binary with ext-ffi; needs `composer install` in `php/`; `--adapter process` runs the same cases through the process adapter, any PHP, and `php php/tests/conformance/adapters_agree.php target/conformance/php.jsonl target/conformance/php-process.jsonl` proves the two agree) | `cargo xtask conformance php` |
-| Run conformance for the Rust crate (its driver runs the cases through the crate's public API, library adapter; judged against this target's goldens; `SUSSURRANTE_WHISPER_RUST_DRIVER=` a prebuilt driver) | `cargo xtask conformance rust` |
+| Run conformance for the Rust crate (its driver runs the cases through the crate's public API, library adapter, the model-management cases against the fake mirror; judged against this target's goldens; `SUSSURRANTE_WHISPER_RUST_DRIVER=` a prebuilt driver) | `cargo xtask conformance rust` |
 | Run conformance for the Go module | `cargo xtask conformance go` (a stub until its ticket) |
-| Rust crate tests (the model-backed ones need `cargo xtask core fetch`) | `cargo test -p sussurrante-whisper -- --include-ignored` |
+| Rust crate tests (the model-backed ones need `cargo xtask core fetch`; the PHP interop ones also PHP and `composer install` in `php/`) | `cargo test -p sussurrante-whisper -- --include-ignored` |
 | PHP tests (the `native` suite needs the built cdylib and `cargo xtask core fetch`; skipped without) | `composer test` (in `php/`) |
 | Serve the fake mirror (`--fake DIR` for tiny fake models; `--help` for the flags; CI's prebuilt `mirror` artifact is Linux x86-64, other targets build it with `cargo build -p sussurrante-whisper-conformance --bin mirror`) | `cargo xtask mirror` |
 | Release rules without the engine: patch reproduces the previous sealed goldens; nothing sealed without its tag | `cargo xtask release check-patch` / `check-seals` |

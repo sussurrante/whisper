@@ -11,7 +11,9 @@
 //!
 //! # fn main() -> Result<(), sussurrante_whisper::Error> {
 //! let whisper = Whisper::new();
-//! let mut model = whisper.load("./ggml-base.bin")?;
+//! # #[cfg(feature = "download")]
+//! whisper.models().download("base", |_done, _total| {})?;
+//! let mut model = whisper.load("base")?;
 //! let transcript = model.transcribe(Audio::file("talk.mp3"), &Options::new().language("en"))?;
 //! println!("{}", transcript.text);
 //! # Ok(())
@@ -24,14 +26,28 @@
 //! IDs, the cache and downloads, the error groups (#60), and the samples input, the abort hook and
 //! the `Transcriber` seam (#61) follow.
 mod audio;
+mod cache;
+#[cfg(feature = "download")]
+mod download;
 mod error;
+#[cfg(feature = "download")]
+mod http;
+mod models;
 mod options;
+pub mod registry;
 mod transcript;
 mod whisper;
 mod wire;
 
 pub use audio::Audio;
-pub use error::{Error, ErrorCategory};
+pub use error::{Error, ErrorCategory, ErrorGroup};
+pub use models::{ModelState, ModelStatus, Models};
 pub use options::Options;
+pub use registry::ModelEntry;
 pub use transcript::{Diagnostics, Segment, Transcript, Warning};
 pub use whisper::{Ffmpeg, Model, Whisper, WhisperBuilder};
+
+/// Every model of the registry, in the specification's order (the embedded `registry.json`).
+pub fn registry() -> &'static [ModelEntry] {
+    registry::entries()
+}

@@ -27,10 +27,16 @@ fn path_of(p: &std::path::Path) -> &str {
 }
 
 #[test]
-fn a_model_id_needs_the_model_cache_which_this_slice_does_not_have() {
-    let e = Whisper::new().load("base").err().unwrap();
+fn a_model_id_is_resolved_through_the_model_cache_and_never_downloaded() {
+    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("transcribe-empty-cache");
+    let e = Whisper::builder()
+        .cache_root(root)
+        .build()
+        .load("base")
+        .err()
+        .unwrap();
     assert_eq!(e.category(), ErrorCategory::ModelMissing);
-    assert!(e.message().contains("./"), "{e}");
+    assert!(e.message().contains("download"), "{e}");
 }
 
 #[test]

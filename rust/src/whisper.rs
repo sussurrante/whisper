@@ -1,7 +1,10 @@
 //! The entry point and the Loaded model.
 use crate::audio::{Audio, Borrowed};
+use crate::cache;
 use crate::error::{Error, ErrorCategory};
+use crate::models::{self, Models};
 use crate::options::Options;
+use crate::registry;
 use crate::transcript::Transcript;
 use crate::wire;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -23,18 +26,22 @@ pub enum Ffmpeg {
     Path(PathBuf),
 }
 
+/// The settings of a [`Whisper`]. A `None` connection setting reads the environment, as the
+/// specification says, when it is used.
 #[derive(Clone, Debug, Default)]
-struct Config {
-    ffmpeg: Ffmpeg,
-    threads: Option<u32>,
-    timeout: Option<Duration>,
+pub(crate) struct Config {
+    pub(crate) ffmpeg: Ffmpeg,
+    pub(crate) threads: Option<u32>,
+    pub(crate) timeout: Option<Duration>,
+    pub(crate) cache_root: Option<PathBuf>,
+    pub(crate) hf_endpoint: Option<String>,
+    pub(crate) hf_token: Option<String>,
+    pub(crate) offline: Option<bool>,
+    pub(crate) default_model: Option<String>,
 }
 
 /// The entry point: settings that outlive one call, and the way to load a model. `Clone + Send + Sync`,
 /// cheap to clone.
-///
-/// Slice limits (#59): the cache root, the mirror, the Hugging Face settings, offline mode and the
-/// default model join the builder with model management (#60).
 #[derive(Clone, Debug, Default)]
 pub struct Whisper {
     config: Arc<Config>,
@@ -51,27 +58,84 @@ impl Whisper {
         WhisperBuilder::default()
     }
 
+    /// Model management: download, list, verify, prune, and where the files are.
+    pub fn models(&self) -> Models {
+        Models {
+            config: Arc::clone(&self.config),
+        }
+    }
+
     /// Load a model and hold it in memory for reuse: the model is fixed at load.
     ///
-    /// A reference containing `/` is a Custom model, a path to a ggml file. A Model ID (`base`)
-    /// resolves through the model cache, which arrives with model management (#60): until then it
-    /// is `model_missing`, and the message says to pass a path (`./base.bin`).
+    /// A reference containing `/` is a Custom model, a path to a ggml file, never downloaded or
+    /// verified. Anything else is a Model ID of the registry, resolved through the model cache; this
+    /// never downloads: a model that is not cached is `model_missing`, and the message names
+    /// `models().download`. An ID the registry does not list is `unknown_model`, and a Silero VAD
+    /// model is `invalid_options`: it is not a transcription model. A cached file of the wrong size
+    /// is `model_corrupt`; its content is not re-hashed here.
     pub fn load(&self, model: &str) -> Result<Model, Error> {
-        if !model.contains('/') {
-            return Err(Error::new(
-                ErrorCategory::ModelMissing,
-                format!(
-                    "'{model}' is a model ID, and model IDs resolve through the model cache, which this build does not have yet; pass the model's path (for a file here, './{model}')"
-                ),
-            ));
-        }
-        let path = PathBuf::from(model);
+        let path = self.resolve(model)?;
         let inner = core::Model::load(&path).map_err(Error::from_core)?;
         Ok(Model {
             config: Arc::clone(&self.config),
             path,
             inner: Some(inner),
         })
+    }
+
+    /// Load the builder's `default_model`, or the registry's default ([`registry::DEFAULT`]).
+    pub fn load_default(&self) -> Result<Model, Error> {
+        self.load(
+            self.config
+                .default_model
+                .as_deref()
+                .unwrap_or(registry::DEFAULT),
+        )
+    }
+
+    fn resolve(&self, reference: &str) -> Result<PathBuf, Error> {
+        if reference.contains('\0') {
+            return Err(Error::new(
+                ErrorCategory::InvalidOptions,
+                "the model reference contains a NUL byte",
+            ));
+        }
+        if reference.contains('/') {
+            return Ok(PathBuf::from(reference));
+        }
+        let entry = models::require(reference)?;
+        if entry.kind != "transcription" {
+            return Err(Error::new(
+                ErrorCategory::InvalidOptions,
+                format!(
+                    "'{reference}' is a {} model, not a transcription model",
+                    entry.kind
+                ),
+            ));
+        }
+        let models = self.models();
+        let path = models.path(reference)?;
+        if !cache::is_regular(&path) {
+            return Err(Error::new(
+                ErrorCategory::ModelMissing,
+                format!(
+                    "model '{reference}' is not in the cache ({}): run models().download(\"{reference}\")",
+                    models.cache_root()?.display()
+                ),
+            ));
+        }
+        let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        if size != entry.size {
+            return Err(Error::new(
+                ErrorCategory::ModelCorrupt,
+                format!(
+                    "{} is {size} bytes, the registry says {}: remove it and run models().download(\"{reference}\")",
+                    path.display(),
+                    entry.size
+                ),
+            ));
+        }
+        Ok(path)
     }
 }
 
@@ -98,6 +162,39 @@ impl WhisperBuilder {
     /// The default Timeout for every call; a call's own `timeout` wins. Default: none.
     pub fn timeout(mut self, timeout: Duration) -> Self {
         self.config.timeout = Some(timeout);
+        self
+    }
+
+    /// The model cache root. Default: `SUSSURRANTE_WHISPER_CACHE`, else
+    /// `$XDG_CACHE_HOME/sussurrante-whisper`, else `~/.cache/sussurrante-whisper`.
+    pub fn cache_root(mut self, root: impl Into<PathBuf>) -> Self {
+        self.config.cache_root = Some(root.into());
+        self
+    }
+
+    /// The Hugging Face endpoint models are downloaded from: a base URL that may carry a path.
+    /// Default: `HF_ENDPOINT`, else `https://huggingface.co`.
+    pub fn hf_endpoint(mut self, endpoint: impl Into<String>) -> Self {
+        self.config.hf_endpoint = Some(endpoint.into());
+        self
+    }
+
+    /// The Hugging Face token, sent to the endpoint's own origin only. Default: `HF_TOKEN`.
+    pub fn hf_token(mut self, token: impl Into<String>) -> Self {
+        self.config.hf_token = Some(token.into());
+        self
+    }
+
+    /// Offline mode: a download that needs the network fails with `offline`. Default:
+    /// `HF_HUB_OFFLINE` (`1`, `on`, `yes` or `true`).
+    pub fn offline(mut self, offline: bool) -> Self {
+        self.config.offline = Some(offline);
+        self
+    }
+
+    /// The model [`Whisper::load_default`] loads. Default: the registry's, [`registry::DEFAULT`].
+    pub fn default_model(mut self, id: impl Into<String>) -> Self {
+        self.config.default_model = Some(id.into());
         self
     }
 

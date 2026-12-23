@@ -435,9 +435,13 @@ pub fn cli(cli: &Path) -> Result<(), String> {
 /// cases through the crate's public API and the library adapter, judged with the comparator against
 /// the goldens of the core version and target it was built with (the reference driver names them:
 /// the crate compiles the same core). `SUSSURRANTE_WHISPER_RUST_DRIVER` names a prebuilt driver
-/// binary to run instead of `cargo run`. Slice limits (#59): no mirror, so the model-management
-/// and core-install cases are reported `environment` skips, and the manifest declares no optional
-/// surface, so the samples and abort cases are `not_applicable`.
+/// binary to run instead of `cargo run`.
+///
+/// Like `php`, it serves the fake mirror in this process and prepares one cache root per
+/// model-management case from `cache_before` (#60); the driver is told where the roots are and
+/// judges nothing. The crate has no core install, so the core-install cases are `not_applicable`
+/// (they are never prepared). The manifest declares no optional surface yet, so the samples and
+/// abort cases are `not_applicable` too (#61).
 pub fn rust() -> Result<(), String> {
     let root = crate::root::find_root()?;
     let manifest_path = root.join("rust/conformance-driver/manifest.json");
@@ -455,6 +459,29 @@ pub fn rust() -> Result<(), String> {
         return Err(format!("{}: {e}", manifest_path.display()));
     }
     let out = root.join("target/conformance/rust.jsonl");
+    let cases = load_cases(&spec_dir(&root).join("cases"))?;
+    let registry = root.join("spec/registry.json");
+    let models_dir = crate::fetch::cache_root()?.join("models");
+    let roots = root.join("target/conformance/rust-cache-roots");
+    let _ = fs::remove_dir_all(&roots);
+    fs::create_dir_all(&roots).map_err(|e| e.to_string())?;
+    for case in cases
+        .iter()
+        .filter(|c| c.op != "transcribe" && !c.requires.iter().any(|t| t == "surface:core_install"))
+    {
+        if let Some(before) = case.raw.get("cache_before") {
+            let model = case.raw["options"]["model"].as_str().unwrap_or_default();
+            cache::prepare(&roots.join(&case.id), before, &registry, &models_dir, model)
+                .map_err(|e| format!("case '{}': cache_before: {e}", case.id))?;
+        }
+    }
+    let mut config = Config::new(&registry, &models_dir);
+    config.cases_dir = Some(spec_dir(&root).join("cases"));
+    let mirror = Mirror::start(config)?;
+    let (have, total) = mirror.available();
+    if have < total {
+        eprintln!("mirror: serving {have} of {total} registry files; the rest answer 404 (cargo xtask core fetch)");
+    }
     let mut c = match std::env::var_os("SUSSURRANTE_WHISPER_RUST_DRIVER") {
         Some(bin) => Command::new(bin),
         None => {
@@ -478,8 +505,10 @@ pub fn rust() -> Result<(), String> {
         .arg(spec_dir(&root).join("cases"))
         .arg("--fixtures")
         .arg(spec_dir(&root).join("fixtures"))
-        .arg("--registry")
-        .arg(root.join("spec/registry.json"))
+        .arg("--mirror")
+        .arg(format!("http://{}", mirror.addr()))
+        .arg("--cache-roots")
+        .arg(&roots)
         .arg("--out")
         .arg(&out)
         .status()
@@ -494,9 +523,14 @@ pub fn rust() -> Result<(), String> {
         return Err("the reference driver could not name the goldens directory".into());
     }
     let goldens = PathBuf::from(String::from_utf8_lossy(&dir.stdout).trim());
-    let cases = load_cases(&spec_dir(&root).join("cases"))?;
     let lines = fs::read_to_string(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let report = judge(&cases, &goldens, "rust", &lines);
+    let evidence = Evidence {
+        registry,
+        cache_roots: roots,
+        mirror_log: mirror.log(),
+        core: None,
+    };
+    let report = judge_with(&cases, &goldens, "rust", &lines, Some(&evidence));
     print!("{}", report.render());
     if report.failures() == 0 {
         Ok(())

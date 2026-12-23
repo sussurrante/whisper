@@ -210,7 +210,18 @@ jobs:
           ffmpeg -version | head -1
       # Downloads on a cold cache; always verifies the commit and the SHA-256s.
       - run: cargo xtask core fetch --model tiny
+      # #60: the Rust crate and the PHP SDK share one model cache and its per-model flock; the crate's
+      # interop tests run the SDK's own model management and lock (any PHP 8.3+, no ext-ffi needed).
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
+        with:
+          php-version: '8.4'
+          tools: composer
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+        working-directory: php
       - run: cargo test --locked --workspace --no-fail-fast -- --include-ignored
+        env:
+          SUSSURRANTE_WHISPER_REQUIRE_PHP: '1'
       - if: runner.os == 'Linux'
         run: cargo xtask conformance fixtures --check
       # #33: the core reference driver and the comparator on this target. `--check` runs the
@@ -226,9 +237,9 @@ jobs:
       - if: steps.goldens.outputs.present == 'true'
         run: cargo xtask conformance core --check
       # #59: the Rust crate's conformance driver, through the crate's public API (the library
-      # adapter), judged against the same goldens. Linux x86-64 only for now; the other targets
-      # come with the crate's CI ticket (#61). ffmpeg is installed above, so the external-decoder
-      # cases run.
+      # adapter), judged against the same goldens, now with the fake mirror for the model-management
+      # cases (#60). Linux x86-64 only for now; the other targets come with the crate's CI ticket
+      # (#61). ffmpeg is installed above, so the external-decoder cases run.
       - if: matrix.target == 'linux-x86_64-v3' && steps.goldens.outputs.present == 'true'
         run: cargo xtask conformance rust
       - if: steps.goldens.outputs.present != 'true'

@@ -3,6 +3,15 @@
 # in CI. This list and `accepted` in about.toml are the same list.
 [graph]
 all-features = true
+# The v1 targets only (ADR 0005). Without this cargo-deny also walks the dependencies of Windows,
+# Android and wasm32, which the crates we use carry for platforms we do not support: the platform
+# verifier of the Rust crate's HTTP client pulls `webpki-root-certs` (CDLA-Permissive-2.0) on wasm32
+# alone. Widening the targets is a licence decision, not a drive-by.
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "aarch64-apple-darwin",
+]
 
 [licenses]
 confidence-threshold = 0.9

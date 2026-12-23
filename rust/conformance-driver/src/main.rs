@@ -5,21 +5,22 @@
 //! comparator. It is distinct from the core reference driver, which runs over the core crate and
 //! is the only tool that writes goldens.
 //!
-//! rust_driver --cases <dir> --fixtures <dir> --registry <registry.json> --out <file.jsonl>
+//! rust_driver --cases <dir> --fixtures <dir> [--mirror <url> --cache-roots <dir>] --out <file.jsonl>
 //!
-//! `manifest.json` is the crate's conformance manifest. Slice limits (#59):
-//! - **Models.** The crate resolves no model ID yet (#60), so the driver maps a case's registry ID
-//!   to the tooling's flat cache (`SUSSURRANTE_WHISPER_CACHE_DIR/models/<file>`, SHA-256 checked
-//!   against the registry, as the reference driver does) and loads it as a Custom model by path.
-//!   #60 switches it to `load(<id>)` against a prepared cache root, as the PHP driver does. This
-//!   cache is not the crate's model cache and the two are never pointed at each other.
-//! - **Model management.** No mirror is given, so every `network:mirror` case (the `models` and
-//!   `core-install` groups) is a reported `environment` skip, not a silent one.
+//! `manifest.json` is the crate's conformance manifest.
+//! - **Models.** A registry ID goes through the crate's own resolution, as in the PHP driver. With
+//!   `--mirror` and `--cache-roots` the driver runs every model-management case (`op` download, list,
+//!   verify, prune) in the case's own cache root `<cache-roots>/<case id>`, which the tooling
+//!   prepared from `cache_before` and judges afterwards, with the settings the case names in its
+//!   `env` in the real environment (`HF_ENDPOINT` is `<mirror>/case/<case id>`, `HF_HUB_OFFLINE` and
+//!   `HF_TOKEN` are cleared otherwise), so the crate's environment path is the one under test.
+//!   Transcription cases use the cache root `<cache-roots>/_shared`, filled by the crate's own
+//!   `models().download()` from the same mirror. Without a mirror, a `network:mirror` case is a
+//!   reported `environment` skip, and a model ID cannot be resolved.
 //! - **Surfaces.** The manifest declares none yet (#61 adds samples and abort): their cases are
-//!   `not_applicable`.
+//!   `not_applicable`; so are the core-install cases, the crate having no core install.
 use conformance::judge::{Case, load_cases};
 use serde_json::{Map, Value, json};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,18 +35,21 @@ const ADAPTER: &str = "library";
 struct Args {
     cases: PathBuf,
     fixtures: PathBuf,
-    registry: PathBuf,
+    mirror: Option<String>,
+    cache_roots: Option<PathBuf>,
     out: PathBuf,
 }
 
 fn parse_args() -> Result<Args, String> {
     let mut it = std::env::args().skip(1);
-    let (mut cases, mut fixtures, mut registry, mut out) = (None, None, None, None);
+    let (mut cases, mut fixtures, mut out) = (None, None, None);
+    let (mut mirror, mut cache_roots) = (None, None);
     while let Some(flag) = it.next() {
         let slot = match flag.as_str() {
             "--cases" => &mut cases,
             "--fixtures" => &mut fixtures,
-            "--registry" => &mut registry,
+            "--mirror" => &mut mirror,
+            "--cache-roots" => &mut cache_roots,
             "--out" => &mut out,
             other => return Err(format!("unknown argument '{other}'")),
         };
@@ -53,11 +57,15 @@ fn parse_args() -> Result<Args, String> {
             it.next().ok_or_else(|| format!("{flag} needs a value"))?,
         ));
     }
+    if mirror.is_some() != cache_roots.is_some() {
+        return Err("--mirror and --cache-roots go together".into());
+    }
     let need = |v: Option<PathBuf>, name: &str| v.ok_or_else(|| format!("{name} is required"));
     Ok(Args {
         cases: need(cases, "--cases")?,
         fixtures: need(fixtures, "--fixtures")?,
-        registry: need(registry, "--registry")?,
+        mirror: mirror.map(|m| m.to_string_lossy().trim_end_matches('/').to_string()),
+        cache_roots,
         out: need(out, "--out")?,
     })
 }
@@ -69,35 +77,6 @@ fn dev_cache() -> PathBuf {
         None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default())
             .join(".cache/sussurrante-whisper"),
     }
-}
-
-fn sha256(path: &Path) -> Result<String, String> {
-    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect())
-}
-
-/// Registry ID -> the file in the dev cache, checked against the registry's SHA-256.
-fn model_path(registry: &Value, id: &str) -> Result<PathBuf, String> {
-    let entry = registry["models"]
-        .as_array()
-        .and_then(|ms| ms.iter().find(|m| m["id"] == id))
-        .ok_or_else(|| format!("model '{id}' is not in the registry"))?;
-    let file = entry["source"]["file"]
-        .as_str()
-        .ok_or("registry entry without a file")?;
-    let path = dev_cache().join("models").join(file);
-    let expected = entry["sha256"].as_str().unwrap_or_default();
-    let actual = sha256(&path).map_err(|e| format!("{e} (cargo xtask core fetch)"))?;
-    if actual != expected {
-        return Err(format!(
-            "model '{id}' at {} has SHA-256 {actual}, but the registry says {expected}",
-            path.display()
-        ));
-    }
-    Ok(path)
 }
 
 /// A committed fixture first, then the fetched cache (`jfk.wav`).
@@ -146,13 +125,70 @@ fn error_envelope(e: &Error) -> String {
     failure(e.category().code(), e.message())
 }
 
+/// One model-management case, in the case's own cache root, with the settings the case names read
+/// from the real environment (the crate's own path). Returns the wire's operation envelope: `diag`
+/// null; `list` `{models}`, `verify` `{id, verified}`, the rest `null`.
+fn run_operation(args: &Args, case: &Case) -> Result<String, String> {
+    let (mirror, roots) = args
+        .mirror
+        .as_deref()
+        .zip(args.cache_roots.as_deref())
+        .ok_or_else(|| format!("case '{}' needs --mirror and --cache-roots", case.id))?;
+    let raw = &case.raw;
+    let model = raw["options"]["model"].as_str();
+    let endpoint = format!("{mirror}/case/{}", case.id);
+    let mut env: BTreeMap<String, Option<String>> = BTreeMap::from([
+        ("HF_ENDPOINT".into(), Some(endpoint)),
+        ("HF_HUB_OFFLINE".into(), None),
+        ("HF_TOKEN".into(), None),
+    ]);
+    for (k, v) in raw["env"].as_object().into_iter().flatten() {
+        env.insert(k.clone(), v.as_str().map(String::from));
+    }
+    for (k, v) in &env {
+        // SAFETY: operation cases run before anything starts a thread (see `run`), and this
+        // driver is single-threaded until then.
+        unsafe {
+            match v {
+                Some(v) => std::env::set_var(k, v),
+                None => std::env::remove_var(k),
+            }
+        }
+    }
+    let models = Whisper::builder()
+        .cache_root(roots.join(&case.id))
+        .build()
+        .models();
+    let need =
+        || model.ok_or_else(|| format!("case '{}': op '{}' needs options.model", case.id, case.op));
+    let result = match case.op.as_str() {
+        "download" => models.download(need()?, |_, _| {}).map(|()| Value::Null),
+        "verify" => models
+            .verify(need()?)
+            .map(|()| json!({"id": model, "verified": true})),
+        "prune" => models.prune().map(|_| Value::Null),
+        "list" => models.list().map(|all| {
+            json!({"models": all.iter().map(|m| json!({"id": m.id, "state": m.state.code()})).collect::<Vec<_>>()})
+        }),
+        other => {
+            return Err(format!(
+                "case '{}': op '{other}' is not implemented in the Rust driver",
+                case.id
+            ));
+        }
+    };
+    Ok(match result {
+        Ok(result) => json!({"ok": true, "result": result, "diag": null}).to_string(),
+        Err(e) => error_envelope(&e),
+    })
+}
+
 /// Models loaded so far, one per (registry ID, external decoder setting): the setting belongs to
 /// the client, the model to the client that loaded it.
 type Loaded = BTreeMap<(String, String), Model>;
 
 fn run_case(
     args: &Args,
-    registry: &Value,
     declared: &[String],
     case: &Case,
     loaded: &mut Loaded,
@@ -195,12 +231,13 @@ fn run_case(
                     ffmpeg = Ffmpeg::Disabled;
                 }
             }
-            "network:mirror" => {
+            "network:mirror" if args.mirror.is_none() => {
                 return Ok(Ran::Skip {
                     kind: "environment",
-                    reason: "no fake mirror: the crate has no model management yet (#60)".into(),
+                    reason: "no fake mirror was given (--mirror)".into(),
                 });
             }
+            "network:mirror" => {}
             t if t.starts_with("adapter:") => {
                 return Ok(Ran::Skip {
                     kind: "environment",
@@ -219,10 +256,7 @@ fn run_case(
         }
     }
     if case.op != "transcribe" {
-        return Err(format!(
-            "case '{}': op '{}' is not implemented in the Rust driver yet",
-            case.id, case.op
-        ));
+        return run_operation(args, case).map(Ran::Envelope);
     }
     let input = &raw["input"];
     let kind = input["kind"].as_str().unwrap_or_default();
@@ -275,12 +309,32 @@ fn run_case(
 
     let key = (model_id.to_string(), format!("{ffmpeg:?}"));
     if !loaded.contains_key(&key) {
-        let path = model_path(registry, model_id)?;
+        // The shared cache holds a model only after the crate downloaded it from the mirror; a
+        // registry ID then goes through the crate's own resolution, never a path built here.
+        let (mirror, roots) = args
+            .mirror
+            .as_deref()
+            .zip(args.cache_roots.as_deref())
+            .ok_or_else(|| {
+                format!("model '{model_id}' needs --mirror and --cache-roots: the crate resolves a model ID from its cache")
+            })?;
+        let shared = roots.join("_shared");
+        Whisper::builder()
+            .cache_root(&shared)
+            .hf_endpoint(mirror)
+            .offline(false)
+            .build()
+            .models()
+            .download(model_id, |_, _| {})
+            .map_err(|e| {
+                format!("downloading '{model_id}' from the mirror: {e} (cargo xtask core fetch)")
+            })?;
         let model = Whisper::builder()
+            .cache_root(&shared)
             .ffmpeg(ffmpeg)
             .build()
-            .load(path.to_str().ok_or("model path is not UTF-8")?)
-            .map_err(|e| format!("loading '{model_id}': {e} (cargo xtask core fetch)"))?;
+            .load(model_id)
+            .map_err(|e| format!("loading '{model_id}': {e}"))?;
         loaded.insert(key.clone(), model);
     }
     let model = loaded.get_mut(&key).expect("loaded above");
@@ -310,15 +364,15 @@ fn run() -> Result<(), String> {
                 .collect()
         })
         .unwrap_or_default();
-    let registry: Value = serde_json::from_str(
-        &fs::read_to_string(&args.registry)
-            .map_err(|e| format!("{}: {e}", args.registry.display()))?,
-    )
-    .map_err(|e| e.to_string())?;
     let mut loaded = Loaded::new();
-    let mut lines = String::new();
-    for case in &load_cases(&args.cases)? {
-        let line = match run_case(&args, &registry, &declared, case, &mut loaded)? {
+    let cases = load_cases(&args.cases)?;
+    // Operation cases first: they set the process environment for the crate to read, which is only
+    // sound before any thread exists, and the first model load starts the OpenMP team.
+    let mut by_case: BTreeMap<String, String> = BTreeMap::new();
+    let (ops, transcriptions): (Vec<&Case>, Vec<&Case>) =
+        cases.iter().partition(|c| c.op != "transcribe");
+    for case in ops.into_iter().chain(transcriptions) {
+        let line = match run_case(&args, &declared, case, &mut loaded)? {
             Ran::Skip { kind, reason } => {
                 json!({"case": case.id, "package": PACKAGE, "adapter": ADAPTER, "skipped": kind, "reason": reason}).to_string()
             }
@@ -327,7 +381,11 @@ fn run() -> Result<(), String> {
                 Value::String(case.id.clone())
             ),
         };
-        lines.push_str(&line);
+        by_case.insert(case.id.clone(), line);
+    }
+    let mut lines = String::new();
+    for case in &cases {
+        lines.push_str(&by_case[&case.id]);
         lines.push('\n');
     }
     if let Some(dir) = args.out.parent() {
@@ -344,9 +402,11 @@ const OPENMP_THREAD_CAPS: [&str; 4] = [
     "KMP_DEVICE_THREAD_LIMIT",
     "OMP_MAX_ACTIVE_LEVELS",
 ];
+/// The crate reads these when it downloads: a conformance run states its own (spec/conformance.md).
+const HF_SETTINGS: [&str; 3] = ["HF_ENDPOINT", "HF_HUB_OFFLINE", "HF_TOKEN"];
 
 fn main() -> ExitCode {
-    for v in OPENMP_THREAD_CAPS {
+    for v in OPENMP_THREAD_CAPS.into_iter().chain(HF_SETTINGS) {
         // SAFETY: the first thing `main` does, before any thread exists.
         unsafe { std::env::remove_var(v) };
     }

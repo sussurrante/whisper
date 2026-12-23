@@ -15,3 +15,12 @@ description = "Local Whisper speech-to-text for Rust: the Rust language package 
 sussurrante-whisper-core = { version = "=0.0.0", path = "../core/whisper-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
+# The `download` feature: a sync HTTP client on rustls with the ring provider (no aws-lc-rs, so no
+# cmake) and the operating system's certificate verifier; no async runtime, no OpenSSL (#25 Q9).
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "platform-verifier"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
+
+[features]
+default = ["download"]
+download = ["dep:ureq", "dep:rustls"]

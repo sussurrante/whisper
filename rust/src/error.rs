@@ -1,9 +1,9 @@
 //! The error: one type, carrying one of the specification's error categories. The category is the
 //! contract; the message is for people and may change (`spec/errors.json`).
 //!
-//! Slice limits (#59): the whole list of categories is here so the wire names map one to one, but
-//! the `group()` accessor, the `ErrorGroup` type and the checks that produce the categories of
-//! model management belong to the models, cache and errors ticket (#60).
+//! Every category belongs to one [`ErrorGroup`], as `spec/errors.json` lists them; a caller that
+//! sorts failures (a failover, say) matches on the group and treats a category it does not know as
+//! its group says.
 use std::fmt;
 
 macro_rules! categories {
@@ -24,6 +24,18 @@ macro_rules! categories {
             /// The category's name on the wire (`invalid_options`, `timeout`, ...).
             pub fn code(self) -> &'static str {
                 match self { $(Self::$variant => $code,)+ }
+            }
+
+            /// The group the specification puts this category in.
+            pub fn group(self) -> ErrorGroup {
+                match self {
+                Self::InvalidOptions | Self::UnknownModel => ErrorGroup::Usage,
+                Self::AudioUnreadable | Self::AudioUnsupported | Self::AudioCorrupt | Self::DecoderFailed => ErrorGroup::Audio,
+                Self::ModelMissing | Self::ModelCorrupt | Self::ModelFormatUnsupported | Self::ModelLoadFailed => ErrorGroup::Model,
+                Self::DownloadFailed | Self::VerificationFailed | Self::InsufficientDiskSpace | Self::Offline | Self::CacheUnusable => ErrorGroup::ModelManagement,
+                Self::CoreNotInstalled | Self::CoreVerificationFailed | Self::CoreVersionMismatch | Self::PlatformUnsupported | Self::CpuUnsupported | Self::AdapterUnavailable => ErrorGroup::NativeCore,
+                Self::Aborted | Self::Timeout | Self::InferenceFailed | Self::CoreCrashed | Self::Internal => ErrorGroup::RunOutcome,
+                }
             }
 
             /// The category with this wire name, if the specification lists it.
@@ -63,6 +75,51 @@ categories! {
     Internal = "internal",
 }
 
+/// The specification's six groups of error categories (`spec/errors.json`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ErrorGroup {
+    /// The caller used the API wrongly (`invalid_options`, `unknown_model`).
+    Usage,
+    /// The audio could not be read or decoded.
+    Audio,
+    /// The model file is missing, corrupt or cannot be loaded.
+    Model,
+    /// Downloading, verifying or storing a model failed.
+    ModelManagement,
+    /// The Native core is not usable here.
+    NativeCore,
+    /// The run ended without a transcript: `aborted`, `timeout`, `inference_failed`, `internal`.
+    RunOutcome,
+}
+
+impl ErrorGroup {
+    /// The group's name in `spec/errors.json` (`usage`, `model_management`, ...).
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Usage => "usage",
+            Self::Audio => "audio",
+            Self::Model => "model",
+            Self::ModelManagement => "model_management",
+            Self::NativeCore => "native_core",
+            Self::RunOutcome => "run_outcome",
+        }
+    }
+
+    /// The group with this name, if the specification lists it.
+    pub fn from_code(code: &str) -> Option<Self> {
+        Some(match code {
+            "usage" => Self::Usage,
+            "audio" => Self::Audio,
+            "model" => Self::Model,
+            "model_management" => Self::ModelManagement,
+            "native_core" => Self::NativeCore,
+            "run_outcome" => Self::RunOutcome,
+            _ => return None,
+        })
+    }
+}
+
 /// What went wrong: an [`ErrorCategory`] and a message. `Send + Sync + 'static`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error {
@@ -82,6 +139,11 @@ impl Error {
     /// The category: the part of an error that is a promise.
     pub fn category(&self) -> ErrorCategory {
         self.category
+    }
+
+    /// The group of the error's category.
+    pub fn group(&self) -> ErrorGroup {
+        self.category.group()
     }
 
     /// A human-readable message. Not contractual.
