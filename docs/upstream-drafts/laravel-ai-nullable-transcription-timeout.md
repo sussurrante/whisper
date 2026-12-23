@@ -2,7 +2,7 @@
 
 > **Draft for the maintainer to rewrite and post** (ADR 0001: for laravel/ai, issues and PRs are written by the maintainer; an agent never posts). Facts, references and a reproduction are below; the wording and whether to offer a PR are the maintainer's. **Shape A is the one chosen (2026-12-22):** propose the builder's timeout as nullable, with the gateways unchanged; Shape B is kept below only as the alternative to mention.
 
-Status: **not yet reported** ([#15](https://github.com/sussurrante/whisper/issues/15) Q12 item 1, [ADR 0009](../adr/0009-laravel-provider-timeout-and-failover-semantics.md)). Register row: [`docs/upstream.md`](../upstream.md), "laravel/ai's transcription request timeout is a non-nullable `int`...". Post to: an issue on [laravel/ai](https://github.com/laravel/ai/issues) (its `.github/CONTRIBUTING.md` points to the Laravel contribution guide), then a small PR only if welcomed.
+Status: **reported 2026-12-23 as [laravel/ai#1319](https://github.com/laravel/ai/issues/1319)** (written by the maintainer, not from this file) ([#15](https://github.com/sussurrante/whisper/issues/15) Q12 item 1, [ADR 0009](../adr/0009-laravel-provider-timeout-and-failover-semantics.md)). Register row: [`docs/upstream.md`](../upstream.md), "laravel/ai's transcription request timeout is a non-nullable `int`...". Post to: an issue on [laravel/ai](https://github.com/laravel/ai/issues) (its `.github/CONTRIBUTING.md` points to the Laravel contribution guide), then a small PR only if welcomed.
 
 ## Title (suggestion)
 

@@ -2,7 +2,7 @@
 
 > **Evidence pack, not a post.** ggml-org/whisper.cpp's [AI usage policy](https://github.com/ggml-org/whisper.cpp/blob/master/CONTRIBUTING.md) (item 4) forbids AI-written bug reports and feature requests. Everything below is facts, line references and a reproduction an agent checked against the pinned source; the maintainer reads it, repeats the checks they care about, and writes the issue in their own words. Do not paste this text. Include no diff (ADR 0001: a PR only for a small change the maintainer wrote).
 
-Status: **not yet reported** (ADR 0001, ADR 0007, #16 Q16 and #15 Q12 ask for a report). Register row: [`docs/upstream.md`](../upstream.md), "`whisper_full` discards the language softmax".
+Status: **reported 2026-12-23 as [ggml-org/whisper.cpp#4271](https://github.com/ggml-org/whisper.cpp/issues/4271)** (written by the maintainer, not from this file) (ADR 0001, ADR 0007, #16 Q16 and #15 Q12 ask for a report). Register row: [`docs/upstream.md`](../upstream.md), "`whisper_full` discards the language softmax".
 
 ## Where to post
 
