@@ -74,14 +74,14 @@ Not in v1; it follows the Rust crate and does not block the release ([ADR 0012](
 
 ## Laravel Rust and Laravel Go providers
 
-Each is a separate package, versioned `0.x` on its own until its framework is 1.0 or documents its extension point. Floors follow the framework; CI runs the lowest and the latest supported framework release, and only a tested version is Supported ([ADR 0012](adr/0012-rust-go-and-laravel-rust-go-providers.md)). Both are expected to lose the language and the detected language, as the framework's transcription response has no field for them (the Rust one is to be confirmed by the spike; [upstream gap register](upstream.md)).
+Each is a separate package, versioned `0.x` on its own until its framework is 1.0 or documents its extension point. Floors follow the framework; CI runs the lowest and the latest supported framework release, and only a tested version is Supported ([ADR 0012](adr/0012-rust-go-and-laravel-rust-go-providers.md)). Both are expected to lose the language and the detected language, as the framework's transcription response has no field for them (confirmed for Rust from the source, [#64](https://github.com/sussurrante/whisper/issues/64); [upstream gap register](upstream.md)).
 
 | Component | Constraint | Tier |
 |---|---|---|
 | Laravel Rust provider (*planned*; a separate crate, name provisional) | `laravel-rust` with its `ai` feature, 0.5.0 or newer; `rust-version` 1.99, edition 2024 | Not built yet. Intended: Supported for the lowest and latest tested `laravel-rust` |
 | Laravel Go provider (*planned*; a separate module, path provisional) | `go.laravel.com/ai`, 0.5.0 or newer; `go 1.27` | Not built yet. Intended: Supported for the lowest and latest tested `go.laravel.com/ai` |
 
-Registration by name is not confirmed for either framework; where it is missing the provider ships a per-call helper (spikes [#64](https://github.com/sussurrante/whisper/issues/64), [#65](https://github.com/sussurrante/whisper/issues/65)).
+Registration by name is not possible natively in `laravel-rust` 0.5.0 (confirmed from its source, [#64](https://github.com/sussurrante/whisper/issues/64); a loopback OpenAI-compatible entry is the one by-name route) and is unconfirmed for Go ([#65](https://github.com/sussurrante/whisper/issues/65)); where it is missing the provider ships a per-call helper.
 
 ## Audio
 

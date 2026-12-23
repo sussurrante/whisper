@@ -1,0 +1,23 @@
+    Checking compile-fail-spike v0.0.0 (/home/roberto/code/packages/whisper-wt/64-spike-rust/docs/planning/prototypes/laravel-rust-extension-point/compile_fail)
+error[E0432]: unresolved import `laravel::ai::TranscriptionProvider`
+ --> src/lib.rs:2:5
+  |
+2 | use laravel::ai::TranscriptionProvider; // not re-exported
+  |     ^^^^^^^^^^^^^---------------------
+  |                  |
+  |                  no `TranscriptionProvider` in `ai`
+  |
+help: a similar name exists in the module
+  |
+2 - use laravel::ai::TranscriptionProvider; // not re-exported
+2 + use laravel::ai::TranscriptionUsage; // not re-exported
+  |
+
+error[E0432]: unresolved import `laravel::ai::provider`
+ --> src/lib.rs:3:18
+  |
+3 | use laravel::ai::provider::TranscriptionProvider as ViaModule; // `provider` is a private module (E0432: could not find it)
+  |                  ^^^^^^^^ could not find `provider` in `ai`
+
+For more information about this error, try `rustc --explain E0432`.
+error: could not compile `compile-fail-spike` (lib) due to 2 previous errors

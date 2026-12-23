@@ -1,0 +1,5 @@
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo: cargo 1.100.1 (3acc79c0c 2026-11-05)
+laravel-rust 0.5.0 sha256 2d99b45fe42abec566dc6fd0495ec19b20056152c2d6bdfa7b02236bdc29aa2f (git f4b1062234b5b20f3d4de43939b1aad4339fc5a7)
+laravel-rust-ai 0.5.0 sha256 51c4a2719502bf12586a73fd4df3107f6d9057963a69b1a8f94c8dbcbbdda173 (git f4b1062234b5b20f3d4de43939b1aad4339fc5a7, crates/ai)
+distinct crates in dev build graph: 381

@@ -1,0 +1,16 @@
+test the_response_has_no_language_field ... ok
+test transcribe_outside_the_application_scope_panics ... ok
+test extend_registers_text_only_and_transcribe_refuses_it_by_name ... ok
+test as_the_default_transcription_provider_the_same_refusal ... ok
+test a_runtime_custom_provider_instance_is_refused_per_call ... ok
+test a_custom_driver_in_a_failover_list_fails_the_whole_call_before_any_attempt ... ok
+test spawn_blocking_engine_returns_the_framework_response_type_inside_the_scope ... ok
+test http_402_insufficient_credits_fails_over ... ok
+test loopback_openai_compatible_provider_is_selected_by_name_and_by_default ... ok
+test a_refused_connection_does_not_fail_over_in_0_5_0 ... ok
+test the_servers_language_is_dropped_from_the_response ... ok
+test http_400_401_404_422_do_not_fail_over ... ok
+test http_429_503_and_5xx_fail_over ... ok
+test a_timeout_does_not_fail_over_in_0_5_0 ... ok
+test a_timeout_abandons_the_wait_but_the_blocking_engine_keeps_running ... ok
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.02s

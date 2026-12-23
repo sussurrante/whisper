@@ -1,0 +1,15 @@
+# Throwaway prototype for #64. Never promoted to production code.
+[package]
+name = "laravel-rust-extension-point-spike"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+laravel-rust = { version = "=0.5.0", default-features = false, features = ["ai"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+futures-util = "0.3"
+serde_json = "1"
