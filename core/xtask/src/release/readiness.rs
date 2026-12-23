@@ -649,6 +649,165 @@ fn check_split_secret(repo: &str, host: &dyn Host) -> Check {
     }
 }
 
+/// The licence expression the sys and core crates declare (#27 Q7): our MIT code, the engine
+/// (MIT), LLVM's libomp, and on Linux the GCC runtime libraries the static object carries, and
+/// Symphonia (MPL-2.0) in the core crate's dependencies. `deny.toml` allows the GCC part for the
+/// sys and core crates only.
+pub const RUST_LICENSE: &str = "MIT AND MPL-2.0 AND Apache-2.0 WITH LLVM-exception AND GPL-3.0-or-later WITH GCC-exception-3.1";
+
+/// The value of `key = "..."` in a manifest's `[package]` table, or `Some("")` for a key that is
+/// there in another form (`license.workspace = true`, an array): present, but not a plain string.
+fn package_value(manifest: &str, key: &str) -> Option<String> {
+    let mut in_package = false;
+    for line in manifest.lines() {
+        let l = line.trim();
+        if l.starts_with('[') {
+            in_package = l == "[package]";
+            continue;
+        }
+        if !in_package {
+            continue;
+        }
+        let Some((k, v)) = l.split_once('=') else {
+            continue;
+        };
+        let k = k.trim();
+        if k == key {
+            let v = v.trim();
+            return Some(
+                match v.strip_prefix('"').and_then(|v| v.split('"').next()) {
+                    Some(text) => text.to_string(),
+                    None => String::new(),
+                },
+            );
+        }
+        if k.starts_with(key) && k[key.len()..].starts_with('.') {
+            return Some(String::new());
+        }
+    }
+    None
+}
+
+/// The Rust crate's items, apart from v1 (ADR 0012: Rust does not block it). A violated invariant
+/// is a `fail`; what is left for a release is `pending` and says what.
+fn check_rust(root: &Path) -> Vec<Check> {
+    let mut out = Vec::new();
+    let manifest = read(root, "rust/Cargo.toml");
+    // 1. Metadata: what crates.io shows, and the one licence expression of the three crates.
+    let metadata = (|| -> Result<String, String> {
+        let m = manifest.clone()?;
+        let mut missing = Vec::new();
+        for key in ["description", "repository", "readme", "rust-version"] {
+            if package_value(&m, key).is_none_or(|v| v.is_empty()) {
+                missing.push(key.to_string());
+            }
+        }
+        for key in ["keywords", "categories"] {
+            if package_value(&m, key).is_none() {
+                missing.push(key.to_string());
+            }
+        }
+        match package_value(&m, "readme") {
+            Some(readme) if !readme.is_empty() && !root.join("rust").join(&readme).is_file() => {
+                missing.push(format!("the readme file rust/{readme}"));
+            }
+            _ => {}
+        }
+        // The public crate's own code is MIT (inherited or written); the sys and core crates declare
+        // the combined expression of #27 Q7, because they are what carries the engine and its runtime.
+        if package_value(&m, "license").is_none() {
+            missing.push("rust: no `license`".to_string());
+        }
+        for (label, path) in [
+            ("core", "core/whisper-core/Cargo.toml"),
+            ("sys", "core/whisper-sys/Cargo.toml"),
+        ] {
+            let text = read(root, path)?;
+            match package_value(&text, "license") {
+                Some(l) if l == RUST_LICENSE => {}
+                Some(l) if l.is_empty() => missing.push(format!(
+                    "{label}: `license` must be the combined expression, not inherited"
+                )),
+                Some(l) => missing.push(format!("{label}: license is `{l}`, not `{RUST_LICENSE}`")),
+                None => missing.push(format!("{label}: no `license`")),
+            }
+        }
+        if missing.is_empty() {
+            Ok("description, repository, readme, keywords, categories and rust-version are set, and the sys and core crates carry the combined licence expression".to_string())
+        } else {
+            Err(missing.join("; "))
+        }
+    })();
+    out.push(match metadata {
+        Ok(d) => check("rust-crate-metadata", Status::Pass, d),
+        Err(e) => check("rust-crate-metadata", Status::Fail, e),
+    });
+
+    // 2. The names to claim: listed in the tree; claiming is the maintainer's.
+    let names = [
+        "sussurrante-whisper-sys",
+        "sussurrante-whisper-core",
+        "sussurrante-whisper",
+    ];
+    let listed = read(root, "docs/release-rust.md")
+        .map(|t| names.iter().all(|n| t.contains(&format!("`{n}`"))))
+        .unwrap_or(false);
+    out.push(if listed {
+        check(
+            "rust-crate-names",
+            Status::Pending,
+            "docs/release-rust.md lists the three crates.io names; claiming them is the maintainer's (hard rule 6), and the tree cannot show it",
+        )
+    } else {
+        check(
+            "rust-crate-names",
+            Status::Fail,
+            "docs/release-rust.md does not list the three crates.io names",
+        )
+    });
+
+    // 3. Delivery: a crate from crates.io needs the build script to fetch the prebuilt object.
+    let delivers = read(root, "core/whisper-sys/build.rs")
+        .map(|t| t.contains("SUSSURRANTE_WHISPER_MIRROR"))
+        .unwrap_or(false);
+    out.push(if delivers {
+        check(
+            "rust-crate-delivery",
+            Status::Pass,
+            "the sys crate's build.rs has the download route (ADR 0006)",
+        )
+    } else {
+        check(
+            "rust-crate-delivery",
+            Status::Pending,
+            "the sys crate's build.rs builds the engine from the source in the dev cache or links SUSSURRANTE_WHISPER_LIB_PATH; the prebuilt-object download of ADR 0006 (pinned SHA-256, docs.rs skip, SUSSURRANTE_WHISPER_MIRROR) is not built, so a crate from crates.io cannot build yet. It needs the core-v1.0.0 pin (docs/release-rust.md)",
+        )
+    });
+
+    // 4. The guard against an accidental publish.
+    let publish_false = manifest
+        .as_ref()
+        .map(|m| {
+            m.lines()
+                .any(|l| l.trim().replace(' ', "") == "publish=false")
+        })
+        .unwrap_or(true);
+    out.push(if publish_false {
+        check(
+            "rust-crate-publish",
+            Status::Pending,
+            "`publish = false` stays on the three crates until the core is released and the build script delivers it; removing it is the maintainer's release step (docs/release-rust.md)",
+        )
+    } else {
+        check(
+            "rust-crate-publish",
+            Status::Pass,
+            "rust/Cargo.toml no longer says publish = false",
+        )
+    });
+    out
+}
+
 pub fn run_checks(root: &Path, repo: &str, host: &dyn Host) -> Vec<Check> {
     let mut v = vec![
         tags_check("tags-local", "in this clone", host.local_tags()),
@@ -670,12 +829,17 @@ pub fn run_checks(root: &Path, repo: &str, host: &dyn Host) -> Vec<Check> {
     ];
     v.extend(check_org_repos(repo, host));
     v.push(check_split_secret(repo, host));
+    v.extend(check_rust(root));
     v
 }
 
-/// The report, and whether any check failed.
+/// The report, and whether any check failed. The Rust crate's items (`rust-` ids) are counted
+/// apart: Rust does not block v1 (ADR 0012), so a pending one never holds the v1 verdict back.
 pub fn render(cs: &[Check]) -> (String, bool) {
-    let count = |s| cs.iter().filter(|c| c.status == s).count();
+    let is_rust = |c: &&Check| c.id.starts_with("rust-");
+    let v1: Vec<&Check> = cs.iter().filter(|c| !is_rust(c)).collect();
+    let rust: Vec<&Check> = cs.iter().filter(is_rust).collect();
+    let count = |set: &[&Check], s| set.iter().filter(|c| c.status == s).count();
     let mut out = String::new();
     for c in cs {
         let tag = match c.status {
@@ -687,10 +851,10 @@ pub fn render(cs: &[Check]) -> (String, bool) {
         out.push_str(&format!("{tag}  {}: {}\n", c.id, c.detail));
     }
     let (p, w, u, f) = (
-        count(Status::Pass),
-        count(Status::Pending),
-        count(Status::Unknown),
-        count(Status::Fail),
+        count(&v1, Status::Pass),
+        count(&v1, Status::Pending),
+        count(&v1, Status::Unknown),
+        count(&v1, Status::Fail),
     );
     out.push_str(&format!("{p} pass, {w} pending, {u} unknown, {f} fail\n"));
     if f == 0 && w == 0 && u == 0 {
@@ -698,7 +862,23 @@ pub fn render(cs: &[Check]) -> (String, bool) {
     } else {
         out.push_str("NOT READY: see docs/release-v1.md for what each pending, unknown or failed item needs\n");
     }
-    (out, f > 0)
+    let rust_failed = count(&rust, Status::Fail);
+    if !rust.is_empty() {
+        let (rp, rw, ru) = (
+            count(&rust, Status::Pass),
+            count(&rust, Status::Pending),
+            count(&rust, Status::Unknown),
+        );
+        let verdict = if rust_failed == 0 && rw == 0 && ru == 0 {
+            "READY"
+        } else {
+            "NOT READY"
+        };
+        out.push_str(&format!(
+            "Rust crate: {verdict} ({rp} pass, {rw} pending, {ru} unknown, {rust_failed} fail; it does not block v1, ADR 0012; docs/release-rust.md says what is left)\n"
+        ));
+    }
+    (out, f + rust_failed > 0)
 }
 
 pub fn gh_args(path: &str) -> Vec<String> {
@@ -951,7 +1131,34 @@ mod tests {
             "docs/support-matrix.md",
             "| Laravel Herd | ✅ | ✅ | Unverified (not yet run on a Mac) |\n",
         );
+        put(r, "rust/README.md", "# Whisper for Rust\n");
+        put(r, "rust/Cargo.toml", &rust_manifest("MIT"));
+        for sys_or_core in ["core/whisper-sys", "core/whisper-core"] {
+            put(
+                r,
+                &format!("{sys_or_core}/Cargo.toml"),
+                &format!(
+                    "[package]\nname = \"x\"\nlicense = \"{RUST_LICENSE}\"\npublish.workspace = true\n"
+                ),
+            );
+        }
+        put(r, "core/whisper-sys/build.rs", "fn main() {}\n");
+        put(
+            r,
+            "docs/release-rust.md",
+            "## crates.io names\n\n- `sussurrante-whisper-sys`\n- `sussurrante-whisper-core`\n- `sussurrante-whisper`\n",
+        );
         d
+    }
+
+    /// The public crate's manifest as it stands: complete metadata, `publish = false`.
+    fn rust_manifest(license: &str) -> String {
+        format!(
+            "[package]\nname = \"sussurrante-whisper\"\nversion = \"0.0.0\"\nrust-version = \"1.89\"\n\
+             license = \"{license}\"\npublish = false\ndescription = \"d\"\n\
+             repository = \"https://github.com/sussurrante/whisper\"\nreadme = \"README.md\"\n\
+             keywords = [\"whisper\"]\ncategories = [\"multimedia::audio\"]\n\n[dependencies]\nserde = \"1\"\n"
+        )
     }
 
     fn get<'a>(cs: &'a [Check], id: &str) -> &'a Check {
@@ -982,6 +1189,131 @@ mod tests {
         assert_eq!(get(&cs, "pin-file").status, Status::Pending);
         assert_eq!(get(&cs, "ci-main").status, Status::Pass);
         assert_eq!(get(&cs, "tags-local").status, Status::Pass);
+    }
+
+    #[test]
+    fn the_rust_crate_is_checked_apart_and_says_what_is_left() {
+        let d = tree();
+        let cs = run_checks(d.path(), "o/r", &Fake::today());
+        assert_eq!(get(&cs, "rust-crate-metadata").status, Status::Pass);
+        // Names to claim, the build script's delivery of the prebuilt core and `publish = false`
+        // are not done: each says what, and none is a failure.
+        for id in [
+            "rust-crate-names",
+            "rust-crate-delivery",
+            "rust-crate-publish",
+        ] {
+            assert_eq!(get(&cs, id).status, Status::Pending, "{id}");
+        }
+        assert!(get(&cs, "rust-crate-delivery").detail.contains("build.rs"));
+    }
+
+    #[test]
+    fn the_rust_crates_metadata_must_be_complete_and_the_core_crates_carry_the_licence() {
+        let d = tree();
+        let metadata = |d: &tempfile::TempDir| {
+            get(
+                &run_checks(d.path(), "o/r", &Fake::today()),
+                "rust-crate-metadata",
+            )
+            .status
+        };
+        assert_eq!(metadata(&d), Status::Pass);
+        put(
+            d.path(),
+            "rust/Cargo.toml",
+            &rust_manifest("MIT").replace("description = \"d\"\n", ""),
+        );
+        assert_eq!(metadata(&d), Status::Fail, "no description");
+        put(d.path(), "rust/Cargo.toml", &rust_manifest("MIT"));
+        put(
+            d.path(),
+            "core/whisper-sys/Cargo.toml",
+            "[package]\nlicense.workspace = true\n",
+        );
+        assert_eq!(
+            metadata(&d),
+            Status::Fail,
+            "sys carries the combined expression"
+        );
+        put(
+            d.path(),
+            "core/whisper-sys/Cargo.toml",
+            &format!("[package]\nlicense = \"{RUST_LICENSE}\"\n"),
+        );
+        put(
+            d.path(),
+            "core/whisper-core/Cargo.toml",
+            "[package]\nlicense = \"MIT\"\n",
+        );
+        assert_eq!(metadata(&d), Status::Fail, "so does core");
+        put(
+            d.path(),
+            "core/whisper-core/Cargo.toml",
+            &format!("[package]\nlicense = \"{RUST_LICENSE}\"\n"),
+        );
+        assert_eq!(metadata(&d), Status::Pass);
+        std::fs::remove_file(d.path().join("rust/README.md")).unwrap();
+        assert_eq!(
+            metadata(&d),
+            Status::Fail,
+            "the readme the manifest names is missing"
+        );
+    }
+
+    #[test]
+    fn the_rust_crates_steps_pass_when_they_are_done() {
+        let d = tree();
+        put(
+            d.path(),
+            "core/whisper-sys/build.rs",
+            "// the download route: SUSSURRANTE_WHISPER_MIRROR\n",
+        );
+        put(
+            d.path(),
+            "rust/Cargo.toml",
+            &rust_manifest("MIT").replace("publish = false\n", ""),
+        );
+        let cs = run_checks(d.path(), "o/r", &Fake::today());
+        assert_eq!(get(&cs, "rust-crate-delivery").status, Status::Pass);
+        assert_eq!(get(&cs, "rust-crate-publish").status, Status::Pass);
+        // The names are the maintainer's to claim: the tree cannot show it.
+        assert_eq!(get(&cs, "rust-crate-names").status, Status::Pending);
+    }
+
+    #[test]
+    fn the_rust_crate_never_holds_the_v1_verdict() {
+        let check = |id: &str, status| Check {
+            id: id.into(),
+            status,
+            detail: String::new(),
+        };
+        let cs = vec![
+            check("a", Status::Pass),
+            check("rust-crate-names", Status::Pending),
+        ];
+        let (text, failed) = render(&cs);
+        assert!(!failed);
+        assert!(text.contains("READY: every check passed"), "{text}");
+        assert!(
+            text.contains("1 pass, 0 pending, 0 unknown, 0 fail"),
+            "{text}"
+        );
+        assert!(text.contains("Rust crate: NOT READY"), "{text}");
+        assert!(text.contains("1 pending"), "{text}");
+        // A violated invariant in the crate is still a failure.
+        let cs = vec![
+            check("a", Status::Pass),
+            check("rust-crate-metadata", Status::Fail),
+        ];
+        assert!(render(&cs).1);
+        // All of it passed: both say so.
+        let cs = vec![
+            check("a", Status::Pass),
+            check("rust-crate-metadata", Status::Pass),
+        ];
+        let (text, _) = render(&cs);
+        assert!(text.contains("Rust crate: READY"), "{text}");
     }
 
     #[test]

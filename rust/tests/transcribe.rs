@@ -168,8 +168,10 @@ fn samples_of(wav: &[u8]) -> Vec<f32> {
         let size = u32::from_le_bytes(wav[at + 4..at + 8].try_into().unwrap()) as usize;
         if &wav[at..at + 4] == b"data" {
             return wav[at + 8..(at + 8 + size).min(wav.len())]
-                .chunks_exact(2)
-                .map(|b| f32::from(i16::from_le_bytes([b[0], b[1]])) / 32768.0)
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0)
                 .collect();
         }
         at += 8 + size + (size & 1);
@@ -210,7 +212,7 @@ fn a_tripped_abort_handle_stops_the_call_and_leaves_the_model_usable() {
     let mut model = Whisper::new().load(path_of(&base())).unwrap();
     let audio = || Audio::file(fixture("silence_5s.wav"));
     let handle = AbortHandle::new();
-    // An handle that was not tripped does not stop anything.
+    // A handle that was not tripped does not stop anything.
     let ok = Options::new().language("en").abort(&handle);
     assert!(model.transcribe(audio(), &ok).is_ok());
     handle.abort();

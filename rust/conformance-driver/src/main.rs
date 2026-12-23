@@ -346,9 +346,10 @@ fn run_case(
     let read = || fs::read(&audio_path).map_err(|e| format!("{}: {e}", audio_path.display()));
     let audio = match kind {
         "buffer" => Audio::bytes(read()?),
-        "samples" => Audio::samples(from_wav(&read()?).map_err(|e| {
-            format!("case '{}': {}: {e}", case.id, audio_path.display())
-        })?),
+        "samples" => Audio::samples(
+            from_wav(&read()?)
+                .map_err(|e| format!("case '{}': {}: {e}", case.id, audio_path.display()))?,
+        ),
         _ => Audio::file(&audio_path),
     };
     // The abort hook of a case that requires it answers true at its first poll.

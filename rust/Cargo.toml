@@ -5,9 +5,16 @@ version = "0.0.0"
 edition = "2024"
 rust-version = "1.89"
 license.workspace = true
-# Crate metadata and the publishing step are the release ticket's (#61); no agent publishes.
+# The guard against an accidental publish: removing it is the maintainer's release step, after the core
+# is released and the sys crate delivers it (docs/release-rust.md). No agent publishes.
 publish = false
-description = "Local Whisper speech-to-text for Rust: the Rust language package of the Sussurrante Whisper SDK."
+description = "Local Whisper speech-to-text for Rust: a synchronous API over a compiled-in native core, with a model cache shared with the PHP SDK."
+repository = "https://github.com/sussurrante/whisper"
+readme = "README.md"
+keywords = ["whisper", "speech-to-text", "transcription", "asr", "audio"]
+categories = ["multimedia::audio", "science"]
+# The tests read the repository's spec/ and php/ directories, which a published crate does not have.
+exclude = ["tests/", "AGENTS.md"]
 
 [dependencies]
 # The Native core's library crate, compiled into the host program (the library adapter). Exactly one

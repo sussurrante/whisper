@@ -149,14 +149,5 @@ fn an_abort_handle_is_shared_by_its_clones_and_stays_tripped() {
     assert!(!handle.is_aborted());
     std::thread::spawn(move || clone.abort()).join().unwrap();
     assert!(handle.is_aborted());
-    assert!(AbortHandle::default().abort_is_off_by_default());
-}
-
-trait OffByDefault {
-    fn abort_is_off_by_default(&self) -> bool;
-}
-impl OffByDefault for AbortHandle {
-    fn abort_is_off_by_default(&self) -> bool {
-        !self.is_aborted()
-    }
+    assert!(!AbortHandle::default().is_aborted());
 }

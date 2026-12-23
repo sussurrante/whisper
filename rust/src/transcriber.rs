@@ -27,7 +27,7 @@ pub struct FakeCall {
 type Responder = Box<dyn FnMut(&Audio<'_>, &Options) -> Result<Transcript, Error> + Send>;
 
 enum Reply {
-    Transcript(Transcript),
+    Transcript(Box<Transcript>),
     Error(Error),
     With(Responder),
 }
@@ -50,7 +50,8 @@ impl FakeTranscriber {
 
     /// Queue a Transcript as the answer to the next call that has no earlier one waiting.
     pub fn push_transcript(&mut self, transcript: Transcript) -> &mut Self {
-        self.replies.push_back(Reply::Transcript(transcript));
+        self.replies
+            .push_back(Reply::Transcript(Box::new(transcript)));
         self
     }
 
@@ -83,7 +84,7 @@ impl FakeTranscriber {
 impl Transcriber for FakeTranscriber {
     fn transcribe(&mut self, audio: Audio<'_>, options: &Options) -> Result<Transcript, Error> {
         let answer = match self.replies.pop_front() {
-            Some(Reply::Transcript(t)) => Ok(t),
+            Some(Reply::Transcript(t)) => Ok(*t),
             Some(Reply::Error(e)) => Err(e),
             Some(Reply::With(mut f)) => f(&audio, options),
             None => Ok(Self::default_transcript()),

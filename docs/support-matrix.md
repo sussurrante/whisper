@@ -59,10 +59,10 @@ In-request use under FPM is meant for small models and short audio only. Queue w
 
 | Component | Constraint | Tier |
 |---|---|---|
-| `sussurrante-whisper` (*planned*: a placeholder until its ticket) | MSRV 1.89, on the three targets | Not built yet. Intended: Supported (CI on all three targets, plus a GCC 8 link in `almalinux:8`) |
+| `sussurrante-whisper` (*nothing released*: file, buffer and samples input, the abort hook, models, errors and the `Transcriber` seam, all of spec 1.0 that Rust declares; [what is left to release](release-rust.md)) | MSRV 1.89 (its own CI leg), on the three targets | Supported: CI runs its conformance on the three targets, its own tests, the MSRV check, and a GCC 8 link in `almalinux:8` on both Linux architectures |
 | `SUSSURRANTE_WHISPER_LIB_PATH` pointing at an archive built with the published build script | — | Unverified |
 
-Two static copies of libomp in one process abort with `OMP: Error #15`. The workaround will be documented in the crate's README (a placeholder today).
+Two static copies of libomp in one process abort with `OMP: Error #15`; the workaround (`KMP_DUPLICATE_LIB_OK=TRUE`), the macOS forked-child observation and the notices a binary carries are in the crate's README. The static object's C and C++ initialisers run before `main`, before `load()` can look at the CPU: a program that links the crate, run under QEMU with a CPU model below the baseline, starts and gets `cpu_unsupported` (checked on both Linux architectures, with controls; macOS arm64 has no CPU below the baseline). An unsupported platform fails the crate's build, not a call.
 
 ## Go module
 

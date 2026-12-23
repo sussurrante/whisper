@@ -6,12 +6,49 @@
 #
 #   rust-cpu-probe.sh <qemu binary> <cpu below the baseline> <cpu_probe binary>
 #
-# Positive control first: `-cpu max` meets the baseline, so the same binary reaches the file and
-# says `model_missing`; without it, a probe that fails for another reason would pass the second half.
+# Two controls make the result evidence. Positive: `-cpu max` meets the baseline, so the same
+# binary reaches the file and says `model_missing` (a probe that fails for another reason would
+# pass the second half). Negative: a few lines of C that execute an instruction of the baseline
+# must die with SIGILL under `-cpu <below>`, or the emulated CPU does not trap what it lacks and
+# "no SIGILL" proves nothing.
 set -euo pipefail
 qemu=${1:?qemu binary}
 below=${2:?cpu model below the baseline}
 probe=${3:?cpu_probe binary}
+
+control=$(mktemp -d)
+trap 'rm -rf "$control"' EXIT
+case "$(uname -m)" in
+  x86_64)
+    cat >"$control/c.c" <<'C'
+int main(void) {
+  /* vpaddd on ymm registers: AVX2, in the x86-64 baseline of the target */
+  __asm__ volatile("vpaddd %%ymm0, %%ymm0, %%ymm0" ::: "ymm0");
+  return 0;
+}
+C
+    cc -O1 -static "$control/c.c" -o "$control/c" ;;
+  aarch64)
+    cat >"$control/c.c" <<'C'
+int main(void) {
+  /* sdot: the dot product instruction of the arm64 baseline (armv8.2-a+dotprod) */
+  __asm__ volatile(".arch armv8.2-a+dotprod\n sdot v0.4s, v1.16b, v2.16b" ::: "v0");
+  return 0;
+}
+C
+    cc -O1 -static "$control/c.c" -o "$control/c" ;;
+  *) echo "no control for $(uname -m)" >&2; exit 1 ;;
+esac
+"$qemu" -cpu max "$control/c"
+set +e
+"$qemu" -cpu "$below" "$control/c"
+status=$?
+set -e
+if [ "$status" -eq 0 ]; then
+  echo "control: an instruction of the baseline ran under -cpu $below: the emulated CPU does not trap, the probe proves nothing" >&2
+  exit 1
+fi
+echo "control: the baseline instruction dies under -cpu $below (exit $status)"
 
 full=$("$qemu" -cpu max "$probe")
 if [ "$full" != model_missing ]; then

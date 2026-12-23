@@ -20,6 +20,18 @@
 //! # }
 //! ```
 //!
+//! A fake stands in for a [`Model`] in the tests of the code that depends on one:
+//!
+//! ```
+//! use sussurrante_whisper::{Audio, Error, ErrorCategory, FakeTranscriber, Options, Transcriber};
+//!
+//! let mut fake = FakeTranscriber::new();
+//! fake.push_error(Error::new(ErrorCategory::Timeout, "too slow"));
+//! let failure = fake.transcribe(Audio::samples(vec![0.0; 16_000]), &Options::new());
+//! assert_eq!(failure.unwrap_err().category(), ErrorCategory::Timeout);
+//! assert_eq!(fake.calls().len(), 1);
+//! ```
+//!
 //! # What is here
 //!
 //! File, buffer and samples input, models by ID or by path, the model cache, downloads (the

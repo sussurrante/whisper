@@ -135,6 +135,24 @@ jobs:
       - run: .github/scripts/deny-red.sh "$RUNNER_TEMP/tools/cargo-deny" "$PWD/deny.toml"
       - run: cargo-about generate --config about.toml --manifest-path core/whisper-cdylib/Cargo.toml core/notices/about.hbs > rust-notices.md
 
+  # The Rust crate's MSRV (#61): every target of the crate, with and without its `download` feature,
+  # compiled by the oldest toolchain `rust-version` promises. Clippy and `check` do not link, so the
+  # engine is not built. Raising the MSRV is a minor release (#25 Q13): this leg follows the field.
+  rust-msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' rust/Cargo.toml)
+          echo "MSRV=$msrv" >> "$GITHUB_ENV"
+      - run: rustup toolchain install "$MSRV" --profile minimal
+      - run: |
+          cargo +"$MSRV" --version
+          cargo +"$MSRV" check -p sussurrante-whisper --all-targets --locked
+          cargo +"$MSRV" check -p sussurrante-whisper --all-targets --locked --no-default-features
+        env:
+          SUSSURRANTE_WHISPER_CHECK_ONLY: "1"
+
   # The Native core on each v1 target (#32, #38): whisper.cpp built at the target's explicit ISA
   # baseline, then every test, including the model-backed ones, which are `#[ignore]`d locally.
   # Goldens are per target: where a target has none yet, the job blesses them with
@@ -237,10 +255,10 @@ jobs:
       - if: steps.goldens.outputs.present == 'true'
         run: cargo xtask conformance core --check
       # #59: the Rust crate's conformance driver, through the crate's public API (the library
-      # adapter), judged against the same goldens, now with the fake mirror for the model-management
-      # cases (#60). Linux x86-64 only for now; the other targets come with the crate's CI ticket
-      # (#61). ffmpeg is installed above, so the external-decoder cases run.
-      - if: matrix.target == 'linux-x86_64-v3' && steps.goldens.outputs.present == 'true'
+      # adapter), judged against the same goldens, with the fake mirror for the model-management
+      # cases (#60) and the samples and abort surfaces it declares (#61), on every target.
+      # ffmpeg is installed above, so the external-decoder cases run.
+      - if: steps.goldens.outputs.present == 'true'
         run: cargo xtask conformance rust
       # #62: the Go module (go/): its conformance driver through the module's public API (the FFI
       # adapter, purego, no cgo), judged against the same goldens, then the module's own tests and
@@ -370,6 +388,15 @@ jobs:
           if [ -d "spec/conformance/goldens/$v/${{ matrix.target }}" ]; then
             SUSSURRANTE_WHISPER_DRIVER="$PWD/target-alma/release/reference_driver" cargo xtask conformance core --check
           fi
+      # #61: the public Rust crate linked by the same GCC 8 toolchain (static-object-alma.sh builds its
+      # conformance driver next to the reference driver): the driver must reproduce the goldens, as
+      # the crate's own run does on the native targets.
+      - name: The Rust crate linked with GCC 8 meets the goldens
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ -d "spec/conformance/goldens/$v/${{ matrix.target }}" ]; then
+            SUSSURRANTE_WHISPER_RUST_DRIVER="$PWD/target-alma/release/rust_driver" cargo xtask conformance rust
+          fi
       # Informational (#38): the same binary on glibc 2.28 and on the runner's glibc. The first
       # attempt to judge a debug driver inside the manylinux container (glibc 2.28) found five
       # goldens differing, which the release driver judged on the host did not. Does the libm
@@ -414,6 +441,11 @@ jobs:
           set -e
           [ "$status" = 1 ]
           jq -e '.ok == false and .error.code == "cpu_unsupported"' refused.json
+          # #61: the same for a program that links the public Rust crate, built with GCC 8 against
+          # the shipped object. Its static initialisers run before `main`, before `load()` can look
+          # at the CPU: the probe must start and get `cpu_unsupported`, never SIGILL. The script
+          # holds the controls that make that evidence.
+          .github/scripts/rust-cpu-probe.sh ${{ matrix.qemu }} ${{ matrix.below }} target-alma/release/cpu_probe
 
   # macOS arm64 (ADR 0005): CPU only, Accelerate off, deployment target 11.0; the release binaries
   # are stripped, then ad-hoc re-signed, then checked as they would ship.
