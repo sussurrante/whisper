@@ -58,31 +58,71 @@ type Model struct {
 
 var _ Transcriber = (*Model)(nil)
 
-// Load loads a model from a file path (a Custom model: outside the registry and never downloaded or
-// verified by this package). A reference with a path separator is a path; a bare model ID needs the
-// registry and the model cache, which this package does not have yet. Load never downloads. It
-// resolves the model first, then the host's target and the Native core (verified, then loaded).
+// Load loads a model: a Model ID of the registry (resolved in the Model cache: Load never downloads)
+// or a file path (a Custom model: outside the registry and never downloaded or verified by this
+// package). A reference with a path separator is a path. It resolves the model first, then the host's
+// target and the Native core (verified, then loaded).
+//
+// A model that is not cached is model_missing, naming Models().Download; a cached file that is not the
+// registry's size is model_corrupt (its content is not re-hashed here: Models().Verify does that); an
+// ID the registry lists as a VAD model is invalid_options.
 func (w *Whisper) Load(ref string) (*Model, error) {
-	if !strings.ContainsRune(ref, os.PathSeparator) {
-		return nil, NewError(ModelMissing, fmt.Sprintf("'%s' is not a model file path (a path has a separator, as in ./%s): model IDs need the registry, which this module does not have yet", ref, ref))
-	}
-	st, err := os.Stat(ref)
-	if err != nil || st.IsDir() {
-		return nil, NewError(ModelMissing, "the model file "+ref+" does not exist")
+	path, err := w.resolveModel(ref)
+	if err != nil {
+		return nil, err
 	}
 	lib, err := w.openCore()
 	if err != nil {
 		return nil, err
 	}
 	started := time.Now()
-	handle, err := lib.loadModel(ref)
+	handle, err := lib.loadModel(path)
 	if err != nil {
 		return nil, err
 	}
 	load := time.Since(started)
-	m := &Model{w: w, lib: lib, path: ref, sem: make(chan struct{}, 1), handle: handle, pendingLoad: &load}
+	m := &Model{w: w, lib: lib, path: path, sem: make(chan struct{}, 1), handle: handle, pendingLoad: &load}
 	m.sem <- struct{}{}
 	return m, nil
+}
+
+// LoadDefault loads DefaultModel.
+func (w *Whisper) LoadDefault() (*Model, error) { return w.Load(w.DefaultModel()) }
+
+func (w *Whisper) resolveModel(ref string) (string, error) {
+	if strings.ContainsRune(ref, 0) {
+		return "", NewError(InvalidOptions, "the model reference holds a NUL byte")
+	}
+	if strings.ContainsRune(ref, os.PathSeparator) {
+		st, err := os.Stat(ref)
+		if err != nil || st.IsDir() {
+			return "", NewError(ModelMissing, "the model file "+ref+" does not exist")
+		}
+		return ref, nil
+	}
+	entry, err := requireModel(ref)
+	if err != nil {
+		return "", err
+	}
+	if entry.Kind != "transcription" {
+		return "", NewError(InvalidOptions, fmt.Sprintf("'%s' is a %s model, not a transcription model", ref, entry.Kind))
+	}
+	models := w.Models()
+	path, err := models.pinnedPath(entry)
+	if err != nil {
+		return "", err
+	}
+	if !isRegular(path) {
+		return "", NewError(ModelMissing, fmt.Sprintf("model '%s' is not in the cache (%s): run Models().Download(ctx, \"%s\", nil)", ref, path, ref))
+	}
+	if st, err := os.Stat(path); err != nil || st.Size() != entry.Size {
+		var size int64
+		if err == nil {
+			size = st.Size()
+		}
+		return "", NewError(ModelCorrupt, fmt.Sprintf("%s is %d bytes, the registry says %d: remove it and run Models().Download(ctx, \"%s\", nil)", path, size, entry.Size, ref))
+	}
+	return path, nil
 }
 
 // openCore checks the host, verifies the core library against the pin, loads it and checks that it

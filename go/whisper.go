@@ -41,6 +41,12 @@ type config struct {
 	timeout    *time.Duration
 	logger     *slog.Logger
 	httpClient *http.Client
+
+	offline      *bool
+	hfEndpoint   string
+	hfToken      string
+	hasHFToken   bool
+	defaultModel string
 }
 
 // Option configures New. Options are functional because an unset setting must differ from a zero
@@ -113,6 +119,30 @@ func WithHTTPClient(h *http.Client) Option {
 	return func(c *config) error { c.httpClient = h; return nil }
 }
 
+// WithOffline switches offline mode on or off: with it on, Models().Download of a model that is not
+// cached is offline, and nothing touches the network. Unset: HF_HUB_OFFLINE (1, on, yes or true).
+func WithOffline(offline bool) Option {
+	return func(c *config) error { c.offline = &offline; return nil }
+}
+
+// WithHFEndpoint sets the base URL model downloads go to (it may carry a path; the model's route is
+// appended). Unset: HF_ENDPOINT, then https://huggingface.co.
+func WithHFEndpoint(baseURL string) Option {
+	return func(c *config) error { c.hfEndpoint = baseURL; return nil }
+}
+
+// WithHFToken sets the Hugging Face token sent, as a Bearer token, to the endpoint's own origin only
+// (never to a host it redirects to). Unset: HF_TOKEN. A token with whitespace or a control character
+// is invalid_options from the download.
+func WithHFToken(token string) Option {
+	return func(c *config) error { c.hfToken, c.hasHFToken = token, true; return nil }
+}
+
+// WithDefaultModel sets the Model ID LoadDefault loads. Unset: DefaultModelID.
+func WithDefaultModel(id string) Option {
+	return func(c *config) error { c.defaultModel = id; return nil }
+}
+
 // Whisper is the package's entry point: a configuration and the Native core it loads. It is safe for
 // concurrent use.
 type Whisper struct {
@@ -131,6 +161,14 @@ func New(opts ...Option) (*Whisper, error) {
 		}
 	}
 	return &Whisper{cfg: c}, nil
+}
+
+// DefaultModel is the Model ID LoadDefault loads: WithDefaultModel's, or DefaultModelID.
+func (w *Whisper) DefaultModel() string {
+	if w.cfg.defaultModel != "" {
+		return w.cfg.defaultModel
+	}
+	return DefaultModelID
 }
 
 // Core is the Native core install: its status, and the verified install step.

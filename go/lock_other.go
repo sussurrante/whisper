@@ -14,3 +14,9 @@ func lockInstall(ctx context.Context, path string) (func(), error) {
 }
 
 func descriptorPath(f *os.File, path string) string { return path }
+
+func flockExclusive(ctx context.Context, f *os.File, what string) error {
+	return NewError(PlatformUnsupported, "model locking is not available on this operating system")
+}
+
+func funlock(f *os.File) {}

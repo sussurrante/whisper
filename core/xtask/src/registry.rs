@@ -13,11 +13,12 @@ use std::path::{Path, PathBuf};
 
 /// Copies every package embeds, relative to the repo root. `sync` creates a missing one and
 /// `check` fails on it, so a package can't ship without its registry. A language package adds
-/// its path here (the Rust crate's is `rust/resources/registry.json`). Copies found elsewhere by the walk
+/// its path here (the Rust crate's is `rust/resources/registry.json`, the Go module's `go/resources/registry.json`). Copies found elsewhere by the walk
 /// are still checked.
 const EMBEDS: &[&str] = &[
     "php/resources/registry.json",
     "rust/resources/registry.json",
+    "go/resources/registry.json",
 ];
 
 const SKIP_DIRS: &[&str] = &[".git", "target", "vendor", "node_modules"];

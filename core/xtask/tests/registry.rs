@@ -385,6 +385,7 @@ fn drift_check_passes_when_every_copy_matches_spec() {
     let repo = scratch_repo(&[
         ("php/resources/registry.json", ""),
         ("rust/resources/registry.json", ""),
+        ("go/resources/registry.json", ""),
     ]);
     let out = check(repo.path());
     assert!(out.status.success(), "{}", text(&out.stderr));
@@ -400,6 +401,8 @@ fn drift_check_fails_when_a_declared_embed_is_missing() {
     let err = text(&out.stderr);
     assert!(err.contains("php/resources/registry.json"), "{err}");
     assert!(err.contains("registry sync"), "{err}");
+    // The Go module embeds it at go/resources/registry.json (#63).
+    assert!(err.contains("go/resources/registry.json"), "{err}");
 }
 
 #[test]
@@ -435,6 +438,7 @@ fn drift_check_finds_copies_anywhere_but_build_and_vendor_dirs() {
     let repo = scratch_repo(&[
         ("php/resources/registry.json", ""),
         ("rust/resources/registry.json", ""),
+        ("go/resources/registry.json", ""),
         ("rust/whisper/registry.json", ""),
     ]);
     let stale = repo.path().join("rust/whisper/registry.json");
@@ -459,6 +463,7 @@ fn drift_check_ignores_everything_under_spec() {
     let repo = scratch_repo(&[
         ("php/resources/registry.json", ""),
         ("rust/resources/registry.json", ""),
+        ("go/resources/registry.json", ""),
     ]);
     let fixture = repo.path().join("spec/conformance/fixtures/registry.json");
     fs::create_dir_all(fixture.parent().unwrap()).unwrap();
