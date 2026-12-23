@@ -290,7 +290,7 @@ func TestFailoverEligibility(t *testing.T) {
 					t.Errorf("want failover to b: res=%+v err=%v order=%v", res, err, order)
 				}
 			} else {
-				if err == nil || len(order) != 1 || !errors.Is(err, tc.err) && err != tc.err {
+				if err == nil || len(order) != 1 || !errors.Is(err, tc.err) {
 					t.Errorf("want the chain to stop at a: res=%+v err=%v order=%v", res, err, order)
 				}
 			}
