@@ -114,14 +114,23 @@ pub fn render(records: &[Record]) -> String {
     }
     let differences = baseline_text_differences(records);
     if !differences.is_empty() {
-        writeln!(s, "**Baseline text on encoded fixtures.** `whisper-cli` decodes the MP3 itself and receives 16-bit samples that differ from the core's by rounding; texts are not expected to be identical. The three core adapters agree exactly on these cells (otherwise the run is refused). The baseline's time on these fixtures is not compared with the core's (the `wall vs whisper-cli` column reads `not comparable`).\n").unwrap();
+        writeln!(s, "**Baseline text on encoded fixtures.** `whisper-cli` decodes the MP3 itself and receives 16-bit samples that differ from the core's by rounding; texts are not expected to be identical. The three core adapters produce the same text on these cells (compared ignoring case, spacing and punctuation) (otherwise the run is refused). The baseline's time on these fixtures is not compared with the core's (the `wall vs whisper-cli` column reads `not comparable`).\n").unwrap();
         for d in &differences {
-            writeln!(
-                s,
-                "- {} {} threads={}: {} of {} words differ from the core's text (word-level edit distance)",
-                d.model, d.fixture, d.threads, d.differing_words, d.total_words
-            )
-            .unwrap();
+            if d.differing_words == 0 {
+                writeln!(
+                    s,
+                    "- {} {} threads={}: identical to the core's text (ignoring case, spacing and punctuation)",
+                    d.model, d.fixture, d.threads
+                )
+                .unwrap();
+            } else {
+                writeln!(
+                    s,
+                    "- {} {} threads={}: {} of {} words differ from the core's text (word-level edit distance, ignoring case, spacing and punctuation)",
+                    d.model, d.fixture, d.threads, d.differing_words, d.total_words
+                )
+                .unwrap();
+            }
         }
         writeln!(s).unwrap();
     }

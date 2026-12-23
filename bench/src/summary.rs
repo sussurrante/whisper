@@ -215,7 +215,7 @@ fn normalised(text: &str) -> String {
 /// Fixtures the run says are encoded: provenance `derived` (the plan's `from` entries, such as
 /// the MP3). The baseline decodes those itself and receives 16-bit samples that differ from the
 /// core's by rounding (verified on `en_long_3m_mp3`: 1 LSB on 2,765 of 2.88M samples), which can
-/// change a beam search. The decoder is not at fault; the inputs are equivalent, not identical.
+/// change the decoding. The decoder is not at fault; the inputs are equivalent, not identical.
 fn encoded_fixtures(records: &[Record]) -> BTreeSet<String> {
     records
         .iter()
@@ -291,10 +291,12 @@ pub struct BaselineDifference {
     pub total_words: usize,
 }
 
+/// Word tokens: runs of letters and digits, lower-cased. Spacing and punctuation between words
+/// (a dash with or without spaces, a full stop) never count.
 fn words(text: &str) -> Vec<String> {
-    text.split_whitespace()
-        .map(normalised)
+    text.split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
+        .map(str::to_lowercase)
         .collect()
 }
 
@@ -349,7 +351,7 @@ pub fn baseline_text_differences(records: &[Record]) -> Vec<BaselineDifference> 
             .map(|b| edit_distance(&c, &words(b)))
             .max()
             .unwrap_or(0);
-        if worst > 0 {
+        {
             out.push(BaselineDifference {
                 model,
                 fixture,

@@ -237,6 +237,7 @@ pub fn facts(r: &Resolved) -> serde_json::Value {
         "sha256": r.sha256,
         "duration_ms": r.duration_ms,
         "provenance": r.provenance.label(),
+        "file": r.path.file_name().and_then(|n| n.to_str()).unwrap_or_default(),
     });
     if let Some(s) = &r.source {
         v["source_url"] = s.url.clone().into();

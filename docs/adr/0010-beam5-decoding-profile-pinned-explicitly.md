@@ -63,8 +63,8 @@ whisper-cli -m <model> -f <audio.wav> -t <threads> -l <lang|auto> -ng -fa -oj -n
 
 - `-ng` and `-fa` match the CLI defaults on a CPU-only build. They're stated anyway, so the comparison survives a change in the CLI's defaults.
 - Never pass `-ojf`, `-owts`, `-ml`, `-sow` or `-nt`: they turn on token timestamps or change segmentation and text.
-- Compare after applying the same annotation filter (ADR 0007) to the CLI's output.
-- *Note, 2026-12-23 (not a change of decision):* on an encoded fixture (the MP3 copy of `en_long_3m`) the benchmark does not require the baseline's text to equal the core's. `whisper-cli` decodes the MP3 itself and gets 16-bit samples that differ from the core's by rounding (1 LSB in 2,765 of 2.88M samples; the core's samples equal ffmpeg's within float noise), which changes the beam search; the core's own WAV fed to the CLI reproduces the core's text. The bench reports that difference and still requires the three core adapters to agree exactly everywhere, and the baseline to agree on every WAV fixture. See [`bench/README.md`](../../bench/README.md). Pre-detection was measured identical to plain auto.
+- Compare after applying the same annotation filter (ADR 0007) to the CLI's output. Pre-detection was measured identical to plain auto.
+- *Note, 2026-12-23 (not a change of decision):* on an encoded fixture (the MP3 copy of `en_long_3m`) the benchmark does not require the baseline's text to equal the core's. `whisper-cli` decodes the MP3 itself and gets 16-bit samples that differ from the core's by rounding (1 LSB in 2,765 of 2.88M samples; the core's samples equal ffmpeg's within float noise), which changes the decoding; the core's own WAV fed to the CLI reproduces the core's text. The bench reports that difference and still requires the three core adapters to produce the same text everywhere, and the baseline to agree on every WAV fixture. See [`bench/README.md`](../../bench/README.md).
 - The CLI passes `initial_prompt = ""` where the Native core passes NULL. In the engine both produce zero prompt tokens; the bench asserts it.
 
 ## Considered options

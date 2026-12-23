@@ -108,6 +108,14 @@ pub fn publishable(records: &[Record]) -> Vec<String> {
                 p.push(format!(
                     "fixture {name} is {provenance}: a published run uses real audio"
                 ));
+            } else if provenance == "derived"
+                && f["file"]
+                    .as_str()
+                    .is_some_and(|file| file.to_lowercase().ends_with(".wav"))
+            {
+                p.push(format!(
+                    "fixture {name} is marked derived (encoded) but its file is a .wav: the baseline's text is only excused for an encoded fixture"
+                ));
             } else if provenance == "pinned" {
                 p.extend(pinned_problems(name, f));
             } else if provenance != "fetched" && provenance != "derived" {

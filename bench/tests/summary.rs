@@ -902,7 +902,7 @@ fn the_report_says_when_a_pinned_wav_differs_from_the_plans_reference() {
 
 // The MP3 gate (#48 follow-up, 2026-12-23): on an encoded (derived) fixture the baseline decodes
 // the MP3 itself and gets 16-bit samples that differ from the core's by rounding, so its text
-// may differ. The core adapters must still agree exactly, and a WAV fixture stays strict.
+// may differ. The core adapters must still produce the same text, and a WAV fixture stays strict.
 
 const SENTENCE: &str = "ask not what your country can do for you";
 
@@ -1036,5 +1036,76 @@ fn the_word_difference_counts_edits_over_the_cores_words() {
     assert_eq!(
         (d[0].model.as_str(), d[0].fixture.as_str(), d[0].threads),
         ("tiny", "en_long_3m_mp3", 4)
+    );
+}
+
+#[test]
+fn spacing_and_punctuation_around_words_do_not_count_as_differences() {
+    use bench::baseline_text_differences;
+    let rs = gate_records(
+        "en_long_3m_mp3",
+        "derived",
+        &[
+            ("ffi", "She told Jim. Her coat -- the old one."),
+            ("whisper-cli", "She told Jim—her coat, the old one"),
+        ],
+    );
+    let d = baseline_text_differences(&rs);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!((d[0].differing_words, d[0].total_words), (0, 8), "{d:?}");
+}
+
+#[test]
+fn every_compared_encoded_cell_is_reported_including_the_identical_ones() {
+    let rs = gate_records(
+        "en_long_3m_mp3",
+        "derived",
+        &[("library", SENTENCE), ("whisper-cli", SENTENCE)],
+    );
+    assert_eq!(publishable(&rs), Vec::<String>::new());
+    let md = render(&rs);
+    assert!(
+        md.contains("tiny en_long_3m_mp3 threads=4: identical to the core's text"),
+        "{md}"
+    );
+}
+
+#[test]
+fn the_report_says_the_comparison_ignores_case_spacing_and_punctuation() {
+    let rs = gate_records(
+        "en_long_3m_mp3",
+        "derived",
+        &[("ffi", SENTENCE), ("whisper-cli", ONE_WORD_OFF)],
+    );
+    let md = render(&rs);
+    assert!(
+        md.contains("ignoring case, spacing and punctuation"),
+        "{md}"
+    );
+}
+
+#[test]
+fn a_derived_fixture_that_is_a_wav_file_is_not_publishable() {
+    let mut recs = gate_records(
+        "en_long_3m_mp3",
+        "derived",
+        &[("ffi", SENTENCE), ("whisper-cli", ONE_WORD_OFF)],
+    );
+    assert_eq!(publishable(&recs), Vec::<String>::new());
+    for r in recs.iter_mut() {
+        r.host
+            .fixtures
+            .get_mut("en_long_3m_mp3")
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .insert("file".into(), json!("en_long_3m.WAV"));
+    }
+    let problems = publishable(&recs);
+    assert!(
+        problems
+            .iter()
+            .any(|p| p.contains("en_long_3m_mp3") && p.contains(".wav")),
+        "{problems:?}"
     );
 }
