@@ -4,6 +4,7 @@
 Needs PyYAML. Exits non-zero on the first failing group and prints every failure.
 """
 import pathlib
+import re
 import sys
 
 import yaml
@@ -54,7 +55,8 @@ if coc.exists():
     t = coc.read_text()
     check("Contributor Covenant 3.0 Code of Conduct" in t, "CODE_OF_CONDUCT.md: not the Covenant 3.0 text")
     check(not t.startswith("+++"), "CODE_OF_CONDUCT.md: Hugo front matter left in")
-    check("TODO(maintainer)" in t, "CODE_OF_CONDUCT.md: contact placeholder marker missing")
+    check("TODO(maintainer)" not in t, "CODE_OF_CONDUCT.md: contact placeholder still there")
+    check(re.search(r"\*\*[\w.+-]+@[\w-]+(\.[\w-]+)+\*\*", t) is not None, "CODE_OF_CONDUCT.md: no bold contact address")
     check("[NOTE:" not in t, "CODE_OF_CONDUCT.md: upstream [NOTE: ...] placeholder left in")
 else:
     failures.append("CODE_OF_CONDUCT.md: missing")
