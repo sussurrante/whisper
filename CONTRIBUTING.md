@@ -52,7 +52,7 @@ The [specification](spec/README.md) is prose, JSON Schemas, `spec/registry.json`
 
 - Check your change with `cargo xtask spec check` and `cargo xtask conformance fixtures --check`.
 - `spec/registry.json` is the source of truth for the Model registry: change `spec/registry-generate.sh`, rerun it, and `cargo xtask registry sync`. Never edit a copy of it elsewhere.
-- Documentation changes: the docs are Markdown only. Links from a package README to `docs/` are absolute GitHub URLs, because relative links break in the split repositories and on Packagist; `python3 -I governance/docs_check.py` checks that, the links, and that no document quotes a figure the project has not measured. Quote a figure only with its hardware and engine commit, from a committed measurement, and where it would come from the benchmark's published run say that it is pending ([`bench/README.md`](bench/README.md)).
+- Documentation changes: the docs are Markdown only. Links from a package README to `docs/` are absolute GitHub URLs, because relative links break in the split repositories and on Packagist; `python3 -I governance/docs_check.py` checks that, the links, that every draft the upstream register names exists and is listed in `docs/upstream-drafts/README.md`, and that no document quotes a figure the project has not measured. Quote a figure only with its hardware and engine commit, from a committed measurement, and where it would come from the benchmark's published run say that it is pending ([`bench/README.md`](bench/README.md)).
 
 ## Pull requests
 

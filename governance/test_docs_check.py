@@ -114,7 +114,7 @@ class DocsCheck(unittest.TestCase):
 
     def test_register_row_must_point_at_an_existing_draft(self):
         row = "| gap | laravel-rust; not yet reported (draft: `docs/upstream-drafts/a.md`) | w | r |\n"
-        ok = self.base(**{"docs/upstream.md": row, "docs/upstream-drafts/a.md": "# a\n", "docs/upstream-drafts/README.md": "a.md\n"})
+        ok = self.base(**{"docs/upstream.md": row, "docs/upstream-drafts/a.md": "# a\n", "docs/upstream-drafts/README.md": "[a](a.md)\n"})
         self.assertEqual(self.run_check(ok), [])
         del ok["docs/upstream-drafts/a.md"]
         f = self.run_check(ok)
@@ -122,7 +122,7 @@ class DocsCheck(unittest.TestCase):
 
     def test_register_row_with_two_drafts_checks_both(self):
         row = "| gap | x; not yet reported (drafts: `docs/upstream-drafts/a.md`, `docs/upstream-drafts/b.md`) | w | r |\n"
-        files = self.base(**{"docs/upstream.md": row, "docs/upstream-drafts/a.md": "# a\n", "docs/upstream-drafts/README.md": "a.md\n"})
+        files = self.base(**{"docs/upstream.md": row, "docs/upstream-drafts/a.md": "# a\n", "docs/upstream-drafts/README.md": "[a](a.md)\n"})
         f = self.run_check(files)
         self.assertTrue(any("b.md" in m and "does not exist" in m for m in f))
 
@@ -130,6 +130,10 @@ class DocsCheck(unittest.TestCase):
         row = "| gap | x; not yet reported (draft to be written by [#68](https://github.com/sussurrante/whisper/issues/68)) | w | r |\n"
         f = self.run_check(self.base(**{"docs/upstream.md": row}))
         self.assertTrue(any("draft to be written" in m for m in f))
+
+    def test_index_must_link_the_draft_not_just_contain_its_name(self):
+        files = self.base(**{"docs/upstream-drafts/a.md": "# a\n", "docs/upstream-drafts/README.md": "see laravel-a.md\n"})
+        self.assertTrue(any("a.md" in m for m in self.run_check(files)))
 
     def test_draft_missing_from_the_drafts_index_fails(self):
         files = self.base(**{"docs/upstream-drafts/a.md": "# a\n", "docs/upstream-drafts/README.md": "# index\n"})

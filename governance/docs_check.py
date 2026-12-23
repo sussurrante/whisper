@@ -104,7 +104,7 @@ def check_docs(root):
     register = read("docs/upstream.md")
     if register is not None:
         if "draft to be written" in register:
-            failures.append("docs/upstream.md: a row still says 'draft to be written' (write the draft and point the row at it)")
+            failures.append("docs/upstream.md: still says 'draft to be written' (write the draft and point its row at it)")
         for path in sorted(set(re.findall(r"`(docs/upstream-drafts/[^`\s]+\.md)`", register))):
             if not (root / path).exists():
                 failures.append(f"docs/upstream.md: draft {path} does not exist")
@@ -112,7 +112,7 @@ def check_docs(root):
     drafts_dir = root / "docs" / "upstream-drafts"
     if drafts_dir.is_dir():
         for draft in sorted(drafts_dir.glob("*.md")):
-            if draft.name != "README.md" and (index is None or draft.name not in index):
+            if draft.name != "README.md" and (index is None or f"]({draft.name})" not in index):
                 failures.append(f"docs/upstream-drafts/README.md: does not list {draft.name}")
     # The Laravel README's list of measured resident sizes: `model` N MiB.
     lara = read("laravel/README.md")
