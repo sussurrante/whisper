@@ -324,7 +324,7 @@ func TestEveryRefusalComesBeforeTheLibraryIsOpened(t *testing.T) {
 		t.Errorf("a verified library that cannot be loaded: %v", err)
 	}
 	// A CPU below the baseline is refused before the (otherwise loadable) library is touched.
-	t.Setenv(hideEnv, "fma")
+	t.Setenv(hideEnv, "avx2,fma,dotprod") // x86-64-v3 and Armv8.2 features: whichever the target needs is gone
 	os.WriteFile(lib, []byte("changed again"), 0o644)
 	if r.target.os == "linux" {
 		if _, err := w.Load(model); !errors.Is(err, CpuUnsupported) {
