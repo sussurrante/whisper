@@ -112,6 +112,30 @@ class DocsCheck(unittest.TestCase):
         f = self.run_check(self.base(**{"laravel/README.md": "- **Memory**: `tiny` 177 MB, per worker.\n"}))
         self.assertTrue(any("MiB" in m for m in f))
 
+    def test_register_row_must_point_at_an_existing_draft(self):
+        row = "| gap | laravel-rust; not yet reported (draft: `docs/upstream-drafts/a.md`) | w | r |\n"
+        ok = self.base(**{"docs/upstream.md": row, "docs/upstream-drafts/a.md": "# a\n", "docs/upstream-drafts/README.md": "a.md\n"})
+        self.assertEqual(self.run_check(ok), [])
+        del ok["docs/upstream-drafts/a.md"]
+        f = self.run_check(ok)
+        self.assertTrue(any("docs/upstream-drafts/a.md" in m and "does not exist" in m for m in f))
+
+    def test_register_row_with_two_drafts_checks_both(self):
+        row = "| gap | x; not yet reported (drafts: `docs/upstream-drafts/a.md`, `docs/upstream-drafts/b.md`) | w | r |\n"
+        files = self.base(**{"docs/upstream.md": row, "docs/upstream-drafts/a.md": "# a\n", "docs/upstream-drafts/README.md": "a.md\n"})
+        f = self.run_check(files)
+        self.assertTrue(any("b.md" in m and "does not exist" in m for m in f))
+
+    def test_register_row_still_waiting_for_its_draft_fails(self):
+        row = "| gap | x; not yet reported (draft to be written by [#68](https://github.com/sussurrante/whisper/issues/68)) | w | r |\n"
+        f = self.run_check(self.base(**{"docs/upstream.md": row}))
+        self.assertTrue(any("draft to be written" in m for m in f))
+
+    def test_draft_missing_from_the_drafts_index_fails(self):
+        files = self.base(**{"docs/upstream-drafts/a.md": "# a\n", "docs/upstream-drafts/README.md": "# index\n"})
+        f = self.run_check(files)
+        self.assertTrue(any("a.md" in m and "README" in m for m in f))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,8 @@ Standard library only. Exits non-zero and prints every failure. What it checks:
 - a relative link in the root README, CONTRIBUTING.md and docs/*.md resolves;
 - no comparison wording the project cannot back (#22 Q12) and no cross-language identity claim;
 - a mention of Package overhead links bench/README.md, where its published figure will be;
-- the per-model RSS and KV-cache tables in docs/operations.md equal docs/measurements/37's (the figures are quoted, never retyped).
+- the per-model RSS and KV-cache tables in docs/operations.md equal docs/measurements/37's (the figures are quoted, never retyped);
+- every `docs/upstream-drafts/...` path a row of docs/upstream.md names exists, no row still says a draft is to be written, and every draft file is listed in docs/upstream-drafts/README.md (#68).
 """
 import pathlib
 import re
@@ -99,6 +100,20 @@ def check_docs(root):
                 for col, value in cells.items():
                     if col in ref[model] and value != ref[model][col]:
                         failures.append(f"docs/operations.md: {model} {col} is {value}, docs/measurements/37 says {ref[model][col]}")
+    # The upstream gap register points at drafts that exist; the drafts index lists every draft.
+    register = read("docs/upstream.md")
+    if register is not None:
+        if "draft to be written" in register:
+            failures.append("docs/upstream.md: a row still says 'draft to be written' (write the draft and point the row at it)")
+        for path in sorted(set(re.findall(r"`(docs/upstream-drafts/[^`\s]+\.md)`", register))):
+            if not (root / path).exists():
+                failures.append(f"docs/upstream.md: draft {path} does not exist")
+    index = read("docs/upstream-drafts/README.md")
+    drafts_dir = root / "docs" / "upstream-drafts"
+    if drafts_dir.is_dir():
+        for draft in sorted(drafts_dir.glob("*.md")):
+            if draft.name != "README.md" and (index is None or draft.name not in index):
+                failures.append(f"docs/upstream-drafts/README.md: does not list {draft.name}")
     # The Laravel README's list of measured resident sizes: `model` N MiB.
     lara = read("laravel/README.md")
     if lara is not None and ref_rss:
