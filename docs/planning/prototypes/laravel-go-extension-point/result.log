@@ -1,0 +1,13 @@
+--- PASS: TestPackageRegistersNamedProviderSelectedByEnv (0.01s)
+--- PASS: TestEnvNameIsLowercasedAndUnknownNameFailsAtRun (0.01s)
+--- PASS: TestTranscriptionOnlyTypeIsNotATextProvider (0.02s)
+--- PASS: TestRegisterServiceNeedsTheAppNotAPackage (0.00s)
+--- PASS: TestCustomServicePerCall (0.01s)
+--- PASS: TestNameNotRegistryKeyIsWhatTheFrameworkUses (0.01s)
+--- PASS: TestTimeoutIsAdvisoryAndCtxIsTheCallers (0.92s)
+--- PASS: TestFailoverEligibility (0.11s)
+--- PASS: TestURLAudioIsNotResolved (0.00s)
+--- PASS: TestResponseHasNoLanguageField (0.00s)
+--- PASS: TestOptionsServicesCanRegisterService (0.00s)
+PASS
+ok  	example.invalid/laravel-go-extension-point	1.166s
