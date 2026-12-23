@@ -74,7 +74,7 @@ Not in v1; it follows the Rust crate and does not block the release ([ADR 0012](
 
 ## Laravel Rust and Laravel Go providers
 
-Each is a separate package, versioned `0.x` on its own until its framework is 1.0 or documents its extension point. Floors follow the framework; CI runs the lowest and the latest supported framework release, and only a tested version is Supported ([ADR 0012](adr/0012-rust-go-and-laravel-rust-go-providers.md)). Both lose the language and the detected language, as the framework's transcription response has no field for them ([upstream gap register](upstream.md)).
+Each is a separate package, versioned `0.x` on its own until its framework is 1.0 or documents its extension point. Floors follow the framework; CI runs the lowest and the latest supported framework release, and only a tested version is Supported ([ADR 0012](adr/0012-rust-go-and-laravel-rust-go-providers.md)). Both are expected to lose the language and the detected language, as the framework's transcription response has no field for them (the Rust one is to be confirmed by the spike; [upstream gap register](upstream.md)).
 
 | Component | Constraint | Tier |
 |---|---|---|

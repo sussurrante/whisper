@@ -1,6 +1,6 @@
 # Polyglot Whisper SDK
 
-An open-source SDK for local Whisper speech-to-text in PHP, Rust and Go, held to one shared behavioural specification, plus a transcription provider for each Laravel AI SDK (`laravel/ai`, `laravel-rust`, `go.laravel.com/ai`).
+An open-source SDK for local Whisper speech-to-text in PHP, Rust and Go, held to one shared behavioural specification, plus a transcription provider for each Laravel AI SDK (`laravel/ai`, `laravel-rust`, `go.laravel.com/ai`; the framework's own AI package).
 
 ## Language
 
@@ -53,7 +53,7 @@ whisper.cpp, the native inference library that runs Whisper models. Only one eng
 _Avoid_: backend (reserved for compute backends such as CPU or Metal), runtime
 
 **Upstream gap**:
-A shortcoming in a project we depend on (the engine, `laravel/ai`) that we report upstream and, until it is fixed there, work around on our side; each one is listed in the upstream gap register with its workaround and the condition for removing it.
+A shortcoming in a project we depend on (the engine, `laravel/ai`, `laravel-rust`, `go.laravel.com/ai`) that we report upstream and, until it is fixed there, work around on our side; each one is listed in the upstream gap register with its workaround and the condition for removing it.
 _Avoid_: upstream bug (alone), patch, hack
 
 **Native core**:

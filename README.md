@@ -14,7 +14,7 @@ Local Whisper speech-to-text for PHP, Rust and Go, held to one shared behavioura
 | What is supported, by environment | [`docs/support-matrix.md`](docs/support-matrix.md) |
 | Known shortcomings upstream, and our workarounds | [`docs/upstream.md`](docs/upstream.md) |
 | To contribute | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
-| **Rust or Go** | Not in v1; planned. This repository's `rust/` and `go/` are placeholders until their tickets ([#57](https://github.com/sussurrante/whisper/issues/57)) |
+| **Rust or Go** | Not in v1; planned. This repository's `rust/` and `go/` are placeholders until their tickets (milestone [#57](https://github.com/sussurrante/whisper/issues/57)) |
 | **Laravel Rust or Laravel Go** | Not in v1; planned: a separate provider package for each framework ([ADR 0012](docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)) |
 
 - [Planning map](https://github.com/sussurrante/whisper/issues?q=label%3Awayfinder%3Amap): open questions and decisions made so far, as GitHub issues.

@@ -10,8 +10,8 @@ Each provider is a **separate package**: its own crate or module in its own dire
 
 Two framework limits are already known and recorded in the [upstream gap register](../upstream.md):
 
-- **Registration by name.** The documented Go API takes only a text provider in `Options.AIProviders` and `Registrar.AIProvider`, and the Rust crate has no transcription provider trait that the research found. If a framework cannot register a transcription provider by name, the provider ships a per-call helper (Go: `ai.CustomService`) instead, and a report is drafted for the maintainer to post. The spikes ([#64](https://github.com/sussurrante/whisper/issues/64) for Rust, [#65](https://github.com/sussurrante/whisper/issues/65) for Go) confirm or correct this against the source.
-- **No language in the transcription response.** The framework's transcription response has no language field, so the language and the detected language (and the probability) are lost in the providers, as in the Laravel PHP provider ([#1320](https://github.com/laravel/ai/issues/1320)). A user who needs them uses the language package.
+- **Registration by name.** The documented Go API takes only a text provider in `Options.AIProviders` and `Registrar.AIProvider`, and the research found no transcription provider trait in the Rust crate (from the module index only). If a framework cannot register a transcription provider by name, the provider ships a per-call helper (Go: `ai.CustomService`) instead, and a report is drafted for the maintainer to post. The spikes ([#64](https://github.com/sussurrante/whisper/issues/64) for Rust, [#65](https://github.com/sussurrante/whisper/issues/65) for Go) confirm or correct this against the source.
+- **No language in the transcription response.** The framework's transcription response has no language field (documented for Go; the Rust one is for the spike to confirm), so the language and the detected language (and the probability) are lost in the providers, as in the Laravel PHP provider ([#1320](https://github.com/laravel/ai/issues/1320)). A user who needs them uses the language package.
 
 ## Considered options
 

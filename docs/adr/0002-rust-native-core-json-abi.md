@@ -11,7 +11,7 @@ whisper.cpp's C ABI is unstable: by-value structs grow without a SOVERSION bump.
 - typed callbacks for progress and abort only, plus `user_data`. They fire only on the calling thread;
 - an info call reporting the Native core version, the engine commit, the target and the loaded kernel path.
 
-PHP uses the **FFI adapter** where the runtime allows it, and otherwise the **process adapter**, which runs the core's CLI executable once per transcription. Rust depends on the core's library crate from source, with only whisper.cpp prebuilt and hash-pinned. Go (deferred) will use purego over the same prebuilt library.
+PHP uses the **FFI adapter** where the runtime allows it, and otherwise the **process adapter**, which runs the core's CLI executable once per transcription. Rust depends on the core's library crate from source, with only whisper.cpp prebuilt and hash-pinned. Go (planned, [ADR 0012](0012-rust-go-and-laravel-rust-go-providers.md)) will use purego over the same prebuilt library.
 
 ## Why it's surprising
 

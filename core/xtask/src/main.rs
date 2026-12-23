@@ -179,7 +179,7 @@ enum ConformanceTask {
     Laravel,
     /// The Rust crate's conformance driver (not implemented yet)
     Rust,
-    /// The Go module's conformance driver (deferred)
+    /// The Go module's conformance driver (not implemented yet)
     Go,
 }
 
