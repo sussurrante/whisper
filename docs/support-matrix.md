@@ -79,7 +79,7 @@ Each is a separate package, versioned `0.x` on its own until its framework is 1.
 | Component | Constraint | Tier |
 |---|---|---|
 | Laravel Rust provider (*planned*; a separate crate, name provisional) | `laravel-rust` with its `ai` feature, 0.5.0 or newer; `rust-version` 1.99, edition 2024 | Not built yet. Intended: Supported for the lowest and latest tested `laravel-rust` |
-| Laravel Go provider (*planned*; a separate module, path provisional) | the `go.laravel.com` module (package `ai`), v0.5.0 or newer; `go 1.27` | Not built yet. Intended: Supported for the lowest and latest tested `go.laravel.com` |
+| Laravel Go provider (`laravel-go/`, a separate module, path provisional; nothing released; [#67](https://github.com/sussurrante/whisper/issues/67)) | the `go.laravel.com` module (package `ai`), v0.5.0 or newer; `go 1.27`; registered by name (`AI_TRANSCRIPTION_PROVIDER=whisper`), which also makes the name a text provider that fails every prompt | **Supported only for the tested versions**: `go.laravel.com` v0.5.0 on Go 1.27.0 (lowest) and the latest release on the newest Go, as `laravel-go.yml` runs them. CI result: pending (to be recorded). Other `go.laravel.com` versions: Unverified |
 
 Registration by name: not possible natively in `laravel-rust` 0.5.0 (confirmed from its source, [#64](https://github.com/sussurrante/whisper/issues/64); a loopback OpenAI-compatible entry is the one by-name route), where the provider ships a per-call helper; possible in `go.laravel.com` v0.5.0 from a package through a provider type that also implements `ai.TextProvider` ([#65](https://github.com/sussurrante/whisper/issues/65)).
 
