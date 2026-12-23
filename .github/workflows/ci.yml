@@ -260,17 +260,20 @@ jobs:
       # ffmpeg is installed above, so the external-decoder cases run.
       - if: steps.goldens.outputs.present == 'true'
         run: cargo xtask conformance rust
-      # #62: the Go module (go/): its conformance driver through the module's public API (the FFI
-      # adapter, purego, no cgo), judged against the same goldens, then the module's own tests and
-      # checks (the native ones load the cdylib `conformance go` just built). Linux x86-64 only for now;
-      # the other targets and the Go floor leg are #63. `go 1.26` in go.mod is the floor: this leg
-      # builds with 1.26, so a newer language feature or standard-library call fails here.
-      - if: matrix.target == 'linux-x86_64-v3' && steps.goldens.outputs.present == 'true'
+      # #62, #63: the Go module (go/): its conformance driver through the module's public API (the FFI
+      # adapter, purego, no cgo; model management against the fake mirror, all three optional surfaces),
+      # judged against the same goldens, then the module's own tests and checks (the native ones load
+      # the cdylib `conformance go` just built; the PHP interop ones use the PHP set up above). On every
+      # target. `go 1.26` in go.mod is the floor and this leg builds with it, so a newer language
+      # feature or standard-library call fails here; `-race` needs cgo, so it is a separate run.
+      - if: steps.goldens.outputs.present == 'true'
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26'
           cache: false
-      - if: matrix.target == 'linux-x86_64-v3' && steps.goldens.outputs.present == 'true'
+      - if: steps.goldens.outputs.present == 'true'
+        env:
+          SUSSURRANTE_WHISPER_REQUIRE_PHP: '1'
         run: |
           go version
           cargo xtask conformance go
@@ -280,7 +283,21 @@ jobs:
           GOOS=windows go build ./...
           GOOS=darwin GOARCH=arm64 go build ./...
           CGO_ENABLED=0 go test -count=1 ./...
-          go test -race -count=1 .
+          go test -race -count=1 ./...
+      # The newest Go as well (Linux x86-64): vet and the tests, against the cdylib built above.
+      - if: matrix.target == 'linux-x86_64-v3' && steps.goldens.outputs.present == 'true'
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - if: matrix.target == 'linux-x86_64-v3' && steps.goldens.outputs.present == 'true'
+        env:
+          SUSSURRANTE_WHISPER_REQUIRE_PHP: '1'
+        run: |
+          go version
+          cd go
+          go vet ./...
+          CGO_ENABLED=0 go test -count=1 ./...
       - if: steps.goldens.outputs.present != 'true'
         run: cargo xtask conformance core --bless
       - if: steps.goldens.outputs.present != 'true'

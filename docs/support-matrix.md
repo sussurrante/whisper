@@ -68,7 +68,7 @@ Two static copies of libomp in one process abort with `OMP: Error #15`; the work
 
 | Component | Constraint | Tier |
 |---|---|---|
-| `github.com/sussurrante/whisper-go` (*first slice, nothing released*: core install, model by path, file and buffer transcription, [#62](https://github.com/sussurrante/whisper/issues/62); the rest is [#63](https://github.com/sussurrante/whisper/issues/63)) | `go 1.26`, purego (beta, pinned), on the three targets | Not yet. Checked on Linux x86-64 only so far (the base conformance cases). Intended: Supported (CI on all three targets, plus the Go floor leg) |
+| `github.com/sussurrante/whisper-go` (*complete for spec 1.0, nothing released*: core install, models and the registry, the full error surface, file, buffer and samples input, abort through the context, the `whispertest` fake, the CLI; [#62](https://github.com/sussurrante/whisper/issues/62), [#63](https://github.com/sussurrante/whisper/issues/63)) | `go 1.26` (the floor; CI builds and tests with it), purego (beta, pinned), on the three targets | Supported once CI has shown it on all three targets and the Go floor leg on `main`: conformance (all three optional surfaces), `go vet` and the race tests run there on every push. Today shown on Linux x86-64 locally; the Linux arm64 and macOS arm64 legs are in CI and unproven until they have run green |
 
 Not in v1; it follows the Rust crate and does not block the release ([ADR 0012](adr/0012-rust-go-and-laravel-rust-go-providers.md)).
 
