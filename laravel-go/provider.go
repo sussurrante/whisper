@@ -19,9 +19,12 @@ import (
 // ("whisper"), and the key of its provider options.
 const Name = "whisper"
 
-// DefaultFrameworkTimeout is the request timeout go.laravel.com passes when the call set none. The
+// Version is this module's own version, 0.x until go.laravel.com is 1.0 or documents its extension point.
+const Version = "0.0.0"
+
+// frameworkDefaultTimeout is the request timeout go.laravel.com passes when the call set none. The
 // request cannot tell it from an explicit .Timeout(120*time.Second), so it counts as unset.
-const DefaultFrameworkTimeout = 120 * time.Second
+const frameworkDefaultTimeout = 120 * time.Second
 
 // Option configures New.
 type Option func(*Provider)
@@ -33,18 +36,20 @@ func WithWhisper(w *whisper.Whisper) Option { return func(p *Provider) { p.whisp
 
 // Provider is Whisper as a go.laravel.com transcription provider. It is also a laravel.Package, so
 // Options.Packages takes it as it is, and an ai.TextProvider whose methods only fail (see ErrNoText).
-// It is safe for concurrent use; models stay loaded between calls, one transcription at a time per model.
+// It is safe for concurrent calls; models stay loaded between calls, one transcription at a time per model (a waiting call honours its own ctx).
 type Provider struct {
 	whisper *whisper.Whisper
 	load    func(model string) (whisper.Transcriber, error)
 
 	mu     sync.Mutex
+	closed bool
 	models map[string]*slot
 }
 
+// slot is one model: a one-token semaphore, so that a caller waiting for a load honours its own ctx.
 type slot struct {
-	mu sync.Mutex
-	t  whisper.Transcriber
+	sem chan struct{}
+	t   whisper.Transcriber
 }
 
 var (
@@ -76,10 +81,12 @@ func (p *Provider) Register(app *laravel.Registrar) error {
 	return nil
 }
 
-// Close frees the loaded models.
+// Close frees the loaded models; call it when no transcription is running. A call after it fails with
+// invalid_options.
 func (p *Provider) Close() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.closed = true
 	var first error
 	for k, s := range p.models {
 		if c, ok := s.t.(io.Closer); ok {
@@ -99,16 +106,24 @@ func (p *Provider) DefaultTranscriptionModel() string {
 	return p.whisper.DefaultModel()
 }
 
-func (p *Provider) transcriber(model string) (whisper.Transcriber, error) {
+func (p *Provider) transcriber(ctx context.Context, model string) (whisper.Transcriber, error) {
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return nil, whisper.NewError(whisper.InvalidOptions, "the whisper provider is closed")
+	}
 	s := p.models[model]
 	if s == nil {
-		s = &slot{}
+		s = &slot{sem: make(chan struct{}, 1)}
 		p.models[model] = s
 	}
 	p.mu.Unlock()
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	select {
+	case s.sem <- struct{}{}:
+	case <-ctx.Done():
+		return nil, whisper.ContextError(ctx.Err())
+	}
+	defer func() { <-s.sem }()
 	if s.t == nil {
 		t, err := p.load(model)
 		if err != nil {
@@ -124,7 +139,7 @@ func (p *Provider) Transcribe(ctx context.Context, req ai.TranscriptionRequest) 
 	if req.Diarize {
 		// ADR 0009: the one usage error that fails over, so that a provider that diarizes can follow.
 		e := whisper.NewError(whisper.InvalidOptions, "Whisper does not diarize: remove Diarize, or list a provider that does after it for failover")
-		return nil, failover(e, e.Error())
+		return nil, failover(e)
 	}
 	opts, err := options(req)
 	if err != nil {
@@ -141,7 +156,7 @@ func (p *Provider) Transcribe(ctx context.Context, req ai.TranscriptionRequest) 
 		callCtx, cancel = context.WithTimeout(ctx, d)
 		defer cancel()
 	}
-	t, err := p.transcriber(req.Model)
+	t, err := p.transcriber(callCtx, req.Model)
 	if err != nil {
 		return nil, mapError(ctx, err)
 	}
@@ -155,7 +170,7 @@ func (p *Provider) Transcribe(ctx context.Context, req ai.TranscriptionRequest) 
 // effectiveTimeout: 0 and below is no limit, the framework's 120 s default counts as unset (no limit
 // from here; the language package's own default timeout, if configured, still applies).
 func effectiveTimeout(d time.Duration) time.Duration {
-	if d == DefaultFrameworkTimeout || d < 0 {
+	if d == frameworkDefaultTimeout || d < 0 {
 		return 0
 	}
 	return d

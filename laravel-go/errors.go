@@ -1,6 +1,7 @@
 package laravelwhisper
 
 import (
+	"context"
 	"errors"
 	"iter"
 
@@ -21,8 +22,6 @@ func FailsOver(c whisper.Category) bool {
 	switch c {
 	case whisper.AudioUnsupported, whisper.Timeout, whisper.CoreCrashed, whisper.InferenceFailed, whisper.Internal:
 		return true
-	case whisper.Aborted:
-		return false
 	}
 	switch c.Group() {
 	case whisper.GroupNativeCore, whisper.GroupModel:
@@ -34,25 +33,25 @@ func FailsOver(c whisper.Category) bool {
 // failover wraps err so that the framework's chain moves on to the next provider: the framework knows
 // only its own error types (ProviderError with Retryable is the one a custom error can use), and the
 // original stays reachable with errors.As and errors.Is.
-func failover(err error, message string) error {
+func failover(err error) error {
 	var we *whisper.Error
 	code := ""
 	if errors.As(err, &we) {
 		code = string(we.Category)
 	}
-	return &ai.ProviderError{Provider: Name, Code: code, Message: message, Retryable: true, Err: err}
+	return &ai.ProviderError{Provider: Name, Code: code, Message: err.Error(), Retryable: true, Err: err}
 }
 
 // mapError turns an error of the language package into what the framework should see. caller is the
 // context the framework passed in: when it has ended, the caller stopped the call (its own deadline
 // or cancellation), nothing is wrapped and no other provider is tried.
-func mapError(caller interface{ Err() error }, err error) error {
+func mapError(caller context.Context, err error) error {
 	if err == nil || caller.Err() != nil {
 		return err
 	}
 	var we *whisper.Error
 	if errors.As(err, &we) && FailsOver(we.Category) {
-		return failover(err, we.Error())
+		return failover(err)
 	}
 	return err
 }

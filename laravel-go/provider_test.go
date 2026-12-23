@@ -366,3 +366,34 @@ func TestAitestInterceptsWhisperByName(t *testing.T) {
 		t.Error("the provider ran under the fake")
 	}
 }
+
+// A call waiting for a model that is loading honours its own context, and a closed provider refuses calls.
+func TestWaitingForALoadHonoursTheContextAndClosedRefuses(t *testing.T) {
+	release := make(chan struct{})
+	p := laravelwhisper.New(laravelwhisper.WithLoader(func(string) (whisper.Transcriber, error) {
+		<-release
+		return whispertest.New(transcript("x")), nil
+	}))
+	c := app(t, nil, p)
+	first := make(chan error, 1)
+	go func() {
+		_, err := ai.Transcribe(wav()).Provider(ai.Provider("whisper")).Run(c.Context())
+		first <- err
+	}()
+	time.Sleep(50 * time.Millisecond)
+	ctx, cancel := context.WithTimeout(c.Context(), 30*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := ai.Transcribe(wav()).Provider(ai.Provider("whisper")).Run(ctx)
+	if !errors.Is(err, whisper.Timeout) || time.Since(start) > 2*time.Second {
+		t.Fatalf("waiting call: err=%v after %v", err, time.Since(start))
+	}
+	close(release)
+	if err := <-first; err != nil {
+		t.Fatalf("first call: %v", err)
+	}
+	_ = p.Close()
+	if _, err := ai.Transcribe(wav()).Provider(ai.Provider("whisper")).Run(c.Context()); !errors.Is(err, whisper.InvalidOptions) {
+		t.Fatalf("after Close: %v", err)
+	}
+}
