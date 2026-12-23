@@ -5,6 +5,8 @@
     "ffi"
   ],
   "surfaces": [
+    "samples",
+    "abort",
     "core_install"
   ]
 }

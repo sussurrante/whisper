@@ -402,8 +402,10 @@ pub fn php(core_dir: Option<PathBuf>, adapter: &str) -> Result<(), String> {
 /// (a Go module has no production override of its pin: the driver names it through
 /// `SUSSURRANTE_WHISPER_TEST_PIN`, which is honoured only for a file under the temp directory, so the
 /// pin is copied there), and the core-install cases install from the mirror into their own cache root.
-/// Slice limits: no model management yet (#63), so the `models` cases are `environment` skips, and the
-/// manifest declares only the `core_install` surface, so the samples and abort cases are `not_applicable`.
+/// The driver downloads each model it transcribes with from the mirror into a shared cache root and loads
+/// it by its ID (the module's own resolution), runs the `models` cases against the mirror in a cache root
+/// each, and declares all three optional surfaces (#63). Its abort cases run with a context that has
+/// ended, which the module reports before any native call; the hook is the module's own test.
 pub fn go() -> Result<(), String> {
     let root = crate::root::find_root()?;
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
