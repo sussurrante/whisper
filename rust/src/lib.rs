@@ -22,9 +22,9 @@
 //!
 //! # What is here yet
 //!
-//! The first slice (#59): file and buffer input, a model given by path, per-call options. Model
-//! IDs, the cache and downloads, the error groups (#60), and the samples input, the abort hook and
-//! the `Transcriber` seam (#61) follow.
+//! File and buffer input, models by ID or by path, the model cache, downloads (the `download`
+//! feature, on by default), verification and the error groups. The samples input, the abort hook
+//! and the `Transcriber` seam (#61) follow.
 mod audio;
 mod cache;
 #[cfg(feature = "download")]

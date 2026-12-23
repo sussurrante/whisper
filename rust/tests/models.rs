@@ -39,17 +39,15 @@ fn the_embedded_registry_is_the_specifications() {
 }
 
 #[test]
-fn a_registry_model_resolves_to_its_content_pinned_path() {
+fn path_names_the_cached_file_only_when_it_is_there() {
     let root = scratch("path");
-    let (_, sha) = entry("base");
+    let (size, sha) = entry("base");
     let models = whisper(&root).models();
-    assert_eq!(
-        models.path("base").unwrap(),
-        root.join("models/base").join(format!("{sha}.bin"))
-    );
     assert_eq!(models.cache_root().unwrap(), root);
-    let e = models.path("nope").unwrap_err();
-    assert_eq!(e.category(), ErrorCategory::UnknownModel);
+    assert_eq!(models.path("base"), None);
+    assert_eq!(models.path("nope"), None);
+    let file = sparse(&root, "base", &format!("{sha}.bin"), size);
+    assert_eq!(models.path("base"), Some(file));
 }
 
 #[test]

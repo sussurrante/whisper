@@ -100,9 +100,17 @@ impl Models {
         cache::resolve_root(self.config.cache_root.as_deref())
     }
 
-    /// The cached file of a registry model. It exists only once verified, so its presence is the
-    /// check; this does not look. An ID the registry does not list is `unknown_model`.
-    pub fn path(&self, id: &str) -> Result<PathBuf, Error> {
+    /// The cached file of a registry model, if it is there: a regular file of the registry's size,
+    /// which exists under its content-pinned name only once verified. `None` for a model that is
+    /// missing, an ID the registry does not list, or a cache root that cannot be worked out.
+    pub fn path(&self, id: &str) -> Option<PathBuf> {
+        let entry = registry::find(id)?;
+        let path = self.pinned_path(id).ok()?;
+        present_size(&path, entry).map(|_| path)
+    }
+
+    /// Where a registry model's file is, or would be.
+    pub(crate) fn pinned_path(&self, id: &str) -> Result<PathBuf, Error> {
         let entry = require(id)?;
         Ok(cache::model_dir(&self.cache_root()?, id).join(format!("{}.bin", entry.sha256)))
     }
@@ -169,7 +177,7 @@ impl Models {
         let entry = require(id)?;
         let root = self.cache_root()?;
         let lock = cache::lock(&root, id, &entry.sha256, false, true, &mut || {})?;
-        let path = self.path(id)?;
+        let path = self.pinned_path(id)?;
         if matches!(lock, Locked::NoDir) || !cache::is_regular(&path) {
             return Err(Error::new(
                 ErrorCategory::ModelMissing,

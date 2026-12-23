@@ -114,7 +114,7 @@ impl Whisper {
             ));
         }
         let models = self.models();
-        let path = models.path(reference)?;
+        let path = models.pinned_path(reference)?;
         if !cache::is_regular(&path) {
             return Err(Error::new(
                 ErrorCategory::ModelMissing,
