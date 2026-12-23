@@ -204,10 +204,16 @@ api_with_token() {
     curl -sS --config - "$2"
 }
 
-# can_push TOKEN REPO — prints True/False: does the token have push rights?
+# can_push TOKEN REPO — prints True/False: can this token really push to the repo?
+# GET /repos/<repo> is not usable for this: its `permissions` field reports the token owner's role
+# on the repo, not what a fine-grained token is allowed to do. The git receive-pack advertisement
+# answers 200 only when the token itself may push (403 otherwise). The token goes to curl on stdin
+# (`-K -`), never on a command line.
 can_push() {
-  api_with_token "$1" "https://api.github.com/repos/$2" |
-    python3 -c 'import json,sys; d=json.load(sys.stdin); print(d.get("permissions",{}).get("push", False))' 2>/dev/null || echo False
+  local code
+  code=$(printf 'header = "Authorization: Basic %s"\n' "$(printf 'x-access-token:%s' "$1" | base64 -w0)" |
+    curl -s -o /dev/null -w '%{http_code}' -K - "https://github.com/$2.git/info/refs?service=git-receive-pack" 2>/dev/null) || true
+  [[ "$code" == 200 ]] && echo True || echo False
 }
 
 secret_is_set() {
