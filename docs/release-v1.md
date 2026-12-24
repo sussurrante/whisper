@@ -107,6 +107,16 @@ These were open in the Resolution comments; they no longer block anything, and n
 | The real `publish` job and the "tag is on `main`" check have never run | #40 open | The first real tag is their first run: watch the Actions run, keep the reviewer approval for last. |
 | Three known flaky tests (fake-ffmpeg race, #37 thread sample, PHP `.part`) | #40 open | Re-run only the failed job; a hardening task. |
 
+### Decided (2026-12-24, by the maintainer)
+
+- **The release report (gap 1):** the interim route. The maintainer uploads each target's conformance output from the release run to `core-v1.0.0` as text files, and the notes say it is not machine-readable.
+- **#48/#49 (benchmark figures on arm64 and macOS), #51 (upstream reports), #52 (Herd):** v1 is released without them; none changes a byte of the core. The notes say so.
+- **Tags and Packagist:** the maintainer runs steps 6 and 9 to 11; agents prepare the commands and do not tag (hard rule 6).
+
+Notes for the `core-v1.0.0` Release:
+
+> Spec 1.0 and the first Native core. Targets: Linux x86-64, Linux arm64, macOS arm64. Conformance output per target is attached as text; it is not a machine-readable report. Not done in this release: benchmark figures for Linux arm64 and macOS arm64, the Laravel Herd check (the support matrix says Unverified), and the upstream reports, which do not change the core.
+
 ## 4. The sequence
 
 Every command is from [`releasing.md`](releasing.md) or `cargo xtask`. Boxes are yours to tick.
