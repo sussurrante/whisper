@@ -76,9 +76,27 @@ func TestTheTestPinIsHonouredOnlyUnderTheTempDirectory(t *testing.T) {
 	}
 }
 
-func TestADevelopmentCheckoutHasNoPin(t *testing.T) {
+func TestTheCommittedPinIsARelease(t *testing.T) {
 	t.Setenv(pinEnv, "")
-	if _, err := loadPin(); err == nil || !strings.Contains(err.Error(), "pin file") {
-		t.Errorf("the embedded resources hold no core-pin.json before a release: %v", err)
+	p, err := loadPin()
+	if err != nil {
+		t.Fatal(err)
 	}
+	if p.tag != "core-v"+p.coreVersion {
+		t.Errorf("%s pins %s", p.tag, p.coreVersion)
+	}
+	for _, id := range []string{"linux-x86_64-v3", "linux-arm64-v8.2", "macos-arm64"} {
+		if _, err := p.forTarget(id); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// unusablePin names a test pin that is no pin, so that a test sees the core as unpinned.
+func unusablePin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "core-pin.json")
+	if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(pinEnv, path)
 }

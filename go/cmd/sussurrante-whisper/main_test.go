@@ -20,8 +20,12 @@ func TestUsageAndUnknownCommands(t *testing.T) {
 	}
 }
 
-func TestStatusOfADevelopmentCheckoutSaysItHasNoPin(t *testing.T) {
-	t.Setenv("SUSSURRANTE_WHISPER_TEST_PIN", "")
+func TestStatusWithoutAUsablePinSaysSo(t *testing.T) {
+	pin := filepath.Join(t.TempDir(), "core-pin.json")
+	if err := os.WriteFile(pin, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SUSSURRANTE_WHISPER_TEST_PIN", pin)
 	var out, errOut bytes.Buffer
 	code := run(context.Background(), []string{"status", "--cache-root", t.TempDir()}, &out, &errOut)
 	if code != 1 || !strings.Contains(out.String(), "unpinned") || !strings.Contains(out.String(), "pin file") {
@@ -94,7 +98,7 @@ func TestDoctorReportsEveryPieceAndFailsWhereTheCoreIsNotUsable(t *testing.T) {
 		}
 	}
 	if code != 1 {
-		t.Errorf("exit %d for a checkout with no pin", code)
+		t.Errorf("exit %d with no installed core", code)
 	}
 }
 

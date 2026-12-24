@@ -31,7 +31,7 @@ Each archive, `core-pin.json` and `SHA256SUMS` get a build-provenance attestatio
 
 ## Committing the pin file
 
-The PHP SDK reads its pin from `php/resources/core-pin.json` (the SDK has no production override: the tests and the conformance driver replace it in process, and a test's subprocess may name a file under the temp directory). There is no committed copy before the first release: a development checkout has none, and the SDK says so (`internal`, naming the file) instead of installing anything. At the first real release (and at every core bump), after the `release` workflow has published and its checks have passed:
+The PHP SDK reads its pin from `php/resources/core-pin.json` (the SDK has no production override: the tests and the conformance driver replace it in process, and a test's subprocess may name a file under the temp directory). A checkout without the file makes the SDK say so (`internal`, naming the file) instead of installing anything. At the first real release (and at every core bump), after the `release` workflow has published and its checks have passed:
 
 1. Download `core-pin.json` from the Release (or the workflow's artefact) and `gh attestation verify` it the way the release notes say (`--source-ref refs/tags/core-v<version>`). A pin of a dry run names a `-dryrun` tag and the SDK refuses it.
 2. Copy it, untouched, to `php/resources/core-pin.json` and `go/resources/core-pin.json` (the Go module embeds it; `go/resources/README.md` only keeps the directory embeddable) in a branch and commit it. The pin file lists three targets; the SDKs pin them all.

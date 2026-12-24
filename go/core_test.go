@@ -291,7 +291,7 @@ func TestStatusNamesWhatIsWrongWithoutSideEffects(t *testing.T) {
 	if st := w.Core().Status(); st.State != CoreCorrupt {
 		t.Errorf("a symlink is never trusted: %+v", st)
 	}
-	t.Setenv(pinEnv, "")
+	unusablePin(t)
 	if st := w.Core().Status(); st.State != CoreUnpinned {
 		t.Errorf("%+v", st)
 	}
