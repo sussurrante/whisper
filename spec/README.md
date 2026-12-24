@@ -1,6 +1,6 @@
 # spec/
 
-The Specification: prose, JSON Schemas, `registry.json`, conformance cases, fixtures and goldens ([ADR 0008](../docs/adr/0008-declarative-conformance-shared-comparator.md)). Filling in as the specification tickets land (#30 onwards).
+The Specification: prose, JSON Schemas, `registry.json`, conformance cases, fixtures and goldens ([ADR 0008](../docs/adr/0008-declarative-conformance-shared-comparator.md)). **1.0, frozen**: a fix to the prose, schemas or cases is a patch; new cases, options and Diagnostics keys are a minor; changing or removing one is a major.
 
 - [`wire-format.md`](wire-format.md): options, Transcript, Diagnostics, envelope and error categories.
 - [`conformance.md`](conformance.md): case, manifest and driver output formats.
