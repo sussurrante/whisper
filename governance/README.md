@@ -1,4 +1,4 @@
-# Governance drafts (#50)
+# Governance drafts (#50, #69)
 
 Everything here is staged in the monorepo; nothing has been created or changed on GitHub. Check it with `python3 -I governance/check.py` (needs PyYAML); CI runs that plus actionlint and the docs check (`python3 -I governance/docs_check.py`, its tests `python3 governance/test_docs_check.py`: package READMEs carry no relative links, links resolve, operations figures equal the committed measurements, #49) (`.github/workflows/governance.yml`).
 
@@ -8,6 +8,9 @@ Everything here is staged in the monorepo; nothing has been created or changed o
 | `split-repos/.github/workflows/close-prs.yml` | source of truth for the split repos' auto-close | already copied to `php/.github/workflows/` and `laravel/.github/workflows/`, so the split carries it (see below) |
 | `../.github/workflows/split.yml` | stays in the monorepo | subtree split to the split repos; no-op until set up |
 | `rulesets/release-tags.json` | the repo's tag ruleset (Settings, Rules, Rulesets, New tag ruleset, Import) | only the maintainer creates `core-v*`, `php-v*`, `laravel-v*` and `go/v*` tags (#40); `check.py` also asserts that only `release.yml`'s `publish` job can write |
+| `split-repos/split-packages.yml` | `.github/workflows/split-packages.yml`, **once the repos exist** | the same split for `go/`, `laravel-go/` and `laravel-rust/` (#69); staged, not live (see "New packages") |
+| `../.github/scripts/split-package.sh` | stays in the monorepo | the commit each new split repo gets (left-out directories, dropped `replace` and `path` lines); `governance/test_split_package.py` tests it |
+| `split-packages-wizard.sh` | run by the maintainer | the new repos, the token's reach, the first split and its content, the auto-close, crates.io |
 | `../.github/dependabot.yml` | stays in the monorepo | monthly, grouped; Symphonia and rubato get their own PRs; uses only existing labels (`core`, `php`, `laravel`) |
 
 The org's default issue forms apply to a repo only if it has no `ISSUE_TEMPLATE/` of its own. The monorepo has none, so it picks these up once `sussurrante/.github` is public.
@@ -31,3 +34,21 @@ The org's default issue forms apply to a repo only if it has no `ISSUE_TEMPLATE/
 ## Why the workflow is copied into `php/` and `laravel/`
 
 The split repos mirror `php/` and `laravel/` exactly, and the split push is not forced. A workflow committed only on a split repo would make the next push non-fast-forward. So the workflow lives in the subtrees and the split ships it. `check.py` fails if a copy drifts from `split-repos/`.
+
+## New packages: Go, Laravel Go and Laravel Rust (#69)
+
+Drafted, nothing created. The names, the Trusted Publishing setup, the prerequisites and the ordered release checklist are in [`docs/release-packages.md`](../docs/release-packages.md); this section is the governance side.
+
+- **Why the file is staged and not in `.github/workflows/`.** `SPLIT_PUSH_TOKEN` is set and reaches `whisper-php` and `whisper-laravel` only. A live matrix entry for a repo that does not exist would fail the run (the guard's `exit 1`, on purpose) on every `go/**` push. `check.py` checks the staged file with the invariants of `split.yml` and keeps a live copy identical.
+- **The split is not a plain `git subtree split`.** `.github/scripts/split-package.sh` leaves `conformance-driver/` out of the Go split, drops the `replace github.com/sussurrante/whisper-go => ../go` line from `laravel-go/go.mod` and `path = "../rust"` from `laravel-rust/Cargo.toml`. It rewrites each commit from its own tree with its original author, committer, dates and message, so the result depends on history only, a commit that needs no change keeps its subtree-split id, and the push stays a fast-forward (no `--force`). `split-package.sh --release-check <prefix>` says whether a tree can be tagged (a Go pin file, a released `whisper-go` version, a versioned dependency).
+- **`go/resources/core-pin.json` is not copied by the split.** It is committed under `go/resources/` at the release ([`docs/releasing.md`](../docs/releasing.md#committing-the-pin-file)) and the split carries it with every other file.
+- **No split for the Rust language package.** Its crates depend on `core/` by path and crates.io does not read git; `docs/release-packages.md` says why and what the alternative costs.
+- **A repo is called `whisper-<directory>`** (`close-prs.yml` takes the pointer's directory from the name); `check.py` fails otherwise.
+
+Checklist (the maintainer's):
+
+- [ ] Decide the repositories ([`release-packages.md`](../docs/release-packages.md), "Repository names"): `whisper-go` and `whisper-laravel-go` are fixed by the Go module paths; `whisper-laravel-rust` is a suggestion; no `whisper-rust`.
+- [ ] Create them (public, empty, no README) and turn Issues off.
+- [ ] Add them to `SPLIT_PUSH_TOKEN`'s repository access (Contents and Workflows: read and write), still not the monorepo.
+- [ ] Copy `split-repos/split-packages.yml` to `.github/workflows/split-packages.yml` (an ordinary change, `check.py` keeps the two identical), then run `governance/split-packages-wizard.sh`.
+- [ ] Re-check the content of each split repo before the first tag (the wizard does; the Go proxy keeps a version it has fetched).
