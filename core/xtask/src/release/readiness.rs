@@ -785,24 +785,30 @@ fn check_rust(root: &Path) -> Vec<Check> {
     });
 
     // 4. The guard against an accidental publish.
+    // The sys and core crates inherit `publish` from the workspace (`publish.workspace = true`),
+    // so the guard is also the root manifest's line.
+    let says_publish_false = |m: &str| {
+        m.lines()
+            .any(|l| l.trim().replace(' ', "") == "publish=false")
+    };
     let publish_false = manifest
         .as_ref()
-        .map(|m| {
-            m.lines()
-                .any(|l| l.trim().replace(' ', "") == "publish=false")
-        })
-        .unwrap_or(true);
+        .map(|m| says_publish_false(m))
+        .unwrap_or(true)
+        || read(root, "Cargo.toml")
+            .map(|m| says_publish_false(&m))
+            .unwrap_or(false);
     out.push(if publish_false {
         check(
             "rust-crate-publish",
             Status::Pending,
-            "`publish = false` stays on the three crates until the core is released and the build script delivers it; removing it is the maintainer's release step (docs/release-rust.md)",
+            "`publish = false` stays on the three crates until the core is released and the build script delivers it; removing it (rust/Cargo.toml and the workspace's `[workspace.package]`) is the maintainer's release step (docs/release-rust.md)",
         )
     } else {
         check(
             "rust-crate-publish",
             Status::Pass,
-            "rust/Cargo.toml no longer says publish = false",
+            "neither rust/Cargo.toml nor the workspace manifest says publish = false any more",
         )
     });
     out
@@ -1406,6 +1412,23 @@ mod tests {
         assert_eq!(get(&cs, "rust-crate-publish").status, Status::Pass);
         // The names are the maintainer's to claim: the tree cannot show it.
         assert_eq!(get(&cs, "rust-crate-names").status, Status::Pending);
+    }
+
+    #[test]
+    fn publish_stays_pending_while_the_workspace_still_forbids_it_for_the_sys_and_core_crates() {
+        let d = tree();
+        put(
+            d.path(),
+            "Cargo.toml",
+            "[workspace.package]\nversion = \"0.0.0\"\npublish = false\n",
+        );
+        put(
+            d.path(),
+            "rust/Cargo.toml",
+            &rust_manifest("MIT").replace("publish = false\n", ""),
+        );
+        let cs = run_checks(d.path(), "o/r", &Fake::today());
+        assert_eq!(get(&cs, "rust-crate-publish").status, Status::Pending);
     }
 
     #[test]
