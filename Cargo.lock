@@ -1281,7 +1281,7 @@ dependencies = [
 
 [[package]]
 name = "sussurrante-whisper-bench"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "libc",
  "serde",
@@ -1291,14 +1291,14 @@ dependencies = [
 
 [[package]]
 name = "sussurrante-whisper-cdylib"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "sussurrante-whisper-core",
 ]
 
 [[package]]
 name = "sussurrante-whisper-cli"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "jsonschema",
  "libloading",
@@ -1309,7 +1309,7 @@ dependencies = [
 
 [[package]]
 name = "sussurrante-whisper-conformance"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "caseless",
  "jsonschema",
@@ -1323,7 +1323,7 @@ dependencies = [
 
 [[package]]
 name = "sussurrante-whisper-core"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "jsonschema",
  "libc",
@@ -1337,7 +1337,7 @@ dependencies = [
 
 [[package]]
 name = "sussurrante-whisper-reference-driver"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "libc",
  "serde",
@@ -1351,7 +1351,7 @@ dependencies = [
 
 [[package]]
 name = "sussurrante-whisper-rust-driver"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "serde_json",
  "sha2",
@@ -1361,7 +1361,7 @@ dependencies = [
 
 [[package]]
 name = "sussurrante-whisper-sys"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "cc",
  "cmake",
@@ -1855,7 +1855,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "xtask"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "flate2",

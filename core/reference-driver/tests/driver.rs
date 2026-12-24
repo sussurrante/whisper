@@ -112,7 +112,7 @@ fn the_goldens_directory_is_keyed_by_core_version_and_target() {
     let d = scratch();
     let dir = goldens_dir(d.path());
     assert!(
-        dir.ends_with(format!("goldens/0.0.0/{}", TARGET_ID)),
+        dir.ends_with(format!("goldens/1.0.0/{}", TARGET_ID)),
         "{}",
         dir.display()
     );
@@ -127,7 +127,7 @@ fn bless_refuses_a_released_core_versions_goldens() {
     fs::write(
         dir.join("MANIFEST.json"),
         format!(
-            r#"{{"core_version":"0.0.0","engine_commit":"{}","target":"{TARGET_ID}","released":true,"models":{{}},"fixtures":{{}},"goldens":{{"short":"{h}"}}}}"#,
+            r#"{{"core_version":"1.0.0","engine_commit":"{}","target":"{TARGET_ID}","released":true,"models":{{}},"fixtures":{{}},"goldens":{{"short":"{h}"}}}}"#,
             "0".repeat(40)
         ),
     )

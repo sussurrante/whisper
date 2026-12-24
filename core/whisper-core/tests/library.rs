@@ -23,7 +23,7 @@ fn envelope(model: &Model, wav: &Path, options: &str) -> Value {
 #[test]
 fn info_reports_core_version_engine_commit_target_and_kernel_path() {
     let info: Value = serde_json::from_str(&info_json()).unwrap();
-    assert_eq!(info["core_version"], "0.0.0");
+    assert_eq!(info["core_version"], "1.0.0");
     assert_eq!(info["engine_commit"], PINNED_ENGINE_COMMIT);
     let kernels = info["kernel_path"].as_str().unwrap();
     // ggml's own report must show exactly the baseline's kernels, and none above it.
