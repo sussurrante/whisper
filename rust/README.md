@@ -2,7 +2,7 @@
 
 Local Whisper speech-to-text for Rust: the `sussurrante-whisper` crate, the Rust language package of the Sussurrante Whisper SDK ([ADR 0012](https://github.com/sussurrante/whisper/blob/main/docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)). The Native core is compiled into your program (the library adapter), so nothing is installed at run time, nothing leaves the machine and there is no API key. The crate is synchronous, with no async runtime and no framework dependency. Edition 2024, minimum supported Rust version 1.89.
 
-**Status: nothing is released.** The crate is not on crates.io yet, and no core is released for its build script to download ([what is left](https://github.com/sussurrante/whisper/blob/main/docs/release-rust.md)); from a checkout of the repository it builds today. What is here is the whole of specification 1.0 that a Rust package declares: file, buffer and samples input, the abort hook, models by ID or by path with the cache the PHP SDK shares, downloads, typed errors, and a `Transcriber` seam with a fake for your tests.
+**Status: the crate is not on crates.io yet.** Native core 1.0.0 is released and the build script downloads it ([what is left](https://github.com/sussurrante/whisper/blob/main/docs/release-rust.md)); from a checkout of the repository it builds today. What is here is the whole of specification 1.0 that a Rust package declares: file, buffer and samples input, the abort hook, models by ID or by path with the cache the PHP SDK shares, downloads, typed errors, and a `Transcriber` seam with a fake for your tests.
 
 ```rust
 use std::time::Duration;
