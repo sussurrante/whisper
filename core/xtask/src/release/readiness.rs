@@ -808,6 +808,55 @@ fn check_rust(root: &Path) -> Vec<Check> {
     out
 }
 
+/// The read-only split repos of the Go packages and the Laravel Rust provider, and the split that
+/// feeds them (#69, docs/release-packages.md). Counted apart like the Rust crate: ADR 0012 says
+/// none of it blocks v1. The Rust language package has no split repo (it publishes from the
+/// monorepo), so it is not here. The provider's repo name is a suggestion the maintainer may drop.
+fn check_packages(root: &Path, repo: &str, host: &dyn Host) -> Vec<Check> {
+    let owner = repo.split('/').next().unwrap_or(repo);
+    let mut out = Vec::new();
+    let staged = root
+        .join("governance/split-repos/split-packages.yml")
+        .is_file();
+    let script = root.join(".github/scripts/split-package.sh").is_file();
+    let live = root.join(".github/workflows/split-packages.yml").is_file();
+    out.push(if !staged || !script {
+        check(
+            "pkg-split-live",
+            Status::Fail,
+            "governance/split-repos/split-packages.yml or .github/scripts/split-package.sh is missing",
+        )
+    } else if live {
+        check(
+            "pkg-split-live",
+            Status::Pass,
+            ".github/workflows/split-packages.yml is in the tree (governance/check.py keeps it identical to the staged one)",
+        )
+    } else {
+        check(
+            "pkg-split-live",
+            Status::Pending,
+            "the split of go/, laravel-go/ and laravel-rust/ is staged under governance/split-repos/, not live: the maintainer copies it to .github/workflows/ once the repos exist and the token reaches them (governance/README.md, \"New packages\")",
+        )
+    });
+    for (name, what) in [
+        ("whisper-go", "the Go language package's split repo, name fixed by its module path"),
+        ("whisper-laravel-go", "the Laravel Go provider's split repo, name fixed by its module path"),
+        ("whisper-laravel-rust", "the Laravel Rust provider's split repo, a suggested name the maintainer may change or drop"),
+    ] {
+        let id = format!("pkg-repo-{name}");
+        out.push(match host.gh_get(&format!("repos/{owner}/{name}")) {
+            Ok(_) => check(&id, Status::Pass, format!("{owner}/{name} exists ({what})")),
+            Err(e) => gh_status(
+                &id,
+                e,
+                &format!("{owner}/{name} does not exist yet ({what}; maintainer, #69)"),
+            ),
+        });
+    }
+    out
+}
+
 pub fn run_checks(root: &Path, repo: &str, host: &dyn Host) -> Vec<Check> {
     let mut v = vec![
         tags_check("tags-local", "in this clone", host.local_tags()),
@@ -830,15 +879,18 @@ pub fn run_checks(root: &Path, repo: &str, host: &dyn Host) -> Vec<Check> {
     v.extend(check_org_repos(repo, host));
     v.push(check_split_secret(repo, host));
     v.extend(check_rust(root));
+    v.extend(check_packages(root, repo, host));
     v
 }
 
-/// The report, and whether any check failed. The Rust crate's items (`rust-` ids) are counted
-/// apart: Rust does not block v1 (ADR 0012), so a pending one never holds the v1 verdict back.
+/// The report, and whether any check failed. The Rust crate's items (`rust-` ids) and the new
+/// packages' (`pkg-` ids) are counted apart: none of them blocks v1 (ADR 0012), so a pending one
+/// never holds the v1 verdict back.
 pub fn render(cs: &[Check]) -> (String, bool) {
-    let is_rust = |c: &&Check| c.id.starts_with("rust-");
-    let v1: Vec<&Check> = cs.iter().filter(|c| !is_rust(c)).collect();
-    let rust: Vec<&Check> = cs.iter().filter(is_rust).collect();
+    let apart = |c: &&Check| c.id.starts_with("rust-") || c.id.starts_with("pkg-");
+    let v1: Vec<&Check> = cs.iter().filter(|c| !apart(c)).collect();
+    let rust: Vec<&Check> = cs.iter().filter(|c| c.id.starts_with("rust-")).collect();
+    let pkgs: Vec<&Check> = cs.iter().filter(|c| c.id.starts_with("pkg-")).collect();
     let count = |set: &[&Check], s| set.iter().filter(|c| c.status == s).count();
     let mut out = String::new();
     for c in cs {
@@ -862,23 +914,31 @@ pub fn render(cs: &[Check]) -> (String, bool) {
     } else {
         out.push_str("NOT READY: see docs/release-v1.md for what each pending, unknown or failed item needs\n");
     }
-    let rust_failed = count(&rust, Status::Fail);
-    if !rust.is_empty() {
-        let (rp, rw, ru) = (
-            count(&rust, Status::Pass),
-            count(&rust, Status::Pending),
-            count(&rust, Status::Unknown),
+    let mut apart_failed = 0;
+    for (label, set, doc) in [
+        ("Rust crate", &rust, "docs/release-rust.md"),
+        ("New packages", &pkgs, "docs/release-packages.md"),
+    ] {
+        if set.is_empty() {
+            continue;
+        }
+        let (rp, rw, ru, rf) = (
+            count(set, Status::Pass),
+            count(set, Status::Pending),
+            count(set, Status::Unknown),
+            count(set, Status::Fail),
         );
-        let verdict = if rust_failed == 0 && rw == 0 && ru == 0 {
+        apart_failed += rf;
+        let verdict = if rf == 0 && rw == 0 && ru == 0 {
             "READY"
         } else {
             "NOT READY"
         };
         out.push_str(&format!(
-            "Rust crate: {verdict} ({rp} pass, {rw} pending, {ru} unknown, {rust_failed} fail; it does not block v1, ADR 0012; docs/release-rust.md says what is left)\n"
+            "{label}: {verdict} ({rp} pass, {rw} pending, {ru} unknown, {rf} fail; it does not block v1, ADR 0012; {doc} says what is left)\n"
         ));
     }
-    (out, f + rust_failed > 0)
+    (out, f + apart_failed > 0)
 }
 
 pub fn gh_args(path: &str) -> Vec<String> {
@@ -1145,6 +1205,16 @@ mod tests {
         put(r, "core/whisper-sys/build.rs", "fn main() {}\n");
         put(
             r,
+            "governance/split-repos/split-packages.yml",
+            "name: Split packages\n",
+        );
+        put(
+            r,
+            ".github/scripts/split-package.sh",
+            "#!/usr/bin/env bash\n",
+        );
+        put(
+            r,
             "docs/release-rust.md",
             "## crates.io names\n\n- `sussurrante-whisper-sys`\n- `sussurrante-whisper-core`\n- `sussurrante-whisper`\n",
         );
@@ -1206,6 +1276,63 @@ mod tests {
             assert_eq!(get(&cs, id).status, Status::Pending, "{id}");
         }
         assert!(get(&cs, "rust-crate-delivery").detail.contains("build.rs"));
+    }
+
+    #[test]
+    fn the_new_split_repos_are_checked_apart_and_pending_until_the_maintainer_creates_them() {
+        let d = tree();
+        let cs = run_checks(d.path(), "o/r", &Fake::today());
+        for id in [
+            "pkg-repo-whisper-go",
+            "pkg-repo-whisper-laravel-go",
+            "pkg-repo-whisper-laravel-rust",
+            "pkg-split-live",
+        ] {
+            assert_eq!(get(&cs, id).status, Status::Pending, "{id}");
+        }
+        assert!(get(&cs, "pkg-repo-whisper-go")
+            .detail
+            .contains("o/whisper-go does not exist"));
+        // Created: pass. The live workflow: pass once its file is in .github/workflows/.
+        let f = Fake::today()
+            .with("repos/o/whisper-go", Ok("{}"))
+            .with("repos/o/whisper-laravel-go", Ok("{}"));
+        put(
+            d.path(),
+            ".github/workflows/split-packages.yml",
+            "name: Split packages\n",
+        );
+        let cs = run_checks(d.path(), "o/r", &f);
+        assert_eq!(get(&cs, "pkg-repo-whisper-go").status, Status::Pass);
+        assert_eq!(get(&cs, "pkg-repo-whisper-laravel-go").status, Status::Pass);
+        assert_eq!(
+            get(&cs, "pkg-repo-whisper-laravel-rust").status,
+            Status::Pending
+        );
+        assert_eq!(get(&cs, "pkg-split-live").status, Status::Pass);
+    }
+
+    #[test]
+    fn the_staged_split_and_its_script_must_exist() {
+        let d = tree();
+        std::fs::remove_file(d.path().join("governance/split-repos/split-packages.yml")).unwrap();
+        let cs = run_checks(d.path(), "o/r", &Fake::today());
+        assert_eq!(get(&cs, "pkg-split-live").status, Status::Fail);
+        let d = tree();
+        std::fs::remove_file(d.path().join(".github/scripts/split-package.sh")).unwrap();
+        let cs = run_checks(d.path(), "o/r", &Fake::today());
+        assert_eq!(get(&cs, "pkg-split-live").status, Status::Fail);
+    }
+
+    #[test]
+    fn offline_the_new_repos_are_unknown_not_pending() {
+        let d = tree();
+        let f = Fake::today().with(
+            "repos/o/whisper-go",
+            Err(GhError::Unavailable("offline".into())),
+        );
+        let cs = run_checks(d.path(), "o/r", &f);
+        assert_eq!(get(&cs, "pkg-repo-whisper-go").status, Status::Unknown);
     }
 
     #[test]
@@ -1314,6 +1441,42 @@ mod tests {
         ];
         let (text, _) = render(&cs);
         assert!(text.contains("Rust crate: READY"), "{text}");
+    }
+
+    #[test]
+    fn the_new_packages_never_hold_the_v1_verdict_either() {
+        let check = |id: &str, status| Check {
+            id: id.into(),
+            status,
+            detail: String::new(),
+        };
+        let cs = vec![
+            check("a", Status::Pass),
+            check("pkg-repo-whisper-go", Status::Pending),
+        ];
+        let (text, failed) = render(&cs);
+        assert!(!failed);
+        assert!(text.contains("READY: every check passed"), "{text}");
+        assert!(
+            text.contains("1 pass, 0 pending, 0 unknown, 0 fail"),
+            "{text}"
+        );
+        assert!(text.contains("New packages: NOT READY"), "{text}");
+        assert!(!text.contains("Rust crate:"), "{text}");
+        // A violated invariant there is still a failure; the Rust line is unchanged.
+        let cs = vec![
+            check("a", Status::Pass),
+            check("pkg-split-live", Status::Fail),
+        ];
+        assert!(render(&cs).1);
+        let cs = vec![
+            check("a", Status::Pass),
+            check("rust-crate-metadata", Status::Pass),
+            check("pkg-repo-whisper-go", Status::Pass),
+        ];
+        let (text, _) = render(&cs);
+        assert!(text.contains("Rust crate: READY"), "{text}");
+        assert!(text.contains("New packages: READY"), "{text}");
     }
 
     #[test]
