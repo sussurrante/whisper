@@ -28,6 +28,11 @@ def load(path):
         return None
 
 
+def code_only(text):
+    """The text without whole-line comments, so a check for a forbidden command is not tripped by prose about it."""
+    return "\n".join(l for l in text.splitlines() if not l.lstrip().startswith("#"))
+
+
 def on_block(doc):
     # PyYAML reads the bare key `on` as boolean True.
     return doc.get("on", doc.get(True)) if doc else None
@@ -104,6 +109,100 @@ if closer_doc:
         copy = ROOT / pkg / ".github" / "workflows" / "close-prs.yml"
         check(copy.exists() and copy.read_text() == closer.read_text(),
               f"{pkg}/.github/workflows/close-prs.yml must be an identical copy of the governance one")
+
+# --- Staged split of the language packages and providers (#69) ----------
+# Drafted outside .github/workflows/ on purpose: SPLIT_PUSH_TOKEN is set and covers only whisper-php and
+# whisper-laravel, so a live entry for a repo that does not exist yet would turn Split red. The maintainer
+# copies the file in once the repos exist (governance/README.md).
+NEW_SPLITS = {  # prefix: repo
+    "go": "sussurrante/whisper-go",
+    "laravel-go": "sussurrante/whisper-laravel-go",
+    "laravel-rust": "sussurrante/whisper-laravel-rust",
+}
+staged_path = GOV / "split-repos" / "split-packages.yml"
+staged = load(staged_path)
+check(not (ROOT / ".github" / "workflows" / "split-packages.yml").exists() or staged is None or
+      (ROOT / ".github" / "workflows" / "split-packages.yml").read_text() == staged_path.read_text(),
+      "split-packages.yml: the live copy must be identical to governance/split-repos/split-packages.yml")
+if staged:
+    text = staged_path.read_text()
+    triggers = on_block(staged) or {}
+    check("pull_request" not in triggers and "pull_request_target" not in triggers,
+          "split-packages.yml: the secret must never be reachable from PR triggers")
+    check((staged.get("permissions") or {}) == {"contents": "read"}, "split-packages.yml: permissions must be contents: read only")
+    job = (staged.get("jobs") or {}).get("split") or {}
+    cond = (job.get("if") or "").replace(" ", "")
+    check("github.repository=='sussurrante/whisper'" in cond and "github.ref=='refs/heads/main'" in cond,
+          "split-packages.yml: job must be guarded by repository and refs/heads/main")
+    check("SPLIT_PUSH_TOKEN" in text and "ready" in text and "exit 1" in text,
+          "split-packages.yml: needs the SPLIT_PUSH_TOKEN readiness guard that fails on an unreachable repo")
+    check("--force" not in code_only(text) and "+refs" not in code_only(text) and "refs/tags" not in code_only(text),
+          "split-packages.yml: no force push and no tag push (tags belong to the release checklist)")
+    matrix = {m.get("prefix"): m.get("repo") for m in ((job.get("strategy") or {}).get("matrix") or {}).get("include", [])}
+    check(matrix == NEW_SPLITS, f"split-packages.yml: matrix must be exactly {NEW_SPLITS}, found {matrix}")
+    check("split-package.sh" in text, "split-packages.yml: must split through .github/scripts/split-package.sh (a plain subtree split would carry conformance-driver/ and the replace line)")
+    check("git subtree split" not in code_only(text), "split-packages.yml: must not call git subtree split directly")
+    for line in text.splitlines():
+        m = re.search(r"uses:\s*(\S+)", line)
+        if m and not m.group(1).startswith("./"):
+            check(re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}|actions/checkout@v4", m.group(1)),
+                  f"split-packages.yml: action not pinned: {m.group(1)}")
+
+splitter = ROOT / ".github" / "scripts" / "split-package.sh"
+if splitter.exists():
+    t = code_only(splitter.read_text())
+    check("--force" not in t and "git push" not in t, "split-package.sh: computes a commit, never pushes")
+    check("conformance-driver" in t, "split-package.sh: the Go split must exclude go/conformance-driver/")
+    check(not re.search(r"(rm|exclude).*resources", t), "split-package.sh: must not exclude go/resources/ (the pin file the maintainer commits there is part of the module)")
+    check("GIT_COMMITTER_DATE" in t and "GIT_AUTHOR_DATE" in t, "split-package.sh: rewritten commits must keep the original dates (a pure function of history, or the push stops being a fast-forward)")
+    check("laravel-go) drop_replace" in t, "split-package.sh: the laravel-go split must drop the replace ../go line (governance/test_split_package.py tests it)")
+    check("laravel-rust) drop_rust_path" in t, "split-package.sh: the laravel-rust split must drop the path ../rust (governance/test_split_package.py tests it)")
+else:
+    failures.append(".github/scripts/split-package.sh: missing")
+
+# The Close PRs guard and its copies cover every split repo, and the repo name gives the pointer's prefix.
+if closer_doc:
+    cond = (closer_doc.get("jobs", {}).get("close", {}).get("if") or "").replace(" ", "")
+    for prefix, repo in NEW_SPLITS.items():
+        check(f"github.repository=='{repo}'" in cond, f"close-prs.yml: job must be guarded to {repo}")
+        check(repo == f"sussurrante/whisper-{prefix}", f"{repo}: the name must be whisper-{prefix}, or close-prs.yml points to the wrong directory")
+        copy = ROOT / prefix / ".github" / "workflows" / "close-prs.yml"
+        check(copy.exists() and copy.read_text() == closer.read_text(),
+              f"{prefix}/.github/workflows/close-prs.yml must be an identical copy of the governance one")
+
+# The Go split keeps its pin directory; the module path fixes the repo names.
+go_mod = (ROOT / "go" / "go.mod").read_text() if (ROOT / "go" / "go.mod").exists() else ""
+check("module github.com/sussurrante/whisper-go\n" in go_mod, "go/go.mod: module path must be github.com/sussurrante/whisper-go (the split repo's name)")
+lg_mod = (ROOT / "laravel-go" / "go.mod").read_text() if (ROOT / "laravel-go" / "go.mod").exists() else ""
+check("module github.com/sussurrante/whisper-laravel-go\n" in lg_mod, "laravel-go/go.mod: module path must be github.com/sussurrante/whisper-laravel-go")
+check("replace github.com/sussurrante/whisper-go => ../go" in lg_mod, "laravel-go/go.mod: the replace line the split drops is gone or reworded: update split-package.sh and this check")
+lr = (ROOT / "laravel-rust" / "Cargo.toml").read_text() if (ROOT / "laravel-rust" / "Cargo.toml").exists() else ""
+check('path = "../rust"' in lr, "laravel-rust/Cargo.toml: the path dependency the split drops is gone or reworded: update split-package.sh and this check")
+
+# The names and setup the maintainer needs are in the release page of the new packages.
+pk = ROOT / "docs" / "release-packages.md"
+if pk.exists():
+    t = pk.read_text()
+    for needle in ("sussurrante-whisper-sys", "sussurrante-whisper-core", "sussurrante-whisper", "sussurrante-whisper-laravel-rust",
+                   "github.com/sussurrante/whisper-go", "github.com/sussurrante/whisper-laravel-go",
+                   "Trusted Publishing", "build.rs", "2026-12-24", "SUSSURRANTE_WHISPER_MIRROR"):
+        check(needle in t, f"docs/release-packages.md: must mention '{needle}'")
+    check("Unverified" in t or "unverified" in t, "docs/release-packages.md: must mark what is unverified")
+else:
+    failures.append("docs/release-packages.md: missing")
+rv = (ROOT / "docs" / "release-v1.md").read_text()
+check("release-packages.md" in rv, "docs/release-v1.md: the ordered checklist must point at release-packages.md")
+
+wiz = GOV / "split-packages-wizard.sh"
+if wiz.exists():
+    t = wiz.read_text()
+    for repo in NEW_SPLITS.values():
+        check(repo in t, f"split-packages-wizard.sh: must handle {repo}")
+    check("composer.json" not in t, "split-packages-wizard.sh: composer.json is the PHP splits' marker, not Go's or Rust's")
+    check("ENV_FILE=/dev/null" in t, "split-packages-wizard.sh: the token must never go to a file")
+    check("go.mod" in t and "conformance-driver" in t, "split-packages-wizard.sh: must check the Go split's content (go.mod present, conformance-driver/ absent)")
+else:
+    failures.append("governance/split-packages-wizard.sh: missing")
 
 # --- Release workflow and tag ruleset (#40) ------------------------------
 import json
