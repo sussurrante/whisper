@@ -12,6 +12,10 @@ use std::{env, fs};
 #[path = "src/isa.rs"]
 mod isa;
 
+// The download of the prebuilt core (ADR 0006), the route of a crate from crates.io.
+#[path = "fetch_core.rs"]
+mod fetch_core;
+
 // The partial link (ADR 0006), shared with `xtask`, which checks it and builds wrong ones.
 #[path = "partial_link.rs"]
 mod partial_link;
@@ -24,12 +28,18 @@ fn main() {
     println!("cargo:rerun-if-changed=engine.pin");
     println!("cargo:rerun-if-changed=libomp.pin");
     println!("cargo:rerun-if-changed=shim/shim.cpp");
+    println!("cargo:rerun-if-changed=fetch_core.rs");
+    println!("cargo:rerun-if-changed=core-pin.json");
     for v in [
         "SUSSURRANTE_WHISPER_CACHE_DIR",
         "SUSSURRANTE_WHISPER_ENGINE_DIR",
         "SUSSURRANTE_WHISPER_CHECK_ONLY",
         "SUSSURRANTE_WHISPER_OPENMP",
         "SUSSURRANTE_WHISPER_LIB_PATH",
+        "SUSSURRANTE_WHISPER_MIRROR",
+        "SUSSURRANTE_WHISPER_TEST_PIN",
+        "DOCS_RS",
+        "CARGO_NET_OFFLINE",
         "HOME",
     ] {
         println!("cargo:rerun-if-env-changed={v}");
@@ -41,6 +51,11 @@ fn main() {
 
     // `cargo check` and `cargo clippy` don't link, so they need neither the source nor a
     // build. A real build with this set fails at link time, loudly.
+    // docs.rs has no network and links nothing.
+    if env::var_os("DOCS_RS").is_some() {
+        println!("cargo:rustc-env=WHISPER_ENGINE_SRC=");
+        return;
+    }
     if env::var_os("SUSSURRANTE_WHISPER_CHECK_ONLY").is_some() {
         // A release artefact without the engine would be a library full of undefined symbols.
         assert!(
@@ -81,6 +96,13 @@ fn main() {
         println!("cargo:rustc-link-lib=static=wsp_engine");
         system_libs(macos, true);
         return;
+    }
+
+    // Outside this repository (a crate from crates.io, with no `xtask` beside it) nothing is
+    // built: the pinned static archive of the core release is downloaded and linked.
+    let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    if !manifest.join("../xtask/Cargo.toml").exists() {
+        return link_prebuilt(&manifest, target.id, macos);
     }
 
     let openmp = openmp_enabled();
@@ -249,6 +271,51 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=wsp_engine");
     system_libs(macos, openmp);
+}
+
+fn link_prebuilt(manifest: &Path, target: &str, macos: bool) {
+    println!("cargo:rustc-env=WHISPER_ENGINE_SRC=");
+    let pin_path = match env::var_os("SUSSURRANTE_WHISPER_TEST_PIN").filter(|p| !p.is_empty()) {
+        // Tests only, and only a file under the temp directory (as in the PHP SDK): a pin
+        // from the environment would otherwise remove the hash defence.
+        Some(p) => {
+            let p = fs::canonicalize(p).expect("SUSSURRANTE_WHISPER_TEST_PIN");
+            let temp = fs::canonicalize(env::temp_dir()).expect("the temp directory");
+            assert!(
+                p.starts_with(temp),
+                "SUSSURRANTE_WHISPER_TEST_PIN must be a file under the temp directory"
+            );
+            p
+        }
+        None => manifest.join("core-pin.json"),
+    };
+    let pin = fs::read_to_string(&pin_path).unwrap_or_else(|e| {
+        panic!(
+            "core_not_installed: {}: {e}. This crate pins no core release; set \
+             SUSSURRANTE_WHISPER_LIB_PATH to a directory holding libwsp_engine.a",
+            pin_path.display()
+        )
+    });
+    let mirror = env::var("SUSSURRANTE_WHISPER_MIRROR").ok();
+    let dir = fetch_core::fetch(&fetch_core::Request {
+        pin: &pin,
+        version: &env::var("CARGO_PKG_VERSION").unwrap(),
+        target,
+        mirror: mirror.as_deref().filter(|m| !m.is_empty()),
+        offline: env::var("CARGO_NET_OFFLINE").is_ok_and(|v| v != "false" && v != "0"),
+        out: &PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("prebuilt"),
+    })
+    .unwrap_or_else(|e| panic!("the download of the Native core failed: {e}"));
+    let Some(dir) = dir else {
+        println!(
+            "cargo:warning=offline: the Native core was not downloaded, so linking will fail; \
+             set SUSSURRANTE_WHISPER_LIB_PATH"
+        );
+        return;
+    };
+    println!("cargo:rustc-link-search=native={}", dir.display());
+    println!("cargo:rustc-link-lib=static=wsp_engine");
+    system_libs(macos, true);
 }
 
 /// What the object leaves to the system. macOS: the system libc++ (ADR 0006: only libomp is

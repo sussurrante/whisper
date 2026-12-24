@@ -237,7 +237,11 @@ pub struct ConformanceRelease {
 /// the same functions the release workflow uses (`package`, `pin_json`). The core's own `info`
 /// names the version and the target. The static archive the pin schema requires is a stand-in
 /// (a PHP SDK never reads it). The result is scratch under `out`, never a release.
-pub fn conformance_release(lib_dir: &Path, out: &Path) -> Result<ConformanceRelease, String> {
+pub fn conformance_release(
+    lib_dir: &Path,
+    out: &Path,
+    engine: Option<&Path>,
+) -> Result<ConformanceRelease, String> {
     let cli = lib_dir.join("sussurrante-whisper");
     let output = std::process::Command::new(&cli)
         .arg("info")
@@ -269,10 +273,13 @@ pub fn conformance_release(lib_dir: &Path, out: &Path) -> Result<ConformanceRele
     let notices = out.join("THIRD_PARTY_NOTICES");
     fs::write(&notices, "conformance run: not a release\n").map_err(|e| e.to_string())?;
     let object = out.join("libwsp_engine.a");
-    fs::write(
-        &object,
-        b"stand-in: the PHP SDK never reads the static archive\n",
-    )
+    match engine {
+        Some(e) => fs::copy(e, &object).map(drop),
+        None => fs::write(
+            &object,
+            b"stand-in: the PHP SDK never reads the static archive\n",
+        ),
+    }
     .map_err(|e| e.to_string())?;
     for kind in ["shared", "static"] {
         package(&Package {

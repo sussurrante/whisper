@@ -313,7 +313,12 @@ pub fn run_bench(root: &Path, mut o: Options) -> Result<(), String> {
     }
     let pin = if adapters.iter().any(|a| a == "ffi" || a == "process") {
         Some(
-            crate::release::conformance_release(&release, &root.join("target/bench/php-core"))?.pin,
+            crate::release::conformance_release(
+                &release,
+                &root.join("target/bench/php-core"),
+                None,
+            )?
+            .pin,
         )
     } else {
         None

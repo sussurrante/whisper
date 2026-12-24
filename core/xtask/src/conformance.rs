@@ -213,6 +213,7 @@ fn mirror_run(root: &Path, lib_dir: &Path, tag: &str) -> Result<MirrorRun, Strin
     let release = crate::release::conformance_release(
         lib_dir,
         &root.join(format!("target/conformance/{tag}-core")),
+        None,
     )?;
     let library = ["libsussurrante_whisper.so", "libsussurrante_whisper.dylib"]
         .into_iter()

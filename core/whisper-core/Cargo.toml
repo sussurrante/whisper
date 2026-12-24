@@ -9,7 +9,7 @@ description = "The Native core library: whisper.cpp behind a JSON C ABI "
 
 
 [dependencies]
-sussurrante-whisper-sys = { path = "../whisper-sys" }
+sussurrante-whisper-sys = { version = "=1.0.0", path = "../whisper-sys" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 symphonia = { version = "=0.5.4", default-features = false, features = ["wav", "pcm", "mp3", "flac", "ogg", "vorbis"] }

@@ -208,7 +208,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: native-core-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          key: native-core-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/fetch_core.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
           restore-keys: native-core-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-
       # The External decoder (#35): the tests, the cases and the fixture check need ffmpeg.
       # Ubuntu 24.04 packages 6.1.1 on both architectures, the version the encoded fixtures were
@@ -240,6 +240,11 @@ jobs:
       - run: cargo test --locked --workspace --no-fail-fast -- --include-ignored
         env:
           SUSSURRANTE_WHISPER_REQUIRE_PHP: '1'
+      # #70: the Rust crate as crates.io will serve it: packed, then built from an empty directory
+      # against the fake mirror's static archive.
+      - run: |
+          cargo build --locked -p sussurrante-whisper-cdylib -p sussurrante-whisper-cli
+          .github/scripts/rust-crate-consumer.sh
       - if: runner.os == 'Linux'
         run: cargo xtask conformance fixtures --check
       # #33: the core reference driver and the comparator on this target. `--check` runs the
@@ -346,7 +351,7 @@ jobs:
             ${{ runner.temp }}/rustup-alma
             target-manylinux
             target-alma
-          key: manylinux-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          key: manylinux-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/fetch_core.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
           restore-keys: manylinux-${{ matrix.arch }}-
       - name: Build, floor and conformance in manylinux_2_28
         run: |
@@ -486,7 +491,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: macos-release-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          key: macos-release-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/fetch_core.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
       - run: cargo xtask core fetch --model tiny
       - run: cargo build --locked --release -p sussurrante-whisper-cli -p sussurrante-whisper-cdylib
       - run: .github/scripts/macos-finish.sh target/release

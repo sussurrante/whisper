@@ -770,11 +770,18 @@ fn check_rust(root: &Path) -> Vec<Check> {
     let delivers = read(root, "core/whisper-sys/build.rs")
         .map(|t| t.contains("SUSSURRANTE_WHISPER_MIRROR"))
         .unwrap_or(false);
-    out.push(if delivers {
+    let pinned = root.join("core/whisper-sys/core-pin.json").is_file();
+    out.push(if delivers && pinned {
         check(
             "rust-crate-delivery",
             Status::Pass,
-            "the sys crate's build.rs has the download route (ADR 0006)",
+            "the sys crate's build.rs has the download route and core/whisper-sys/core-pin.json (ADR 0006)",
+        )
+    } else if delivers {
+        check(
+            "rust-crate-delivery",
+            Status::Pending,
+            "build.rs has the download route (ADR 0006); core/whisper-sys/core-pin.json is missing: copy the core release's pin file there (release-v1.md step 8)",
         )
     } else {
         check(
@@ -1407,6 +1414,11 @@ mod tests {
             "rust/Cargo.toml",
             &rust_manifest("MIT").replace("publish = false\n", ""),
         );
+        // The route without the pin of a released core is not enough to publish.
+        let cs = run_checks(d.path(), "o/r", &Fake::today());
+        assert_eq!(get(&cs, "rust-crate-delivery").status, Status::Pending);
+        assert!(get(&cs, "rust-crate-delivery").detail.contains("core-pin.json"));
+        put(d.path(), "core/whisper-sys/core-pin.json", "{}");
         let cs = run_checks(d.path(), "o/r", &Fake::today());
         assert_eq!(get(&cs, "rust-crate-delivery").status, Status::Pass);
         assert_eq!(get(&cs, "rust-crate-publish").status, Status::Pass);

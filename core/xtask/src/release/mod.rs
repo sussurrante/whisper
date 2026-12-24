@@ -57,6 +57,9 @@ pub enum ReleaseTask {
         /// The directory with the built cdylib and CLI (default: target/debug)
         #[arg(long)]
         lib_dir: Option<PathBuf>,
+        /// A built libwsp_engine.a for the static archive (default: a stand-in)
+        #[arg(long)]
+        object: Option<PathBuf>,
         #[arg(long)]
         out: PathBuf,
     },
@@ -190,9 +193,13 @@ pub fn run(task: ReleaseTask) -> Result<(), String> {
             repo,
             offline,
         } => readiness::run(root, &repo, offline),
-        ReleaseTask::DevRelease { lib_dir, out } => {
+        ReleaseTask::DevRelease {
+            lib_dir,
+            object,
+            out,
+        } => {
             let lib_dir = repo_path(lib_dir, "target/debug")?;
-            let release = conformance_release(&lib_dir, &out)?;
+            let release = conformance_release(&lib_dir, &out, object.as_deref())?;
             println!("core_dir={}", release.core_dir.display());
             println!("pin={}", release.pin.display());
             Ok(())

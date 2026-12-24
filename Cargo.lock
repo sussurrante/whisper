@@ -1365,7 +1365,13 @@ version = "1.0.0"
 dependencies = [
  "cc",
  "cmake",
+ "flate2",
+ "rustls",
+ "serde_json",
  "sha2",
+ "tar",
+ "tempfile",
+ "ureq",
 ]
 
 [[package]]
