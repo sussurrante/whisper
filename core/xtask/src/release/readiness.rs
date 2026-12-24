@@ -1417,7 +1417,9 @@ mod tests {
         // The route without the pin of a released core is not enough to publish.
         let cs = run_checks(d.path(), "o/r", &Fake::today());
         assert_eq!(get(&cs, "rust-crate-delivery").status, Status::Pending);
-        assert!(get(&cs, "rust-crate-delivery").detail.contains("core-pin.json"));
+        assert!(get(&cs, "rust-crate-delivery")
+            .detail
+            .contains("core-pin.json"));
         put(d.path(), "core/whisper-sys/core-pin.json", "{}");
         let cs = run_checks(d.path(), "o/r", &Fake::today());
         assert_eq!(get(&cs, "rust-crate-delivery").status, Status::Pass);
