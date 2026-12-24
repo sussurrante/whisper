@@ -1,6 +1,6 @@
 # Support matrix
 
-**Status: spec 1.0, intended support.** The Native core builds on all three targets in CI, the PHP SDK and the Laravel PHP provider are built and run in CI as the tables below say, and the release pipeline exists but has released nothing. This is what v1 commits to, consolidated from the decision record. The build effort keeps it current, and it becomes the published matrix when v1 ships. Rows marked *planned* describe a package that is not built yet. Package READMEs link here rather than repeating it.
+**Status: spec 1.0, intended support.** The Native core builds on all three targets in CI, the PHP SDK and the Laravel PHP provider are built and run in CI as the tables below say, and Native core 1.0.0, `sussurrante/whisper` 1.0.0 and `sussurrante/whisper-laravel` 1.0.0 are released. This is what v1 commits to, consolidated from the decision record. The build effort keeps it current, and it becomes the published matrix when v1 ships. Rows marked *planned* describe a package that is not built yet. Package READMEs link here rather than repeating it.
 
 Every row has one **support tier** (see [`CONTEXT.md`](../CONTEXT.md)):
 

@@ -2,7 +2,7 @@
 
 Local Whisper speech-to-text for Go: the module `github.com/sussurrante/whisper-go`, the Go language package of the Sussurrante Whisper SDK ([ADR 0012](https://github.com/sussurrante/whisper/blob/main/docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)). It loads the project's Native core into your process through [purego](https://github.com/ebitengine/purego) (the FFI adapter): there is no cgo, nothing leaves the machine and there is no API key. The core is installed once by an explicit, hash-checked step and hash-checked again before every load.
 
-**Status: complete for spec 1.0, nothing is released.** Install the core, download models by their Model ID, transcribe a file, a buffer or samples, and test your own code against a fake. The module is not published and its path is provisional. The three optional surfaces (samples input, abort, core install) are all there.
+**Status: complete for spec 1.0, the module is not released yet.** Install the core, download models by their Model ID, transcribe a file, a buffer or samples, and test your own code against a fake. The module is not published and its path is provisional. The three optional surfaces (samples input, abort, core install) are all there.
 
 ```go
 package main

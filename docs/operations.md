@@ -96,7 +96,7 @@ The SDK checks the SHA-256 of the Native core against the pin file embedded in t
 gh attestation verify <file> --repo sussurrante/whisper --source-ref refs/tags/core-v<version>
 ```
 
-Pinning `--source-ref` to the release tag matters: a plain `--repo` check also accepts a throwaway build from a dry run ([`docs/releasing.md`](releasing.md#attestations)). No release exists yet, so there is nothing to verify today.
+Pinning `--source-ref` to the release tag matters: a plain `--repo` check also accepts a throwaway build from a dry run ([`docs/releasing.md`](releasing.md#attestations)).
 
 ## Known gaps that affect operations
 

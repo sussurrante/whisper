@@ -18,7 +18,7 @@ $response->languageProbability;
 $response->transcript;         // the SDK's Transcript: segments in ms, Diagnostics
 ```
 
-**Nothing is released yet**: there is no Native core release, so `whisper:install` has nothing to fetch until the first one (see the [PHP README](https://github.com/sussurrante/whisper/blob/main/php/README.md)). Requires PHP `^8.3`, `laravel/ai` `^1.3` and Laravel (`illuminate/*`) `^12.77` or `^13.0`; the environments and targets the project stands behind are in the [support matrix](https://github.com/sussurrante/whisper/blob/main/docs/support-matrix.md). The Native core is Linux x86-64, Linux arm64 and macOS arm64 only.
+Requires PHP `^8.3`, `laravel/ai` `^1.3` and Laravel (`illuminate/*`) `^12.77` or `^13.15`; the environments and targets the project stands behind are in the [support matrix](https://github.com/sussurrante/whisper/blob/main/docs/support-matrix.md). The Native core is Linux x86-64, Linux arm64 and macOS arm64 only.
 
 No `config/ai.php` edit is needed: `laravel/ai` falls back to `['driver' => 'whisper']` for the name `whisper`. `whisper:install` fetches the verified Native core and the default model into `storage/whisper` (idempotent; `--model=small` adds models; `--force` re-verifies the models first and fetches again any that fail).
 
