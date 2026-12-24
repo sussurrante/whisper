@@ -35,7 +35,7 @@ One monorepo ([ADR 0006](docs/adr/0006-native-core-delivery.md)):
 | `php/` | The PHP Whisper SDK (read-only split for Packagist) |
 | `laravel/` | The Laravel PHP provider (read-only split for Packagist) |
 | `rust/` | The user-facing Rust crate (planned) |
-| `laravel-rust/` | The Laravel Rust provider, a separate crate (planned; directory provisional, [#66](https://github.com/sussurrante/whisper/issues/66)) |
+| `laravel-rust/` | The Laravel Rust provider, a separate crate: a per-call helper for `laravel-rust`'s AI SDK (nothing released; directory and name provisional, [#66](https://github.com/sussurrante/whisper/issues/66)) |
 | `laravel-go/` | The Laravel Go provider, a separate module: Whisper registered by name in `go.laravel.com`'s AI SDK (nothing released; directory and module path provisional, [#67](https://github.com/sussurrante/whisper/issues/67)) |
 | `bench/` | The benchmark harness ([#22](https://github.com/sussurrante/whisper/issues/22)) |
 | `go/` | The Go module, planned (read-only split to `sussurrante/whisper-go`, module path `github.com/sussurrante/whisper-go`) |

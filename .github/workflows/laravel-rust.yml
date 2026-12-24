@@ -1,0 +1,90 @@
+name: Laravel Rust provider
+
+# The Laravel Rust provider (#66, laravel-rust/): a per-call helper over the Rust language package,
+# tested in a minimal Laravel Rust application with the real Native core (the library adapter: the
+# core is compiled into the test binary).
+#
+# Two framework legs, because only a tested framework release is Supported (ADR 0012):
+#   lowest  laravel-rust 0.5.0 (its floor) on Rust 1.99.0, the framework's own `rust-version`, from the
+#           committed laravel-rust/Cargo.lock;
+#   latest  the newest laravel-rust release the `0.5` requirement allows (`cargo update`, no lock) on
+#           the newest stable Rust. Today the two are the same release, 0.5.0; a newer one is picked up
+#           here and a break shows red.
+# The lowest leg runs on Linux x86-64; the latest leg on all three targets.
+#
+# Every action is pinned by commit SHA (`governance/check.py` enforces it).
+
+on:
+  push:
+    branches: [main, 'build/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: laravel-rust-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  provider:
+    name: laravel-rust ${{ matrix.framework }} (${{ matrix.target }}, rust ${{ matrix.rust }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { framework: lowest, rust: "1.99.0", target: linux-x86_64-v3, runner: ubuntu-24.04 }
+          - { framework: latest, rust: stable, target: linux-x86_64-v3, runner: ubuntu-24.04 }
+          - { framework: latest, rust: stable, target: linux-arm64-v8.2, runner: ubuntu-24.04-arm }
+          - { framework: latest, rust: stable, target: macos-arm64, runner: macos-15 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/sussurrante-whisper/engine
+          key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.cache/sussurrante-whisper/libomp
+          key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cache/sussurrante-whisper/models
+            ~/.cache/sussurrante-whisper/fixtures
+          key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
+      - name: Rust toolchain for this leg
+        run: |
+          rustup toolchain install "${{ matrix.rust }}" --profile minimal --component rustfmt,clippy
+          rustc +"${{ matrix.rust }}" -V
+      - id: toolchain
+        run: echo "id=$( (rustc +${{ matrix.rust }} -V; cc --version | head -1; c++ --version | head -1) | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: |
+            ~/.cargo/registry
+            laravel-rust/target
+          key: laravel-rust-${{ matrix.framework }}-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('laravel-rust/Cargo.toml', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/shim/shim.cpp') }}
+          restore-keys: laravel-rust-${{ matrix.framework }}-${{ matrix.target }}-${{ steps.toolchain.outputs.id }}-
+      # The engine source, the `tiny` model and jfk.wav, on the runner's default toolchain; verifies them.
+      - run: cargo xtask core fetch --model tiny
+      - name: Resolve the framework release for this leg
+        working-directory: laravel-rust
+        run: |
+          case "${{ matrix.framework }}" in
+            lowest) cargo +${{ matrix.rust }} update -p laravel-rust --precise 0.5.0 ;;
+            *) rm -f Cargo.lock && cargo +${{ matrix.rust }} update ;;
+          esac
+          cargo +${{ matrix.rust }} tree -p laravel-rust --depth 0
+          if [ "${{ matrix.framework }}" = lowest ]; then
+            cargo +${{ matrix.rust }} tree -p laravel-rust --depth 0 | grep -q 'laravel-rust v0.5.0'
+          fi
+      - run: cargo +${{ matrix.rust }} fmt --check
+        working-directory: laravel-rust
+      - run: cargo +${{ matrix.rust }} clippy --all-targets -- -D warnings
+        working-directory: laravel-rust
+      # The model-backed tests are #[ignore]d locally; here the tiny model and the fixture are cached.
+      - run: cargo +${{ matrix.rust }} test --no-fail-fast -- --include-ignored
+        working-directory: laravel-rust

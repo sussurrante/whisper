@@ -30,12 +30,13 @@ Violating one is a failure ([#27](https://github.com/sussurrante/whisper/issues/
 | `laravel/` | Laravel PHP provider (read-only split for Packagist) |
 | `rust/` | The Rust language package, crate `sussurrante-whisper`, and its conformance driver ([ADR 0012](docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)) |
 | `go/` | The Go language package, module `github.com/sussurrante/whisper-go` (read-only split later), and its conformance driver ([ADR 0012](docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)) |
+| `laravel-rust/` | The Laravel Rust provider (per-call helper), its own Cargo workspace, not a member of the root one ([ADR 0012](docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)) |
 | `laravel-go/` | The Laravel Go provider, module `github.com/sussurrante/whisper-laravel-go` (provisional), its own module (`go 1.27`) with a `replace` to `go/`; read its `AGENTS.md` ([ADR 0012](docs/adr/0012-rust-go-and-laravel-rust-go-providers.md)) |
 | `bench/` | Benchmark: plan, summariser and `whisper-cli` baseline runner, runbook, published results |
 | `governance/` | Staged org and repo governance files, with the maintainer's manual steps |
 | `docs/` | ADRs, support matrix, upstream gap register, planning record |
 
-The Laravel Rust and Laravel Go providers will each be a separate crate or module in its own directory (tickets [#66](https://github.com/sussurrante/whisper/issues/66), [#67](https://github.com/sussurrante/whisper/issues/67)); the milestone is [#57](https://github.com/sussurrante/whisper/issues/57).
+The Laravel Rust and Laravel Go providers are each a separate crate or module in its own directory: `laravel-rust/` is built ([#66](https://github.com/sussurrante/whisper/issues/66); its own Cargo workspace, read its `AGENTS.md`), the Go one is [#67](https://github.com/sussurrante/whisper/issues/67); the milestone is [#57](https://github.com/sussurrante/whisper/issues/57).
 
 ## Everyday tasks
 
@@ -64,6 +65,7 @@ The Laravel Rust and Laravel Go providers will each be a separate crate or modul
 | Check spec schemas against their examples | `cargo xtask spec check` |
 | Is the tree ready for the first v1 release (#53)? Read-only: pass / pending / unknown / FAIL per prerequisite; exits 1 only on a FAIL; never tags, fetches or writes; `--offline` skips GitHub. The ordered checklist is [`docs/release-v1.md`](docs/release-v1.md) | `cargo xtask release readiness` |
 | Check the docs (package READMEs: no relative links; links resolve; operations figures equal docs/measurements/37; no comparison wording) and its tests | `python3 -I governance/docs_check.py` / `python3 governance/test_docs_check.py` |
+| Laravel Rust provider tests (own workspace: run in `laravel-rust/`; the model-backed ones need `cargo xtask core fetch --model tiny`; Rust 1.99+) | `cargo test -- --include-ignored` (in `laravel-rust/`) |
 | Laravel Go provider tests (own module: run in `laravel-go/`; the real-core ones need `cargo build -p sussurrante-whisper-cdylib -p sussurrante-whisper-cli` and `cargo xtask core fetch --model tiny`; Go 1.27+) | `go test -count=1 ./...` (in `laravel-go/`) |
 | Rust format check | `cargo fmt --all --check` (in `core/`) |
 | Rust lint | `cargo clippy --all-targets -- -D warnings` (in `core/`) |
