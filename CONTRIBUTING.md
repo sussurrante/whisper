@@ -6,7 +6,7 @@ Thank you for helping. Start with [`CONTEXT.md`](CONTEXT.md), the glossary: issu
 
 ## Where things go
 
-- **Issues and pull requests go to the monorepo, [`sussurrante/whisper`](https://github.com/sussurrante/whisper).** The package repositories (`whisper-php`, `whisper-laravel`, later `whisper-go`) do not exist yet; once created (see [`governance/README.md`](governance/README.md)) they will be read-only splits of `php/`, `laravel/` and `go/`, with issues disabled and pull requests closed automatically.
+- **Issues and pull requests go to the monorepo, [`sussurrante/whisper`](https://github.com/sussurrante/whisper).** The package repositories (`whisper-php`, `whisper-laravel`, and, staged and not yet live, `whisper-go`, `whisper-laravel-go` and `whisper-laravel-rust`) do not all exist yet; once created (see [`governance/README.md`](governance/README.md)) they will be read-only splits of `php/`, `laravel/`, `go/`, `laravel-go/` and `laravel-rust/`, with issues disabled and pull requests closed automatically.
 - **Bugs:** use the bug-report form. It asks for the output of `php artisan whisper:doctor` (or the SDK's `environment()`), your target and your package versions; reports without them are slow to act on.
 - **Security:** do not open a public issue. Use [private vulnerability reporting](https://github.com/sussurrante/whisper/security/advisories/new); the policy is `SECURITY.md` in the organisation's `.github` repository.
 - **Conduct:** the Contributor Covenant 3.0, in the same place.

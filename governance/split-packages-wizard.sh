@@ -216,6 +216,14 @@ can_push() {
 # http_code URL — the status of a read-only GET (a generic client name, no contact data).
 http_code() { curl -s -o /dev/null -w '%{http_code}' -A 'name-check (read-only GET)' "$1" 2>/dev/null || echo 000; }
 
+# absent REPO PATH — success only if GitHub answers 404 for the path; any other failure (no auth, rate limit,
+# network) is not "absent" and fails the check instead of passing it.
+absent() {
+  local out
+  if out=$(gh api "repos/$1/contents/$2" 2>&1); then return 1; fi
+  grep -q 'Not Found\|404' <<<"$out"
+}
+
 # file_in REPO PATH — prints the file's name if it exists on the repo's main.
 file_in() { gh api "repos/$1/contents/$2" --jq .name 2>/dev/null || true; }
 
@@ -227,7 +235,7 @@ say "Nessun nome viene riservato da questo controllo: un nome libero oggi può e
 for c in "${CRATES[@]}"; do
   code=$(http_code "https://crates.io/api/v1/crates/$c"); sleep 1
   case "$code" in
-    404) printf '  %s✓%s crates.io %s: libero (404)\n' "$GREEN" "$RESET" "$c" ;;
+    404) printf '  %s✓%s crates.io %s: nessun crate con questo nome (404; le regole su - e _ e i nomi riservati non sono verificate)\n' "$GREEN" "$RESET" "$c" ;;
     200) printf '  %s✗%s crates.io %s: GIÀ PRESO\n' "$RED" "$RESET" "$c" ;;
     *)   printf '  %s?%s crates.io %s: risposta %s, controlla a mano\n' "$YELLOW" "$RESET" "$c" "$code" ;;
   esac
@@ -320,12 +328,15 @@ for r in "${SPLITS[@]}"; do
   case "$r" in
     */whisper-go)
       [[ "$(file_in "$r" go.mod)" == "go.mod" ]] && verdict "$r: go.mod alla radice" 0 || verdict "$r: go.mod alla radice" 1
-      gh api "repos/$r/contents/conformance-driver" >/dev/null 2>&1 && verdict "$r: conformance-driver/ assente" 1 || verdict "$r: conformance-driver/ assente" 0
+      absent "$r" conformance-driver && verdict "$r: conformance-driver/ assente" 0 || verdict "$r: conformance-driver/ assente (o non verificabile)" 1
       [[ "$(file_in "$r" resources/README.md)" == "README.md" ]] && verdict "$r: resources/ presente" 0 || verdict "$r: resources/ presente" 1
       [[ "$(file_in "$r" resources/core-pin.json)" == "core-pin.json" ]] && verdict "$r: resources/core-pin.json presente" 0 || note "$r: nessun core-pin.json: normale prima del rilascio del core (release-v1.md passo 8); serve prima di ogni tag" ;;
     */whisper-laravel-go)
       [[ "$(file_in "$r" go.mod)" == "go.mod" ]] && verdict "$r: go.mod alla radice" 0 || verdict "$r: go.mod alla radice" 1
-      if gh api "repos/$r/contents/go.mod" --jq .content 2>/dev/null | base64 -d | grep -q '^replace '; then verdict "$r: la riga replace è ancora in go.mod" 1; else verdict "$r: nessuna riga replace in go.mod" 0; fi ;;
+      gomod=$(gh api "repos/$r/contents/go.mod" --jq .content 2>/dev/null | base64 -d) || gomod=""
+      if [[ -z "$gomod" ]]; then verdict "$r: go.mod illeggibile" 1
+      elif grep -q '^replace ' <<<"$gomod"; then verdict "$r: la riga replace è ancora in go.mod" 1
+      else verdict "$r: nessuna riga replace in go.mod" 0; fi ;;
     */whisper-laravel-rust)
       [[ "$(file_in "$r" Cargo.toml)" == "Cargo.toml" ]] && verdict "$r: Cargo.toml alla radice" 0 || verdict "$r: Cargo.toml alla radice" 1
       if gh api "repos/$r/contents/Cargo.toml" --jq .content 2>/dev/null | base64 -d | grep -q 'path = "\.\./rust"'; then

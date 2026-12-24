@@ -65,6 +65,7 @@ The Laravel Rust and Laravel Go providers are each a separate crate or module in
 | Check spec schemas against their examples | `cargo xtask spec check` |
 | Is the tree ready for the first v1 release (#53)? Read-only: pass / pending / unknown / FAIL per prerequisite; exits 1 only on a FAIL; never tags, fetches or writes; `--offline` skips GitHub. The ordered checklist is [`docs/release-v1.md`](docs/release-v1.md) | `cargo xtask release readiness` |
 | Check the docs (package READMEs: no relative links; links resolve; operations figures equal docs/measurements/37; no comparison wording) and its tests | `python3 -I governance/docs_check.py` / `python3 governance/test_docs_check.py` |
+| Test the split of the Go packages and the Laravel Rust provider; check a tree can be tagged | `python3 governance/test_split_package.py` / `.github/scripts/split-package.sh --release-check <prefix>` |
 | Laravel Rust provider tests (own workspace: run in `laravel-rust/`; the model-backed ones need `cargo xtask core fetch --model tiny`; Rust 1.99+) | `cargo test -- --include-ignored` (in `laravel-rust/`) |
 | Laravel Go provider tests (own module: run in `laravel-go/`; the real-core ones need `cargo build -p sussurrante-whisper-cdylib -p sussurrante-whisper-cli` and `cargo xtask core fetch --model tiny`; Go 1.27+) | `go test -count=1 ./...` (in `laravel-go/`) |
 | Rust format check | `cargo fmt --all --check` (in `core/`) |
