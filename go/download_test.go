@@ -3,6 +3,7 @@ package whisper_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -248,6 +249,48 @@ func TestTheTokenGoesToTheEndpointsOriginOnly(t *testing.T) {
 	}
 	if got := cdn.requests(); len(got) != 1 || got[0].auth != "" {
 		t.Errorf("the CDN saw the token: %+v", got)
+	}
+}
+
+func TestTheTokenSurvivesARedirectWithinTheEndpointsOrigin(t *testing.T) {
+	h := newHub(t, func(h *hub, w http.ResponseWriter, r *http.Request) {
+		if !strings.Contains(r.URL.Path, "/moved/") {
+			http.Redirect(w, r, h.URL+"/moved"+r.URL.Path, http.StatusFound)
+			return
+		}
+		serveRange(h, w, r)
+	})
+	if err := newWhisper(t, t.TempDir(), downloadOpts(h, whisper.WithHFToken("secret"))...).Models().Download(context.Background(), sileroID, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := h.requests()
+	if len(got) != 2 || got[0].auth != "Bearer secret" || got[1].auth != "Bearer secret" {
+		t.Errorf("requests: %+v", got)
+	}
+}
+
+func TestARedirectLoopEndsAsDownloadFailed(t *testing.T) {
+	h := newHub(t, func(h *hub, w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, h.URL+r.URL.Path, http.StatusFound)
+	})
+	err := newWhisper(t, t.TempDir(), downloadOpts(h)...).Models().Download(context.Background(), sileroID, nil)
+	if !errors.Is(err, whisper.DownloadFailed) {
+		t.Fatalf("got %v", err)
+	}
+	if n := len(h.requests()); n > 10 {
+		t.Errorf("%d requests: the redirects are not capped", n)
+	}
+}
+
+func TestTheTokenComesFromHFTokenWhenNoOptionSetsIt(t *testing.T) {
+	h := newHub(t, serveRange)
+	t.Setenv("HF_TOKEN", "fromenv")
+	w := newWhisper(t, t.TempDir(), whisper.WithHFEndpoint(h.URL+"/hub/"), whisper.WithOffline(false))
+	if err := w.Models().Download(context.Background(), sileroID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.requests(); len(got) != 1 || got[0].auth != "Bearer fromenv" {
+		t.Errorf("requests: %+v", got)
 	}
 }
 
