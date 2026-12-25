@@ -1,13 +1,10 @@
 [package]
 name = "sussurrante-whisper"
 # The language package's own semver (spec 1.0 is its first target); the core crates are pinned `=`.
-version = "0.0.0"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 license.workspace = true
-# The guard against an accidental publish: removing it is the maintainer's release step, after the core
-# is released and the sys crate delivers it (docs/release-rust.md). No agent publishes.
-publish = false
 description = "Local Whisper speech-to-text for Rust: a synchronous API over a compiled-in native core, with a model cache shared with the PHP SDK."
 repository = "https://github.com/sussurrante/whisper"
 readme = "README.md"

@@ -3,7 +3,7 @@ name = "sussurrante-whisper-cli"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+publish = false
 description = "The Native core as a command-line process: the process adapter"
 
 [[bin]]

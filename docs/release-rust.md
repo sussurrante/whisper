@@ -2,6 +2,8 @@
 
 The Rust language package does not block v1 ([ADR 0012](adr/0012-rust-go-and-laravel-rust-go-providers.md)). `cargo xtask release readiness` checks it apart, under the ids `rust-crate-*`, and prints its own verdict line; a pending item here never holds back the v1 verdict. Nothing below is done by an agent: no tag, no `cargo publish`, no claiming of names (hard rule 6).
 
+**Published 2026-12-25** at the maintainer's instruction: `sussurrante-whisper-sys` and `sussurrante-whisper-core` 1.0.0, `sussurrante-whisper` 0.1.0. The sections below on what was left record the state before that; the next versions need the Trusted Publishing setup of [`release-packages.md`](release-packages.md).
+
 ## What is ready
 
 - **The crate** ([`rust/`](../rust/AGENTS.md)): all of specification 1.0 that a Rust package declares (file, buffer and samples input, the abort hook, models, errors, the `Transcriber` seam and its fake; the core install is not declared, [ADR 0006](adr/0006-native-core-delivery.md)). Conformance runs through its public API in CI on Linux x86-64, Linux arm64 and macOS arm64 (the macOS arm64 leg is configured but has not run yet: [support matrix](support-matrix.md)), and again for the crate linked by GCC 8 in `almalinux:8` on both Linux architectures.

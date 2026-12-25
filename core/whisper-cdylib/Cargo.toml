@@ -3,7 +3,7 @@ name = "sussurrante-whisper-cdylib"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+publish = false
 description = "The Native core as a shared library: the JSON C ABI, for the FFI adapter"
 
 [lib]

@@ -3,7 +3,7 @@ name = "sussurrante-whisper-bench"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-publish.workspace = true
+publish = false
 description = "The benchmark summariser (#22): reads driver JSONL records, computes medians and Package overhead, renders a table. Not the conformance comparator, and never a gate. No engine dependency."
 
 [lib]
