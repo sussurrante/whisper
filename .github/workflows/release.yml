@@ -48,7 +48,7 @@ jobs:
       dry_run: ${{ steps.p.outputs.dry_run }}
       attest: ${{ steps.p.outputs.attest }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - id: p
@@ -101,13 +101,13 @@ jobs:
     needs: plan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: cargo-deny and cargo-about (versions and checksums pinned in the script)
         run: .github/scripts/install-licence-tools.sh
       - run: cargo-deny --manifest-path Cargo.toml check licenses
       - run: .github/scripts/deny-red.sh "$RUNNER_TEMP/tools/cargo-deny" "$PWD/deny.toml"
       - run: .github/scripts/rust-notices.sh > rust-notices.md
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rust-notices
           path: rust-notices.md
@@ -128,19 +128,19 @@ jobs:
           - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm, arch: aarch64, platform: linux, manylinux: "sha256:1f465d74b21124b939ef162897c89b92d97d287e3e82480618edd5a9ae5126a6" }
           - { target: macos-arm64, runner: macos-15, arch: arm64, platform: macos, manylinux: "" }
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/sussurrante-whisper/engine
             ~/.cache/sussurrante-whisper/libomp
           key: release-sources-${{ hashFiles('core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin') }}
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/sussurrante-whisper/models
           key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
       - if: matrix.platform == 'linux'
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ runner.temp }}/cargo
@@ -152,7 +152,7 @@ jobs:
           key: manylinux-${{ matrix.arch }}-${{ hashFiles('Cargo.lock', 'core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin', 'core/whisper-sys/build.rs', 'core/whisper-sys/partial_link.rs', 'core/whisper-sys/src/isa.rs', 'core/whisper-sys/shim/shim.cpp') }}
           restore-keys: manylinux-${{ matrix.arch }}-
       - if: matrix.platform == 'macos'
-        uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
@@ -172,19 +172,19 @@ jobs:
       - name: Build on macOS
         if: matrix.platform == 'macos'
         run: .github/scripts/release-build-macos.sh
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: rust-notices
           path: notices-in
       - name: Notices and the two archives
         run: .github/scripts/release-package.sh "${{ matrix.target }}" "${{ matrix.platform }}" "${{ needs.plan.outputs.version }}" "$PWD/stage" "$PWD/notices-in/rust-notices.md" "$PWD/dist"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: archives-${{ matrix.target }}
           path: dist/
           if-no-files-found: error
       # The reference driver only seals (it is never shipped), so it travels as its own artefact.
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: driver-${{ matrix.target }}
           path: stage/reference_driver
@@ -209,20 +209,20 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/sussurrante-whisper/engine
             ~/.cache/sussurrante-whisper/libomp
           key: release-sources-${{ hashFiles('core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin') }}
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/sussurrante-whisper/models
             ~/.cache/sussurrante-whisper/fixtures
           key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: archives-${{ matrix.target }}
           path: dist
@@ -279,20 +279,20 @@ jobs:
           - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm }
           - { target: macos-arm64, runner: macos-15 }
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/sussurrante-whisper/engine
             ~/.cache/sussurrante-whisper/libomp
           key: release-sources-${{ hashFiles('core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin') }}
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/sussurrante-whisper/models
             ~/.cache/sussurrante-whisper/fixtures
           key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: driver-${{ matrix.target }}
           path: driver
@@ -353,7 +353,7 @@ jobs:
             break
           done
           if cargo xtask release check-patch --goldens-root "$m" --version "$next" --drift-dir "$RUNNER_TEMP/none"; then echo "a changed golden passed the patch rule"; exit 1; fi
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sealed-${{ matrix.target }}
           path: bundle/
@@ -365,8 +365,8 @@ jobs:
     needs: [plan, seal]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: sealed-*
           merge-multiple: true
@@ -380,7 +380,7 @@ jobs:
           git diff --exit-code -- spec/
           cargo run --locked --quiet -p xtask -- release check-seals --git-dir .
       - run: tar -czf "sealed-goldens-${{ needs.plan.outputs.version }}.tar.gz" -C sealed-goldens .
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sealed-goldens
           path: sealed-goldens-${{ needs.plan.outputs.version }}.tar.gz
@@ -392,8 +392,8 @@ jobs:
     needs: [plan, conformance, sealed-verify]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: archives-*
           merge-multiple: true
@@ -408,7 +408,7 @@ jobs:
           cargo run --locked --quiet -p xtask -- release pin-file "${args[@]}"
           cargo run --locked --quiet -p xtask -- release pin-file "${args[@]}" --check
           cat dist/core-pin.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-files
           path: |
@@ -429,7 +429,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-files
           path: dist
@@ -450,7 +450,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-files
           path: dist
@@ -485,7 +485,7 @@ jobs:
           fi
           cat tampered.out | tee -a attestation-verify.txt
           echo "refused, as it must be" | tee -a attestation-verify.txt
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: attestation-verify
           path: attestation-verify.txt
@@ -502,12 +502,12 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-files
           path: dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sealed-goldens
           path: dist
@@ -527,12 +527,12 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-files
           path: dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: sealed-goldens
           path: dist
