@@ -5,7 +5,7 @@ Sizing and running Whisper workers in production: the PHP SDK and the Laravel pr
 **Where the figures come from.**
 
 - **#37 measurements** ([`docs/measurements/37`](measurements/37/README.md)): the `kv-cache` CI job of run 50568124961, a GitHub Actions 4-vCPU Linux x86-64 runner (the CPU model is not recorded for this job; the same run's blocktime jobs report an AMD EPYC 7763), engine whisper.cpp v1.9.6 (`96ec4d98`), the beam-5 Decoding profile ([ADR 0010](adr/0010-beam5-decoding-profile-pinned-explicitly.md)), an 11 s clip, 4 threads, one sample per model. The RSS columns are the process's resident set read from `/proc` in kB and shown in MiB (1024² bytes); the cache sizes are as the engine logs them, in 10⁶-byte MB.
-- **Package overhead, real-time factor, load time and queue throughput** come from the benchmark's published run ([`bench/README.md`](../bench/README.md)): figures for `linux-x86_64-v3` are published under `bench/results/0.0.0/linux-x86_64-v3/`, `linux-arm64-v8.2` and `macos-arm64` are still missing (they need their own machines). This guide quotes no figure for them yet, and the benchmark's indicative output is never quoted.
+- **Package overhead, real-time factor, load time and queue throughput** come from the benchmark's published run ([`bench/README.md`](../bench/README.md)): figures for `linux-x86_64-v3` are published under `bench/results/0.0.0/linux-x86_64-v3/`, `linux-arm64-v8.2` and `macos-arm64` are still missing (they need their own machines). They are under [Time, load and overhead](#time-load-and-overhead); the benchmark's indicative output is never quoted.
 
 ## Worker sizing
 
@@ -39,6 +39,26 @@ The resident growth on the first call is larger than the cache alone (the mel an
 
 The process adapter loads the model in every job's own process, so a job's resident set is the model's plus the audio's, and nothing is held between jobs.
 
+## Time, load and overhead
+
+From the benchmark's published run ([`bench/results/0.0.0/linux-x86_64-v3/`](../bench/results/0.0.0/linux-x86_64-v3/), 2026-12-23): Intel Core Ultra 7 155H (a hybrid laptop CPU, 22 cores), Linux x86-64, governor `powersave`, Native core 0.0.0, engine whisper.cpp v1.9.6 (`96ec4d98`), median of 5. **One machine, one target:** read [`bench/README.md`](../bench/README.md) before relying on a number, and time your own audio. There are no figures for `linux-arm64-v8.2` or `macos-arm64`.
+
+A 180 s English WAV on a Loaded model, 4 threads, FFI adapter:
+
+| model | wall time s | real-time factor | load time ms |
+|---|---|---|---|
+| tiny | 8.7 | 0.05 | 57 |
+| base | 14.3 | 0.08 | 90 |
+| small | 40.3 | 0.22 | 224 |
+| large-v3-turbo | 198 | 1.10 | 644 |
+| large-v3-turbo-q5_0 | 218 | 1.21 | 259 |
+
+The real-time factor is wall time divided by the audio's duration. It depends on the audio: in the same run, the MP3 copy of this recording took `large-v3-turbo` a real-time factor of 0.82.
+
+**Package overhead** (host wall time minus the core's own time) was at most 2 ms at the median under the FFI and library adapters. Under the process adapter, which includes starting the process, the medians were 24 to 158 ms, growing with the model. The comparison with `whisper-cli` at the same engine commit is in the report.
+
+**Peak RSS under the process adapter**, over the run's longest fixture and both thread settings: tiny 281, base 389, small 857, large-v3-turbo 1919, large-v3-turbo-q5_0 917 MiB. The report's FFI and library peaks for most models are a shared high-water mark, not a measurement, so none is quoted here.
+
 ## `threads × workers ≤ available cores`
 
 **Available cores** are the cores a process may use after its affinity mask and container CPU quota; on macOS, the performance cores. Without a `threads` setting a transcription uses `min(4, available cores)`. An explicit `threads` above the available cores is honoured and adds the `threads_exceed_available_cores` warning to the Diagnostics.
@@ -59,7 +79,7 @@ Three clocks apply to a queued transcription, and they must nest:
 
 Set the Timeout a little below the job `timeout`, so the transcription ends with the `timeout` outcome and the job can fail cleanly, rather than the worker being killed mid-call. `whisper:doctor --queue=<name>` warns when `retry_after` is not above the job timeout of a Horizon supervisor.
 
-Per-model transcription times are published for `linux-x86_64-v3` only (benchmark run, [`bench/results/0.0.0/linux-x86_64-v3/`](../bench/results/0.0.0/linux-x86_64-v3/); `linux-arm64-v8.2` and `macos-arm64` are missing), and this guide quotes none, so no job timeout is recommended here. Time your own audio with `php artisan whisper:transcribe FILE -v`, which prints the Diagnostics, and set the job timeout from that with room to spare. `whisper:doctor` prints an info line about this for now; once the figures are published it will warn when a job timeout is short for the model (a minor release).
+Transcription times are published for one `linux-x86_64-v3` machine only ([above](#time-load-and-overhead)), so no job timeout is recommended here. Time your own audio with `php artisan whisper:transcribe FILE -v`, which prints the Diagnostics, and set the job timeout from that with room to spare. `whisper:doctor` prints an info line about this for now; once the figures are published it will warn when a job timeout is short for the model (a minor release).
 
 ### How far a Timeout can overshoot
 
@@ -79,7 +99,7 @@ For the other models there is **no measurement**: do not infer one. If a Timeout
 ## Model choice
 
 - The default is `base` (the registry's default model).
-- Larger models are more accurate and cost memory (table above) and time. The record recommends `large-v3-turbo-q5_0` for production use ([#27](https://github.com/sussurrante/whisper/issues/27)), but it is a recommendation, not a measurement: no quantised model has a memory or timing figure in this repository, and the benchmark's published run will add `large-v3-turbo-q5_0` ([`bench/README.md`](../bench/README.md)). Check it on your own audio before relying on it.
+- Larger models are more accurate and cost memory (table above) and time. The record recommends `large-v3-turbo-q5_0` for production use ([#27](https://github.com/sussurrante/whisper/issues/27)), but it is a recommendation, not a result of measurement: in the published run it used less memory than `large-v3-turbo` and on the 180 s recording was slower at 4 threads and only slightly quicker at 22; accuracy was not measured. Check it on your own audio before relying on it.
 - Language: pass `language` when you know it (it skips detection); `auto` detects and reports the **Detected language** with its probability.
 - A model per queue: a worker that swaps models reloads each time, and the Laravel provider logs the swap once.
 - A `.en` model is for English only.
