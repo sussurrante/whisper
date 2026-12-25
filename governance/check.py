@@ -252,6 +252,26 @@ if rel:
     check("pin" in str(jobs.get("attest", {}).get("needs")), "release.yml: attest needs the pin job")
     check("verify-attestations" in str(jobs.get("publish", {}).get("needs")), "release.yml: publish needs the attestations verified")
 
+crates_path = ROOT / ".github" / "workflows" / "release-crates.yml"
+crates = load(crates_path)
+if crates:
+    text = code_only(crates_path.read_text())
+    jobs = crates.get("jobs") or {}
+    check(list(on_block(crates) or {}) == ["workflow_dispatch"], "release-crates.yml: must only be started by hand")
+    check((crates.get("permissions") or {}) == {"contents": "read"}, "release-crates.yml: top-level permissions must be contents: read only")
+    oidc = [n for n, j in jobs.items() if "id-token" in (j.get("permissions") or {})]
+    check(oidc == ["publish"], f"release-crates.yml: only `publish` may have id-token, found {oidc}")
+    job = jobs.get("publish", {})
+    check(job.get("environment") == "release", "release-crates.yml: publish must use the `release` environment (required reviewer)")
+    check("refs/heads/main" in (job.get("if") or ""), "release-crates.yml: publish must run from main only")
+    check("verify" in str(job.get("needs")), "release-crates.yml: publish needs the dry run")
+    check("secrets." not in text, "release-crates.yml: must use no secret (Trusted Publishing)")
+    for line in text.splitlines():
+        m = re.search(r"uses:\s*(\S+)", line)
+        if m:
+            check(re.search(r"@[0-9a-f]{40}$", m.group(1)) is not None,
+                  f"release-crates.yml: action not pinned by commit SHA: {m.group(1)}")
+
 pub = ROOT / ".github" / "scripts" / "publish-release.sh"
 check(pub.exists() and "DRY_RUN" in pub.read_text(), "publish-release.sh: missing or without a DRY_RUN mode")
 

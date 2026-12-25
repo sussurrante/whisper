@@ -1,0 +1,51 @@
+# Publishes the Rust crates to crates.io with Trusted Publishing (#69): no token is stored anywhere.
+# Each crate's configuration on crates.io names this file and the `release` environment, so renaming
+# either breaks publishing until crates.io is updated.
+#
+# Started by hand. Without `publish` it only checks the packages. To release: bump the versions on
+# main, run it with `publish`, approve the `release` environment. Versions already on crates.io are skipped.
+name: Release (Rust crates)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish to crates.io (from main only; otherwise a dry run)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-crates
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: .github/scripts/publish-crates.sh verify
+
+  publish:
+    needs: verify
+    if: inputs.publish && github.repository == 'sussurrante/whisper' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - run: .github/scripts/publish-crates.sh publish
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
