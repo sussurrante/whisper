@@ -1,11 +1,8 @@
-# STAGED, NOT LIVE (#69). Publishes go/, laravel-go/ and laravel-rust/ to their read-only split repos
-# (the Go proxy reads the first two; the third is the provider crate's repository).
-# Source of truth: governance/split-repos/split-packages.yml. It is not under .github/workflows/ because
-# SPLIT_PUSH_TOKEN is already set and does not reach these repos: live, a matrix entry for a repo that does not
-# exist would turn every go/** push red. The maintainer copies it to .github/workflows/split-packages.yml
-# after the repos exist and the token reaches them (governance/README.md, "New packages"); governance/check.py
-# then keeps the two files identical. A no-op while SPLIT_PUSH_TOKEN is unset; with it set, an unreachable repo
-# fails the run. Branch pushes only: tags belong to the release checklist (docs/release-packages.md).
+# Publishes go/, laravel-go/ and laravel-rust/ to their read-only split repos (#69; the Go proxy reads the first
+# two, the third is the provider crate's repository). Source of truth: governance/split-repos/split-packages.yml;
+# .github/workflows/split-packages.yml is its identical copy (governance/check.py). A no-op while
+# SPLIT_PUSH_TOKEN is unset; with it set, an unreachable repo fails the run. Branch pushes only: tags belong to
+# the release checklist (docs/release-packages.md).
 # The commit pushed comes from .github/scripts/split-package.sh, not from a plain `git subtree split`: it leaves
 # out go/conformance-driver/ and drops the replace and path lines that only make sense inside the monorepo.
 name: Split packages
@@ -34,7 +31,7 @@ jobs:
         include:
           - { prefix: go, repo: sussurrante/whisper-go }
           - { prefix: laravel-go, repo: sussurrante/whisper-laravel-go }
-          # Provisional name: the maintainer chooses it (docs/release-packages.md). It must stay whisper-<prefix>,
+          # The repository name must stay whisper-<prefix>,
           # which close-prs.yml uses to name the directory; check.py enforces it.
           - { prefix: laravel-rust, repo: sussurrante/whisper-laravel-rust }
     env:

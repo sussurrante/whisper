@@ -1,0 +1,79 @@
+# Publishes go/, laravel-go/ and laravel-rust/ to their read-only split repos (#69; the Go proxy reads the first
+# two, the third is the provider crate's repository). Source of truth: governance/split-repos/split-packages.yml;
+# .github/workflows/split-packages.yml is its identical copy (governance/check.py). A no-op while
+# SPLIT_PUSH_TOKEN is unset; with it set, an unreachable repo fails the run. Branch pushes only: tags belong to
+# the release checklist (docs/release-packages.md).
+# The commit pushed comes from .github/scripts/split-package.sh, not from a plain `git subtree split`: it leaves
+# out go/conformance-driver/ and drops the replace and path lines that only make sense inside the monorepo.
+name: Split packages
+
+on:
+  push:
+    branches: [main]
+    paths: ['go/**', 'laravel-go/**', 'laravel-rust/**', '.github/scripts/split-package.sh', '.github/workflows/split-packages.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: split-packages
+  cancel-in-progress: false
+
+jobs:
+  split:
+    # Never on forks, and never from a branch (workflow_dispatch can pick one). No PR trigger exists, so the secret is unreachable from PR code.
+    if: github.repository == 'sussurrante/whisper' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { prefix: go, repo: sussurrante/whisper-go }
+          - { prefix: laravel-go, repo: sussurrante/whisper-laravel-go }
+          # The repository name must stay whisper-<prefix>,
+          # which close-prs.yml uses to name the directory; check.py enforces it.
+          - { prefix: laravel-rust, repo: sussurrante/whisper-laravel-rust }
+    env:
+      SPLIT_PUSH_TOKEN: ${{ secrets.SPLIT_PUSH_TOKEN }}
+      SPLIT_REPO: ${{ matrix.repo }}
+    steps:
+      - name: Check the split is set up
+        id: guard
+        run: |
+          if [ -z "$SPLIT_PUSH_TOKEN" ]; then
+            echo "::notice::SPLIT_PUSH_TOKEN is not set: skipping the split."
+            echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          cred=$(printf 'x-access-token:%s' "$SPLIT_PUSH_TOKEN" | base64 -w0)
+          echo "::add-mask::$cred"
+          auth="AUTHORIZATION: basic $cred"
+          # Probe the remote. Exit 0: has refs. Exit 2: exists but empty (the first push goes there). Anything else: absent or no access.
+          rc=0
+          git -c "http.extraheader=$auth" ls-remote --exit-code "https://github.com/${SPLIT_REPO}.git" HEAD >/dev/null 2>&1 || rc=$?
+          if [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            # The secret is set, so a repo that isn't reachable is a misconfiguration: fail loudly.
+            echo "::error::${SPLIT_REPO} does not exist or SPLIT_PUSH_TOKEN cannot reach it (ls-remote exit ${rc})."
+            exit 1
+          fi
+
+      - if: steps.guard.outputs.ready == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Split ${{ matrix.prefix }}/ and push to ${{ matrix.repo }}
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          PREFIX: ${{ matrix.prefix }}
+        run: |
+          sha=$(.github/scripts/split-package.sh "$PREFIX" HEAD)
+          cred=$(printf 'x-access-token:%s' "$SPLIT_PUSH_TOKEN" | base64 -w0)
+          echo "::add-mask::$cred"
+          auth="AUTHORIZATION: basic $cred"
+          # The split is a pure function of history (split-package.sh keeps every author, date and message), so this is
+          # a fast-forward. No --force: a rejected push means someone edited the split repo.
+          git -c "http.extraheader=$auth" push "https://github.com/${SPLIT_REPO}.git" "${sha}:refs/heads/main"

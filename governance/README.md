@@ -8,7 +8,7 @@ Everything here is staged in the monorepo; nothing has been created or changed o
 | `split-repos/.github/workflows/close-prs.yml` | source of truth for the split repos' auto-close | already copied to `php/.github/workflows/` and `laravel/.github/workflows/`, so the split carries it (see below) |
 | `../.github/workflows/split.yml` | stays in the monorepo | subtree split to the split repos; no-op until set up |
 | `rulesets/release-tags.json` | the repo's tag ruleset (Settings, Rules, Rulesets, New tag ruleset, Import) | only the maintainer creates `core-v*`, `php-v*`, `laravel-v*` and `go/v*` tags (#40); `check.py` also asserts that only `release.yml`'s `publish` job can write |
-| `split-repos/split-packages.yml` | `.github/workflows/split-packages.yml`, **once the repos exist** | the same split for `go/`, `laravel-go/` and `laravel-rust/` (#69); staged, not live (see "New packages") |
+| `split-repos/split-packages.yml` | `.github/workflows/split-packages.yml`, in place since 2026-12-25 | the same split for `go/`, `laravel-go/` and `laravel-rust/` (#69) |
 | `../.github/scripts/split-package.sh` | stays in the monorepo | the commit each new split repo gets (left-out directories, dropped `replace` and `path` lines); `governance/test_split_package.py` tests it |
 | `split-packages-wizard.sh` | run by the maintainer | the new repos, the token's reach, the first split and its content, the auto-close, crates.io |
 | `../.github/dependabot.yml` | stays in the monorepo | monthly, grouped; Symphonia and rubato get their own PRs; uses only existing labels (`core`, `php`, `laravel`) |
