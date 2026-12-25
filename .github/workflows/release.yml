@@ -106,7 +106,7 @@ jobs:
         run: .github/scripts/install-licence-tools.sh
       - run: cargo-deny --manifest-path Cargo.toml check licenses
       - run: .github/scripts/deny-red.sh "$RUNNER_TEMP/tools/cargo-deny" "$PWD/deny.toml"
-      - run: cargo-about generate --config about.toml --manifest-path core/whisper-cdylib/Cargo.toml core/notices/about.hbs > rust-notices.md
+      - run: .github/scripts/rust-notices.sh > rust-notices.md
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: rust-notices
