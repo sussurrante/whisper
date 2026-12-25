@@ -2,7 +2,7 @@
 
 Local Whisper transcription for the AI SDK of [`go.laravel.com`](https://pkg.go.dev/go.laravel.com/ai) (package `ai`), over the [Go language package](https://github.com/sussurrante/whisper/blob/main/go/README.md). The Native core runs inside your application's process: no service, no HTTP call, no API key, and nothing leaves the machine.
 
-**Status: not released yet.** The module is not published, its path (`github.com/sussurrante/whisper-laravel-go`) is provisional, and its version is `0.x` on its own until `go.laravel.com` is 1.0 or documents its extension point. It needs Go 1.27, the floor of `go.laravel.com` v0.5.0. Until the Go language package is released, the module's `go.mod` points at it with a `replace` to the monorepo's `go/` directory.
+**Status: 0.1.0.** `go get github.com/sussurrante/whisper-laravel-go@v0.1.0`. The version is `0.x` on its own until `go.laravel.com` is 1.0 or documents its extension point. It needs Go 1.27, the floor of `go.laravel.com` v0.5.0. Install the Native core once with `go run github.com/sussurrante/whisper-go/cmd/sussurrante-whisper install`.
 
 ## Use
 

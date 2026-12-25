@@ -61,6 +61,8 @@ These are open work, not maintainer steps. **I found no open ticket for them in 
 
 ## The ordered checklist
 
+**Done 2026-12-25, at the maintainer's instruction:** B, C, D and E, all at 0.1.0 (core and sys crates at 1.0.0). Still open from A: the token's reach and the staged workflow, so the three new split repos do not update by themselves.
+
 Boxes are the maintainer's. The ones about the language package's crates wait for the prerequisite above; the Go ones do not need the Rust work, and the other way round.
 
 ### A. Governance, once ([`governance/README.md`](../governance/README.md), "New packages")

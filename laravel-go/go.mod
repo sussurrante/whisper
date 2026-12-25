@@ -3,7 +3,7 @@ module github.com/sussurrante/whisper-laravel-go
 go 1.27
 
 require (
-	github.com/sussurrante/whisper-go v0.0.0
+	github.com/sussurrante/whisper-go v0.1.0
 	go.laravel.com v0.5.0
 )
 
@@ -42,6 +42,6 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-// The language package is built from the monorepo until it is released; the read-only split replaces
-// this line with a version.
+// In the monorepo the language package is built from ../go; the read-only split drops this line and
+// takes the required version.
 replace github.com/sussurrante/whisper-go => ../go
