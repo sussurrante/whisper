@@ -40,16 +40,16 @@ jobs:
           - { framework: latest, rust: stable, target: linux-arm64-v8.2, runner: ubuntu-24.04-arm }
           - { framework: latest, rust: stable, target: macos-arm64, runner: macos-15 }
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/sussurrante-whisper/engine
           key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/sussurrante-whisper/libomp
           key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cache/sussurrante-whisper/models
@@ -61,7 +61,7 @@ jobs:
           rustc +"${{ matrix.rust }}" -V
       - id: toolchain
         run: echo "id=$( (rustc +${{ matrix.rust }} -V; cc --version | head -1; c++ --version | head -1) | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry

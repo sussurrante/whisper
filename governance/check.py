@@ -145,7 +145,7 @@ if staged:
     for line in text.splitlines():
         m = re.search(r"uses:\s*(\S+)", line)
         if m and not m.group(1).startswith("./"):
-            check(re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}|actions/checkout@v4", m.group(1)),
+            check(re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}|actions/checkout@v7", m.group(1)),
                   f"split-packages.yml: action not pinned: {m.group(1)}")
 
 splitter = ROOT / ".github" / "scripts" / "split-package.sh"

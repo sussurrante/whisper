@@ -18,7 +18,7 @@ jobs:
   rust-format:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup component add rustfmt
       - run: cargo fmt --all --check
         working-directory: core
@@ -26,7 +26,7 @@ jobs:
   rust-lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup component add clippy
       # Clippy doesn't link, so it needs neither the engine source nor a whisper.cpp build.
       - run: cargo clippy --all-targets --locked -- -D warnings
@@ -40,7 +40,7 @@ jobs:
       matrix:
         package: [php, laravel]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.3"
@@ -56,7 +56,7 @@ jobs:
       matrix:
         package: [php, laravel]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.3"
@@ -69,7 +69,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
         with:
           php-version: "8.3"
@@ -80,7 +80,7 @@ jobs:
   registry:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cargo test --locked -p xtask --test registry
       - run: cargo xtask registry check
 
@@ -88,7 +88,7 @@ jobs:
     # Pinned: the ffmpeg below must be Ubuntu 24.04's 6.1.1 (ubuntu-latest has moved on).
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # The benchmark's fixture tests cut audio with ffmpeg (the plan's WAV reference is 6.1.1's).
       - run: |
           sudo apt-get update
@@ -103,7 +103,7 @@ jobs:
   sealed-goldens:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - run: git fetch --no-tags origin main
@@ -116,7 +116,7 @@ jobs:
   release-rules:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - run: cargo test --locked -p xtask --test release_plan --test release_patch --test release_seals --test release_apply_seal --test release_drift --test release_archives --test release_notices
@@ -129,7 +129,7 @@ jobs:
   licenses:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: .github/scripts/install-licence-tools.sh
       - run: cargo-deny --manifest-path Cargo.toml check licenses
       - run: .github/scripts/deny-red.sh "$RUNNER_TEMP/tools/cargo-deny" "$PWD/deny.toml"
@@ -141,7 +141,7 @@ jobs:
   rust-msrv:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: |
           msrv=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' rust/Cargo.toml)
           echo "MSRV=$msrv" >> "$GITHUB_ENV"
@@ -170,7 +170,7 @@ jobs:
           - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm }
           - { target: macos-arm64, runner: macos-15 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: CPU supports the ISA baseline
         run: |
           case "${{ matrix.target }}" in
@@ -187,15 +187,15 @@ jobs:
               [ "$(uname -m)" = arm64 ] ;;
           esac
       # The three caches: engine source (by pin), models and fixtures (by registry), build.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sussurrante-whisper/engine
           key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sussurrante-whisper/libomp
           key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cache/sussurrante-whisper/models
@@ -203,7 +203,7 @@ jobs:
           key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
       - id: toolchain
         run: echo "id=$( (rustc -V; cc --version | head -1; c++ --version | head -1) | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -306,7 +306,7 @@ jobs:
       - if: steps.goldens.outputs.present != 'true'
         run: cargo xtask conformance core --bless
       - if: steps.goldens.outputs.present != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: goldens-${{ matrix.target }}
           path: ${{ steps.goldens.outputs.dir }}
@@ -331,18 +331,18 @@ jobs:
           - { target: linux-x86_64-v3, runner: ubuntu-24.04, arch: x86_64, qemu: qemu-x86_64, below: Nehalem, manylinux: "sha256:70ef1f19865cfe172f19bc340a8937d119f29a00822803ae3f1880a6e5ae4de7" }
           - { target: linux-arm64-v8.2, runner: ubuntu-24.04-arm, arch: aarch64, qemu: qemu-aarch64, below: cortex-a72, manylinux: "sha256:1f465d74b21124b939ef162897c89b92d97d287e3e82480618edd5a9ae5126a6" }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cache/sussurrante-whisper/engine
             ~/.cache/sussurrante-whisper/libomp
           key: release-sources-${{ hashFiles('core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sussurrante-whisper/models
           key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ${{ runner.temp }}/cargo
@@ -475,18 +475,18 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cache/sussurrante-whisper/engine
             ~/.cache/sussurrante-whisper/libomp
           key: release-sources-${{ hashFiles('core/whisper-sys/engine.pin', 'core/whisper-sys/libomp.pin') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sussurrante-whisper/models
           key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cargo/registry
@@ -549,16 +549,16 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sussurrante-whisper/engine
           key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sussurrante-whisper/libomp
           key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cache/sussurrante-whisper/models
@@ -577,7 +577,7 @@ jobs:
           C="$HOME/.cache/sussurrante-whisper"
           target/release/examples/openmp_blocktime --model "$C/models/ggml-base.bin" --audio "$C/fixtures/jfk.wav" \
             --threads 4 --procs 4 --rounds 5 --runs 2 | tee blocktime-oversubscribed.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: openmp-blocktime
@@ -592,7 +592,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # 2.41.0
         with:
           php-version: '8.4'
@@ -602,15 +602,15 @@ jobs:
           coverage: none
       - run: composer install --no-interaction --prefer-dist
         working-directory: php
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sussurrante-whisper/engine
           key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sussurrante-whisper/libomp
           key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: |
             ~/.cache/sussurrante-whisper/models
@@ -618,7 +618,7 @@ jobs:
           key: models-${{ hashFiles('spec/registry.json', 'core/xtask/src/fetch.rs') }}
       - run: cargo xtask core fetch --model tiny
       - run: cargo xtask bench --quick --out bench-smoke
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: bench-smoke-indicative
@@ -633,12 +633,12 @@ jobs:
       matrix:
         model: [tiny, base, small, medium, large-v3-turbo, large-v3]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sussurrante-whisper/engine
           key: engine-${{ hashFiles('core/whisper-sys/engine.pin') }}
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.cache/sussurrante-whisper/libomp
           key: libomp-${{ hashFiles('core/whisper-sys/libomp.pin') }}
@@ -648,7 +648,7 @@ jobs:
           C="$HOME/.cache/sussurrante-whisper"
           M=$(python3 -c "import json;print([m['source']['file'] for m in json.load(open('spec/registry.json'))['models'] if m['id']=='${{ matrix.model }}'][0])")
           target/release/examples/kv_cache --model "$C/models/$M" --audio "$C/fixtures/jfk.wav" | tee "kv-${{ matrix.model }}.json"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: kv-cache-${{ matrix.model }}
           path: kv-${{ matrix.model }}.json
@@ -660,10 +660,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: cargo test --locked -p sussurrante-whisper-conformance --test mirror --test mirror_cache
       - run: cargo build --locked --release -p sussurrante-whisper-conformance --bin mirror
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: mirror
           path: target/release/mirror
@@ -676,8 +676,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: mirror
           path: mirror-bin
