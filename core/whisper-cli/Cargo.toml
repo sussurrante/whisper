@@ -16,5 +16,5 @@ sussurrante-whisper-core = { path = "../whisper-core" }
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
-jsonschema = { version = "0.66", default-features = false }
-libloading = "0.8"
+jsonschema = { version = "0.68", default-features = false }
+libloading = "0.9"
